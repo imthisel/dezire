@@ -153,7 +153,7 @@ async function handleSubscription(body: Payload<PaddleSubscription>) {
   // The email is only for the admin page, so it's looked up after access is saved and never holds it up.
   const email = changed && customerId ? await emailOf(customerId) : null
   if (email) await ref.set({ email }, { merge: true })
-  if (isNew) await saleAlert('New Yearly subscription', email)
+  if (isNew) await saleAlert({ plan: 'Yearly', customerEmail: email, subscriptionId })
 
   return text('OK', 200)
 }
@@ -216,7 +216,13 @@ async function handleTransaction(body: Payload<PaddleTransaction>) {
   }
   const email = customerId ? await emailOf(customerId) : null
   if (email) await ref.set({ email }, { merge: true })
-  await saleAlert('New Lifetime purchase', email)
+  await saleAlert({
+    plan: 'Lifetime',
+    customerEmail: email,
+    transactionId: t.id,
+    total: t.details?.totals?.grand_total ?? t.details?.totals?.total ?? null,
+    currency: t.currency_code ?? null,
+  })
   return text('OK', 200)
 }
 
