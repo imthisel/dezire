@@ -119,6 +119,9 @@ export type PaddleTransaction = {
   items: { price: { id: string; billing_cycle?: { interval: string; frequency: number } | null } | null }[]
   billed_at?: string | null
   updated_at: string
+  currency_code?: string
+  /** Amounts in the currency's smallest unit (e.g. cents), as strings */
+  details?: { totals?: { grand_total?: string; total?: string } } | null
 }
 
 /** The parts of a Paddle adjustment (the `data` of adjustment.* webhooks): refunds and chargebacks. */
