@@ -108,7 +108,7 @@ export function AccountMenu() {
                 : access.state === 'comp'
                   ? 'Free'
                   : access.state === 'paid'
-                  ? (access.plan ? PLANS[access.plan].name : 'Active')
+                  ? (access.plan && PLANS[access.plan]?.name) || 'Active'
                   : access.state === 'trial' && access.trialEndsAt
                     ? `Trial · ${Math.max(0, Math.ceil((access.trialEndsAt - Date.now()) / 86_400_000))}d left`
                     : ''}

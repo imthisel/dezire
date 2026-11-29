@@ -161,7 +161,8 @@ export function watchAccess(user: User, onChange: (allowed: boolean) => void) {
         trialEndsAt,
         paidUntil,
         compUntil,
-        plan: d.plan ?? null,
+        // Only Yearly is a subscription today; an old saved value (e.g. a plan that no longer exists) counts as none.
+        plan: d.plan === 'annual' ? 'annual' : null,
         status: d.status ?? null,
         activating: was.activating && !unlocked,
         trialUsedHere: false,
