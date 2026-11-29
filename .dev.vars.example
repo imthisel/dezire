@@ -14,3 +14,7 @@ PADDLE_WEBHOOK_SECRET=
 # The whole service account .json file on one line, in single quotes.
 FIREBASE_SERVICE_ACCOUNT='{"type":"service_account",...}'
 ADMIN_PASSWORD=
+
+# Sale alerts (optional), see .env.example
+RESEND_API_KEY=
+SALE_ALERT_EMAIL=
