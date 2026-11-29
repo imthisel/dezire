@@ -28,6 +28,7 @@ import {
   type PaddleAdjustment, type PaddleSubscription, type PaddleTransaction,
 } from './lib/subscription'
 import { paddle, paddleId, paddleSandbox } from './lib/paddle'
+import { saleAlert } from './lib/notify'
 
 type Payload<T = unknown> = { event_id?: string; event_type: string; occurred_at?: string; data: T }
 
@@ -107,8 +108,10 @@ async function handleSubscription(body: Payload<PaddleSubscription>) {
   const customerId = String(s.customer_id ?? '')
 
   let changed = false
+  let isNew = false
   await store.runTransaction(async (tx) => {
     changed = false
+    isNew = false
     const now = await tx.get(ref)
     const current = now.get('subscriptionId') as string | undefined
     if (current === subscriptionId) {
@@ -143,13 +146,14 @@ async function handleSubscription(body: Payload<PaddleSubscription>) {
       { merge: true },
     )
     changed = true
+    // First time this subscription is seen with access: a new sale (later events for it are renewals and changes).
+    isNew = current !== subscriptionId && !!access.accessUntil
   })
 
   // The email is only for the admin page, so it's looked up after access is saved and never holds it up.
-  if (changed && customerId) {
-    const email = await emailOf(customerId)
-    if (email) await ref.set({ email }, { merge: true })
-  }
+  const email = changed && customerId ? await emailOf(customerId) : null
+  if (email) await ref.set({ email }, { merge: true })
+  if (isNew) await saleAlert('New Yearly subscription', email)
 
   return text('OK', 200)
 }
@@ -210,10 +214,9 @@ async function handleTransaction(body: Payload<PaddleTransaction>) {
       console.error('Lifetime bought, but the Yearly subscription could not be set to stop renewing. Cancel it in Paddle by hand.', stop, e)
     }
   }
-  if (customerId) {
-    const email = await emailOf(customerId)
-    if (email) await ref.set({ email }, { merge: true })
-  }
+  const email = customerId ? await emailOf(customerId) : null
+  if (email) await ref.set({ email }, { merge: true })
+  await saleAlert('New Lifetime purchase', email)
   return text('OK', 200)
 }
 
