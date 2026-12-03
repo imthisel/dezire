@@ -279,7 +279,7 @@ function Hero({ signedIn, signin }: { signedIn: boolean; signin: SignIn }) {
             className="hero-in font-display font-semibold tracking-[-0.035em] text-[2.9rem] leading-[1] text-white sm:text-[4rem] lg:text-[4.6rem] [@media(min-width:1024px)_and_(max-height:760px)]:text-[3.7rem]"
             style={{ ['--d' as string]: '80ms' }}
           >
-            Visualize your dream life. <span className="text-brand-300">Then go get it.</span>
+            Know what you want. <span className="text-brand-300">Then start planning it.</span>
           </h1>
           <p className="hero-in mx-auto mt-6 max-w-lg text-lg leading-relaxed text-zinc-300 lg:mx-0" style={{ ['--d' as string]: '180ms' }}>
             List everything you want in life, then track your goals, spending and net worth until you get there.
