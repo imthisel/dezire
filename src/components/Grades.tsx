@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Award, BookOpen, Check, CheckCircle2, ChevronDown, CircleDashed, Crosshair, Layers, ListPlus, Pencil, Plus, Sparkles, Target,
+  AlertTriangle, ArrowDown, ArrowUp, Award, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Crosshair, Layers, ListPlus, Pencil, Plus, Sparkles, Target,
   Trash2, TrendingUp, X,
 } from 'lucide-react'
 import { useStore } from '../store'
@@ -49,7 +49,7 @@ const TONE_PILL: Record<Tone, string> = {
 }
 
 const input =
-  'h-10 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'
+  'h-10 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-base text-zinc-100 sm:text-sm outline-none transition placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'
 const ghostBtn = 'inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-sm text-zinc-300 transition hover:bg-white/5 hover:text-white'
 const iconBtn = 'grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/[0.07] hover:text-white disabled:opacity-30 disabled:hover:bg-transparent'
 
@@ -159,7 +159,7 @@ export function Grades() {
         </div>
 
         {subjects.length > 0 && (
-          <div className="relative mt-4 grid grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-4 sm:gap-3">
+          <div className="relative mt-4 grid grid-cols-4 gap-1.5 sm:mt-5 sm:gap-3">
             <Stat icon={TrendingUp} label="Average" value={fmtPct(stats.overall)} />
             <Stat
               icon={Target}
@@ -190,12 +190,12 @@ export function Grades() {
 function Stat({ icon: Icon, label, value, hint, tone }: { icon: typeof Plus; label: string; value: string; hint?: string; tone?: 'good' | 'close' }) {
   const color = tone === 'good' ? 'text-emerald-300' : tone === 'close' ? 'text-amber-200' : 'text-zinc-400'
   return (
-    <div className="min-w-0 rounded-xl border border-white/[0.06] bg-black/20 p-3">
-      <span className={`flex items-center gap-1.5 text-xs font-medium ${color}`}>
-        <Icon className="h-3.5 w-3.5" /> {label}
+    <div className="min-w-0 rounded-xl border border-white/[0.06] bg-black/20 px-2 py-2 sm:p-3">
+      <span className={`flex items-center gap-1.5 truncate text-[11px] font-medium sm:text-xs ${color}`}>
+        <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" /> {label}
       </span>
-      <span className="mt-1 block truncate text-2xl font-bold tabular-nums tracking-tight text-white">{value}</span>
-      {hint && <span className="block truncate text-[11px] text-zinc-500">{hint}</span>}
+      <span className="mt-0.5 block truncate text-base font-bold tabular-nums tracking-tight text-white sm:mt-1 sm:text-2xl">{value}</span>
+      {hint && <span className="hidden truncate text-[11px] text-zinc-500 sm:block">{hint}</span>}
     </div>
   )
 }
@@ -256,21 +256,23 @@ function SubjectRail({ school, subjects, reports, current, onPick, onAdd }: {
           const tone = toneOf(r.current, target)
           const look = subjectLook(school, n)
           return (
-            <li key={n} className="w-[13.5rem] shrink-0 lg:w-auto">
+            <li key={n} className="shrink-0 lg:w-auto">
               <button
                 onClick={() => onPick(n)}
                 aria-current={on ? 'true' : undefined}
-                className={`group relative flex w-full flex-col gap-2 overflow-hidden rounded-2xl border p-3 text-left transition active:scale-[0.99] ${
+                className={`group relative flex w-full flex-col gap-2 overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.99] lg:rounded-2xl lg:p-3 ${
                   on ? 'border-indigo-400/40 bg-indigo-500/[0.08] shadow-lg shadow-indigo-950/30' : 'border-white/[0.06] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.035]'
                 }`}
               >
-                <span aria-hidden className={`absolute inset-y-3 left-0 w-[3px] rounded-r-full ${look.bar} ${on ? '' : 'opacity-60'}`} />
+                <span aria-hidden className={`absolute inset-y-2 left-0 w-[3px] rounded-r-full lg:inset-y-3 ${look.bar} ${on ? '' : 'opacity-60'}`} />
                 <span className="flex items-center gap-2 pl-1.5">
-                  <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${on ? 'text-white' : 'text-zinc-200'}`}>{n}</span>
+                  <span className={`min-w-0 max-w-[9rem] flex-1 truncate text-sm font-semibold lg:max-w-none ${on ? 'text-white' : 'text-zinc-200'}`}>{n}</span>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${TONE_PILL[tone]}`}>{fmtPct(r.current)}</span>
                 </span>
-                <Meter value={r.current} target={target} bar={look.bar} />
-                <span className="flex items-center justify-between gap-2 pl-1.5 text-[11px] text-zinc-500">
+                <span className="hidden lg:block">
+                  <Meter value={r.current} target={target} bar={look.bar} />
+                </span>
+                <span className="hidden items-center justify-between gap-2 pl-1.5 text-[11px] text-zinc-500 lg:flex">
                   <span className="truncate">{r.count ? plural(r.count, 'score') : 'No scores yet'}</span>
                   {target ? (
                     <span className="inline-flex shrink-0 items-center gap-1">
@@ -282,12 +284,13 @@ function SubjectRail({ school, subjects, reports, current, onPick, onAdd }: {
             </li>
           )
         })}
-        <li className="w-[10rem] shrink-0 lg:w-auto">
+        <li className="shrink-0 lg:w-auto">
           <button
             onClick={onAdd}
-            className="flex h-full min-h-[4.5rem] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/10 px-3 text-sm text-zinc-500 transition hover:border-white/25 hover:text-zinc-200 lg:min-h-0 lg:justify-start lg:py-2.5"
+            aria-label="Add a subject"
+            className="flex h-full w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/10 px-3 text-sm text-zinc-500 transition hover:border-white/25 hover:text-zinc-200 lg:justify-start lg:rounded-2xl lg:py-2.5"
           >
-            <Plus className="h-4 w-4" /> Add a subject
+            <Plus className="h-4 w-4" /> <span className="hidden lg:inline">Add a subject</span>
           </button>
         </li>
       </ul>
@@ -319,7 +322,7 @@ function SubjectDetail({ school, subject, r, scoreBox }: { school: SchoolData; s
       {/* Where the grade stands */}
       <section className={`${card} relative overflow-hidden p-4 sm:p-6`}>
         <div aria-hidden className={`pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full opacity-[0.12] blur-3xl ${look.bar}`} />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center">
+        <div className="relative flex items-center gap-4 sm:gap-5">
           <Ring value={r.current} target={target} color={look.text} />
           <div className="min-w-0 flex-1 space-y-3">
             <div>
@@ -368,8 +371,8 @@ function Ring({ value, target, color }: { value: number | null; target?: number;
   const v = value === null ? 0 : Math.max(0, Math.min(100, value))
   const tAngle = target ? (Math.min(100, target) / 100) * 2 * Math.PI - Math.PI / 2 : 0
   return (
-    <div className="relative mx-auto h-[132px] w-[132px] shrink-0 sm:mx-0" role="img" aria-label={value === null ? 'No grade yet' : `Grade so far ${fmtPct(value)}`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+    <div className="relative h-24 w-24 shrink-0 self-start sm:h-[132px] sm:w-[132px] sm:self-auto" role="img" aria-label={value === null ? 'No grade yet' : `Grade so far ${fmtPct(value)}`}>
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
         <circle cx={size / 2} cy={size / 2} r={rad} fill="none" stroke="currentColor" strokeWidth={stroke} className="text-white/[0.06]" />
         <circle
           cx={size / 2}
@@ -387,17 +390,17 @@ function Ring({ value, target, color }: { value: number | null; target?: number;
       {target ? (
         <span
           aria-hidden
-          className="absolute h-3.5 w-1 rounded-full bg-white shadow-[0_0_0_2px_#0e1016]"
+          className="absolute h-3 w-1 rounded-full bg-white shadow-[0_0_0_2px_#0e1016] sm:h-3.5"
           style={{
-            left: size / 2 + Math.cos(tAngle) * rad - 2,
-            top: size / 2 + Math.sin(tAngle) * rad - 7,
+            left: `calc(${((size / 2 + Math.cos(tAngle) * rad) / size) * 100}% - 2px)`,
+            top: `calc(${((size / 2 + Math.sin(tAngle) * rad) / size) * 100}% - 7px)`,
             transform: `rotate(${tAngle + Math.PI / 2}rad)`,
           }}
         />
       ) : null}
       <span className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-[28px] font-bold tabular-nums leading-none tracking-tight text-white">{value === null ? '—' : fmtPct(value)}</span>
-        <span className="mt-1 text-[11px] font-medium uppercase tracking-wider text-zinc-500">{value === null ? 'no scores' : 'so far'}</span>
+        <span className="text-xl font-bold tabular-nums leading-none tracking-tight text-white sm:text-[28px]">{value === null ? '—' : fmtPct(value)}</span>
+        <span className="mt-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 sm:text-[11px]">{value === null ? 'no scores' : 'so far'}</span>
       </span>
     </div>
   )
@@ -452,7 +455,7 @@ function TargetChip({ subject, target }: { subject: string; target?: number }) {
               setEditing(false)
             }
           }}
-          className="w-12 bg-transparent text-xs font-semibold tabular-nums text-white outline-none placeholder:text-zinc-600"
+          className="w-12 bg-transparent text-base font-semibold sm:text-xs tabular-nums text-white outline-none placeholder:text-zinc-600"
         />
         <span className="pr-2 text-xs text-zinc-500">%</span>
       </span>
@@ -683,7 +686,7 @@ function QuickAdd({ school, subject, r, scoreBox, onAdded }: {
             autoComplete="off"
             placeholder={lastMax === 100 ? 'e.g. 18/20' : `Score / ${lastMax}`}
             aria-describedby="score-preview"
-            className={`${input} h-11 pr-14 text-base font-semibold tabular-nums sm:h-10 sm:text-sm`}
+            className={`${input} h-11 pr-14 font-semibold tabular-nums sm:h-10`}
           />
           <span
             id="score-preview"
@@ -702,12 +705,12 @@ function QuickAdd({ school, subject, r, scoreBox, onAdded }: {
             maxLength={MAX_GRADE_TITLE}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={suggestion}
-            className={`${input} h-11 text-base sm:h-10 sm:text-sm`}
+            className={`${input} h-11 sm:h-10`}
           />
         </label>
         <label className="col-span-1">
           <span className="sr-only">Date</span>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value || todayKey())} className={`${input} h-11 [color-scheme:dark] sm:h-10`} />
+          <input type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value || todayKey())} className={`${input} h-11 [color-scheme:dark] sm:h-10`} />
         </label>
         <button
           disabled={!parsed}
@@ -755,12 +758,20 @@ function Breakdown({ subject, r }: { subject: string; r: SubjectReport }) {
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-white">How it’s graded</span>
           <span className="block truncate text-xs text-zinc-500">
-            {r.cats.length ? `${plural(r.cats.length, 'part')} · ${r.cats.map((c) => `${c.cat.name} ${fmtPct(c.cat.weight, true)}`).join(' · ')}` : 'All scores count equally'}
+            {r.cats.length ? (
+              <>
+                {plural(r.cats.length, 'part')}
+                <span className="hidden sm:inline"> · {r.cats.map((c) => `${c.cat.name} ${fmtPct(c.cat.weight, true)}`).join(' · ')}</span>
+                {!open && <span className="sm:hidden"> · tap to edit</span>}
+              </>
+            ) : (
+              'All scores count equally'
+            )}
           </span>
         </span>
         {r.cats.length > 0 && (
           <span
-            className={`hidden shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums sm:inline-flex ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
               off ? 'bg-amber-400/12 text-amber-100 ring-1 ring-amber-300/20' : 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-300/20'
             }`}
           >
@@ -898,11 +909,12 @@ function CategoryRow({ c, index, all }: { c: CatReport; index: number; all: CatR
       () => change(() => before),
     )
   }
-  const field = 'h-9 w-full rounded-lg border border-white/10 bg-black/30 px-2.5 text-sm text-zinc-100 outline-none transition hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'
+  const field =
+    'h-10 w-full rounded-lg border border-white/10 bg-black/30 px-2.5 text-base text-zinc-100 outline-none transition hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:h-9 sm:text-sm'
 
   return (
     <li className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-2">
-      <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_4.5rem_5.5rem] sm:items-center">
+      <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_4.5rem_5.5rem]">
         <label className="relative">
           <span className="sr-only">Name of this part</span>
           <span aria-hidden className={`absolute left-2.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-sm ${partColor(index).fill}`} />
@@ -928,8 +940,10 @@ function CategoryRow({ c, index, all }: { c: CatReport; index: number; all: CatR
           />
           <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500">%</span>
         </label>
-        <label className="flex items-center gap-2 sm:block">
-          <span className="text-xs text-zinc-500 sm:sr-only">Drop lowest</span>
+        {/* On phones these sit together on one line under the name; on wider screens each is its own column. */}
+        <div className="col-span-2 flex items-center gap-2 sm:contents">
+        <label className="flex items-center gap-1.5 sm:block">
+          <span className="text-xs text-zinc-500 sm:sr-only">Drop</span>
           <select
             value={c.cat.drop ?? 0}
             onChange={(e) => change((s) => updateCategory(s, c.cat.id, { drop: Number(e.target.value) }))}
@@ -943,11 +957,11 @@ function CategoryRow({ c, index, all }: { c: CatReport; index: number; all: CatR
             ))}
           </select>
         </label>
-        <span className="flex items-center justify-end gap-2 text-right text-sm tabular-nums">
-          <span className="text-xs text-zinc-500 sm:hidden">{plural(c.grades.length, 'score')} ·</span>
+        <span className="flex items-center gap-1 text-sm tabular-nums sm:justify-end sm:text-right">
           <span className={c.avg === null ? 'text-zinc-600' : 'font-semibold text-zinc-100'}>{fmtPct(c.avg)}</span>
+          <span className="text-xs text-zinc-500 sm:hidden">avg</span>
         </span>
-        <span className="col-span-2 flex items-center justify-end gap-0.5 sm:col-span-1">
+        <span className="ml-auto flex items-center justify-end gap-0.5 sm:ml-0">
           <button onClick={() => change((s) => moveCategory(s, c.cat.id, -1))} disabled={index === 0} aria-label={`Move ${c.cat.name} up`} className={iconBtn}>
             <ArrowUp className="h-3.5 w-3.5" />
           </button>
@@ -962,6 +976,7 @@ function CategoryRow({ c, index, all }: { c: CatReport; index: number; all: CatR
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </span>
+        </div>
       </div>
       {sure && (
         <div className="animate-fade mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-red-500/[0.06] px-2.5 py-2 text-xs text-red-100">
@@ -1024,11 +1039,11 @@ function AddCategory({ subject, suggest, startOpen, onDone }: { subject: string;
         onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), close())}
         placeholder="Name, e.g. Quizzes"
         aria-label="Name of the new part"
-        className={`${input} h-9 min-w-[10rem] flex-1`}
+        className={`${input} h-10 min-w-[10rem] flex-1 sm:h-9`}
       />
       <label className="relative w-24">
         <span className="sr-only">Weight in percent</span>
-        <input value={weight} inputMode="decimal" onChange={(e) => setWeight(e.target.value)} placeholder="20" className={`${input} h-9 pr-7 text-right tabular-nums`} />
+        <input value={weight} inputMode="decimal" onChange={(e) => setWeight(e.target.value)} placeholder="20" className={`${input} h-10 pr-7 text-right tabular-nums sm:h-9`} />
         <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500">%</span>
       </label>
       <button disabled={!name.trim()} className="h-9 rounded-xl bg-indigo-500 px-4 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-40">
@@ -1093,28 +1108,33 @@ function Scores({ school, r, target, fresh }: { school: SchoolData; r: SubjectRe
   )
 }
 
+/** Delete one score, with an undo. */
+function removeScore(g: Grade) {
+  change((s) => removeGrades(s, [g.id]))
+  toast.undo(`Deleted “${g.title || scoreText(g)}”.`, () => useStore.getState().changeSchool((s) => ({ ...s, grades: [...s.grades, g] })))
+}
+
 function ScoreRow({ grade: g, target, dropped, fresh, onEdit }: { grade: Grade; target?: number; dropped: boolean; fresh: boolean; onEdit: () => void }) {
   const p = percent(g)
-  function remove() {
-    change((s) => removeGrades(s, [g.id]))
-    toast.undo(`Deleted “${g.title || scoreText(g)}”.`, () => useStore.getState().changeSchool((s) => ({ ...s, grades: [...s.grades, g] })))
-  }
+  const remove = () => removeScore(g)
   return (
     <li className={`group flex items-center gap-3 px-4 py-2.5 transition hover:bg-white/[0.025] sm:px-5 ${fresh ? 'animate-rise bg-indigo-500/[0.06]' : ''}`}>
-      <button onClick={onEdit} className="flex min-w-0 flex-1 items-center gap-3 text-left" title="Edit">
+      <button onClick={onEdit} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left sm:min-h-0" title="Edit">
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-sm font-medium ${dropped ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}>{g.title || 'Untitled'}</span>
-          <span className="block text-xs text-zinc-500">
+          <span className="block truncate text-xs text-zinc-500">
             {shortDate(g.date)}
+            <span className="tabular-nums sm:hidden"> · {scoreText(g)}</span>
             {dropped && ' · dropped'}
           </span>
         </span>
-        <span className="shrink-0 text-sm tabular-nums text-zinc-400">{scoreText(g)}</span>
+        <span className="hidden shrink-0 text-sm tabular-nums text-zinc-400 sm:inline">{scoreText(g)}</span>
         <span className={`w-[4.25rem] shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold tabular-nums ${dropped ? TONE_PILL.none : TONE_PILL[toneOf(p, target)]}`}>
           {fmtPct(p)}
         </span>
+        <ChevronRight aria-hidden className="-mr-1 h-4 w-4 shrink-0 text-zinc-600 sm:hidden" />
       </button>
-      <span className="flex shrink-0 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+      <span className="hidden shrink-0 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 sm:flex">
         <button onClick={onEdit} aria-label={`Edit ${g.title}`} className={iconBtn}>
           <Pencil className="h-3.5 w-3.5" />
         </button>
@@ -1138,7 +1158,9 @@ function EditRow({ grade: g, r, onDone }: { grade: Grade; r: SubjectReport; onDo
     change((s) => updateGrade(s, g.id, { title, score: parsed.score, max: parsed.max, cat, date }))
     onDone()
   }
-  const field = 'h-9 w-full rounded-lg border border-white/10 bg-black/40 px-2.5 text-sm text-zinc-100 outline-none transition focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'
+  const field =
+    'h-11 w-full rounded-lg border border-white/10 bg-black/40 px-2.5 text-base text-zinc-100 outline-none transition focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:h-9 sm:text-sm'
+  const label = 'mb-1 block text-[11px] font-medium text-zinc-500 sm:sr-only'
 
   return (
     <li className="animate-fade bg-indigo-500/[0.05] px-4 py-3 sm:px-5">
@@ -1148,16 +1170,23 @@ function EditRow({ grade: g, r, onDone }: { grade: Grade; r: SubjectReport; onDo
           save()
         }}
         onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onDone())}
-        className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,9rem)_9.5rem_auto]"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,9rem)_9.5rem_auto] sm:items-center"
       >
-        <input autoFocus value={title} maxLength={MAX_GRADE_TITLE} onChange={(e) => setTitle(e.target.value)} placeholder="Name" aria-label="Name" className={`${field} col-span-2 sm:col-span-1`} />
+        <label className="col-span-2 sm:col-span-1">
+          <span className={label}>Name</span>
+          <input autoFocus value={title} maxLength={MAX_GRADE_TITLE} onChange={(e) => setTitle(e.target.value)} placeholder="Name" className={field} />
+        </label>
         <label className="relative">
-          <span className="sr-only">Score</span>
-          <input value={score} onChange={(e) => setScore(e.target.value)} className={`${field} pr-11 font-semibold tabular-nums ${parsed ? '' : 'border-rose-400/50'}`} />
-          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] tabular-nums text-zinc-500">{parsed ? fmtPct(percent(parsed), true) : '?'}</span>
+          <span className={label}>Score</span>
+          <span className="relative block">
+            <input value={score} onChange={(e) => setScore(e.target.value)} className={`${field} pr-11 font-semibold tabular-nums ${parsed ? '' : 'border-rose-400/50'}`} />
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] tabular-nums text-zinc-500">{parsed ? fmtPct(percent(parsed), true) : '?'}</span>
+          </span>
         </label>
         {r.cats.length > 0 ? (
-          <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Part" className={`${field} [color-scheme:dark]`}>
+          <label className="order-1 col-span-2 sm:order-none sm:col-span-1">
+          <span className={label}>Part</span>
+          <select value={cat} onChange={(e) => setCat(e.target.value)} className={`${field} [color-scheme:dark]`}>
             {!r.cats.some((c) => c.cat.id === cat) && <option value={cat}>Not in a part</option>}
             {r.cats.map((c) => (
               <option key={c.cat.id} value={c.cat.id}>
@@ -1165,15 +1194,26 @@ function EditRow({ grade: g, r, onDone }: { grade: Grade; r: SubjectReport; onDo
               </option>
             ))}
           </select>
+          </label>
         ) : (
           <span className="hidden sm:block" />
         )}
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value || g.date)} aria-label="Date" className={`${field} [color-scheme:dark]`} />
-        <span className="col-span-2 flex justify-end gap-1.5 sm:col-span-1">
-          <button type="button" onClick={onDone} className="h-9 rounded-lg px-3 text-sm text-zinc-400 transition hover:bg-white/5 hover:text-white">
+        <label>
+          <span className={label}>Date</span>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value || g.date)} className={`${field} [color-scheme:dark]`} />
+        </label>
+        <span className="order-2 col-span-2 mt-1 flex items-center justify-end gap-1.5 sm:order-none sm:col-span-1 sm:mt-0">
+          <button
+            type="button"
+            onClick={() => (onDone(), removeScore(g))}
+            className="mr-auto inline-flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm text-red-300 transition hover:bg-red-500/10 sm:hidden"
+          >
+            <Trash2 className="h-4 w-4" /> Delete
+          </button>
+          <button type="button" onClick={onDone} className="h-10 rounded-lg px-3 text-sm text-zinc-400 transition hover:bg-white/5 hover:text-white sm:h-9">
             Cancel
           </button>
-          <button disabled={!parsed} className="h-9 rounded-lg bg-indigo-500 px-3.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-40">
+          <button disabled={!parsed} className="h-10 rounded-lg bg-indigo-500 px-4 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-40 sm:h-9 sm:px-3.5">
             Save
           </button>
         </span>
