@@ -89,6 +89,23 @@ export function goHome(e: MouseEvent<HTMLAnchorElement>) {
   goTo('overview')
 }
 
+/** Sent on `window` with a day ("YYYY-MM-DD") for the Calendar page to show. */
+export const CALENDAR_DAY_EVENT = 'dz-calendar-day'
+let pendingDay: string | null = null
+/** The day the Calendar page was asked to open on, once (for when it wasn't built yet). */
+export function takeCalendarDay() {
+  const d = pendingDay
+  pendingDay = null
+  return d
+}
+
+/** Opens the Calendar page on one day, in Day view. */
+export function goToDay(day: string) {
+  pendingDay = day
+  window.dispatchEvent(new CustomEvent(CALENDAR_DAY_EVENT, { detail: day }))
+  goTo('calendar')
+}
+
 /** Opens the Planner on the month `key` ("2027-03"). */
 export function goToMonth(key: string) {
   useStore.getState().setYear(Number(key.slice(0, 4)))

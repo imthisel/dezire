@@ -10,7 +10,8 @@ import {
 import { MONTHS } from '../lib/time'
 import type { Task } from '../lib/types'
 import { useMedia } from '../lib/useMedia'
-import { goTo } from '../nav'
+import { CALENDAR_DAY_EVENT, goTo, takeCalendarDay } from '../nav'
+import { openLookup, useLookup } from './DayLookup'
 import { card } from './Dashboard'
 import { Calendar } from './Calendar'
 import { TimeGrid } from './TimeGrid'
@@ -86,8 +87,9 @@ export function Schedule() {
   const modalOpen = useStore((s) => s.modal !== null)
   const wide = useMedia('(min-width: 640px)')
   const today = todayKey()
-  const [view, setViewState] = useState<CalView>(() => read(VIEW_KEY, wide ? 'week' : '3day', (v) => VIEWS.some((x) => x.id === v)))
-  const [anchor, setAnchor] = useState(today)
+  const [asked] = useState(takeCalendarDay)
+  const [view, setViewState] = useState<CalView>(() => (asked ? 'day' : read(VIEW_KEY, wide ? 'week' : '3day', (v) => VIEWS.some((x) => x.id === v))))
+  const [anchor, setAnchor] = useState(() => asked ?? today)
   const [hidden, setHiddenState] = useState<string[]>(() => read(HIDDEN_KEY, [], Array.isArray))
   const [editKinds, setEditKinds] = useState(false)
 
@@ -103,6 +105,16 @@ export function Schedule() {
     setAnchor(d)
     setView('day')
   }
+
+  // Asked to show one day (from Look up a day).
+  useEffect(() => {
+    const on = () => {
+      const d = takeCalendarDay()
+      if (d) pickDay(clampDay(d))
+    }
+    window.addEventListener(CALENDAR_DAY_EVENT, on)
+    return () => window.removeEventListener(CALENDAR_DAY_EVENT, on)
+  }, [])
 
   const days = useMemo(() => daysOf(view, anchor), [view, anchor])
   const shown = useMemo(() => (hidden.length ? tasks.filter((t) => !hidden.includes(t.kind)) : tasks), [tasks, hidden])
@@ -131,16 +143,17 @@ export function Schedule() {
     })
   }, [view, days[0]])
 
-  // Keyboard: T today, D / 3 / W / M views, E new event, N new task, ← → move.
+  // Keyboard: T today, D / 3 / W / M views, E new event, N new task, L or / look up a day, ← → move.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
+      if (modalOpen || useLookup.getState().open || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
       const k = e.key.toLowerCase()
       const v = VIEWS.find((x) => x.key.toLowerCase() === k)
       if (v) setView(v.id)
       else if (k === 't') setAnchor(today)
       else if (k === 'e' || k === 'c') newEntry('event')
       else if (k === 'n') newEntry('todo')
+      else if (k === 'l' || k === '/') openLookup()
       else if (e.key === 'ArrowLeft' || k === 'j') setAnchor((a) => shift(view, a, -1))
       else if (e.key === 'ArrowRight' || k === 'k') setAnchor((a) => shift(view, a, 1))
       else return
