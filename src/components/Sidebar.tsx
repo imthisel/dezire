@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Award, CalendarCheck, CalendarDays, CalendarSearch, ChevronDown, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Award, CalendarCheck, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
 import { modeKind } from '../lib/needs'
 import { CopyModeModal, ModesModal, enterKind, lastMode, modeFor } from './Modes'
 import type { ModeKind } from '../lib/types'
@@ -21,6 +21,7 @@ import { PremiumCard } from './Plans'
 import { editTabBar } from './TabBarEditor'
 import { openHelp } from './Help'
 import { openLookup } from './DayLookup'
+import { useNextForward } from './LookingForward'
 import { useUnreadReplies } from '../lib/feedback'
 import { useSchoolView } from '../lib/schoolView'
 import type { IncomeSource } from '../lib/types'
@@ -65,6 +66,7 @@ export function Sidebar() {
   // Tasks still to do today, shown next to Calendar.
   const today = todayKey()
   const dueToday = useStore((s) => s.tasks.filter((t) => !isEvent(t) && happensOn(t, today) && !isDoneOn(t, today)).length)
+  const nextForward = useNextForward()
   // School: tasks that are late, else due in the next three days (a "late,soon" string, so it only redraws on a real change).
   const [schoolLate, schoolSoon] = useStore((s) => {
     const open = new Set(s.school.columns.filter((c) => c.role === 'open').map((c) => c.id))
@@ -236,7 +238,7 @@ export function Sidebar() {
           </KindSection>
         ),
     calendar: !hiddenNav.includes('calendar') && (
-          <KindSection kind="time" on={active === 'calendar'} mode={dueToday > 0 ? `${dueToday} ${dueToday === 1 ? 'task' : 'tasks'} left today` : 'Events and tasks'}>
+          <KindSection kind="time" on={active === 'calendar' || active === 'forward'} mode={dueToday > 0 ? `${dueToday} ${dueToday === 1 ? 'task' : 'tasks'} left today` : 'Events and tasks'}>
             <Link
               icon={CalendarCheck}
               label="Calendar"
@@ -244,6 +246,14 @@ export function Sidebar() {
               onClick={() => goTo('calendar')}
               note={dueToday > 0 ? `${dueToday} today` : undefined}
               noteTitle="Tasks left to do today"
+            />
+            <Link
+              icon={PartyPopper}
+              label="Looking forward"
+              on={active === 'forward'}
+              onClick={() => goTo('forward')}
+              note={nextForward?.short}
+              noteTitle={nextForward ? `Next: ${nextForward.title}` : undefined}
             />
             <Link icon={CalendarSearch} label="Look up a day" on={false} onClick={() => openLookup()} />
             <button

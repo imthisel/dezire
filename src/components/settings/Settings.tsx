@@ -32,6 +32,7 @@ const VIEW_NAMES: Record<View, string> = {
   assets: 'Assets',
   expenses: 'Expenses',
   calendar: 'Calendar',
+  forward: 'Looking forward',
   school: 'School',
   grades: 'Grades',
   help: 'Help',

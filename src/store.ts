@@ -19,6 +19,7 @@ import { isSent, modeKind, parseNeeds, spentDay, starterNeeds, unlinkedCopy, unl
 import { DEFAULT_DEVICE, DEFAULT_PREFS, live, parseDevice, parsePrefs, type DevicePrefs, type Prefs } from './lib/prefs'
 import { DEFAULT_SCHOOL, parseSchool, type School } from './lib/school'
 import { EMPTY_WALLET, parseWallet, type Wallet } from './lib/wallet'
+import { cleanForward, guessEmoji, parseForward, type Forward, type ForwardPatch } from './lib/forward'
 import { DEFAULT_TASK_KINDS, MAX_TASK_KIND_NAME, TASK_COLORS, UNKNOWN_TASK_KIND, cleanTask, guessTaskIcon, parseTaskKinds, parseTasks, type TaskInput } from './lib/tasks'
 
 export type Clip = { mode: 'copy' | 'cut'; fromKey: string; item: Item }
@@ -40,13 +41,15 @@ export type ModalState =
   | { type: 'task'; editId?: string; entry?: TaskType; date?: string; start?: number | null; duration?: number; kind?: string; title?: string }
   /** Add (no `editId`) or edit a School task. `column` / `due` / `subject`: what a new one starts with. */
   | { type: 'school'; editId?: string; column?: string; due?: string; subject?: string }
+  /** Looking forward: add one (`title` prefilled) or edit one */
+  | { type: 'forward'; editId?: string; title?: string }
   /** Money on hand: add money, take some out, or say how much you have now. */
   | { type: 'wallet'; mode: 'add' | 'out' | 'move' | 'set'; account?: string }
   /** Marking things spent: which money account paid (see PayFrom). `what`: how to name them, like “Rolex”. */
   | { type: 'pay'; kind: 'wants' | 'needs'; ids: string[]; what?: string }
   | null
 export type PhoneCols = 1 | 2 | 3
-export type View = 'planner' | 'life' | 'plan' | 'favorites' | 'assets' | 'expenses' | 'calendar' | 'school' | 'grades' | 'help' | 'settings'
+export type View = 'planner' | 'life' | 'plan' | 'favorites' | 'assets' | 'expenses' | 'calendar' | 'forward' | 'school' | 'grades' | 'help' | 'settings'
 /** Assets page: which kind of item, and which years */
 export type AssetCat = 'all' | Category
 /** `month` (0–11) is used by the 'month' mode: one of the year's setups (see `setupMonths`). */
@@ -534,6 +537,15 @@ interface State {
   moveTaskKind: (id: string, to: number) => void
   /** Deletes a kind. Its tasks move to `moveTo` (or the first kind left). The last kind can't be deleted. */
   removeTaskKind: (id: string, moveTo?: string) => Result
+
+  /** Looking forward: the things you can't wait for (see lib/forward) */
+  forward: Forward[]
+  /** Adds one (its emoji guessed from the title unless given). Returns its id. */
+  addForward: (title: string, more?: ForwardPatch) => string
+  updateForward: (id: string, patch: ForwardPatch) => void
+  /** Deletes one and returns it (so it can be put back). */
+  removeForward: (id: string) => Forward | undefined
+  restoreForward: (f: Forward) => void
 
   /** School: subjects, deadlines and a board of what's to do and done */
   school: School
@@ -1552,6 +1564,21 @@ export const useStore = create<State>()(
           return school === s.school ? {} : { school }
         }),
 
+      forward: [],
+      addForward: (title, more = {}) => {
+        const clean = cleanForward({ title, ...more })
+        const f: Forward = { id: uid(), title: clean.title!, emoji: clean.emoji ?? guessEmoji(clean.title!), date: clean.date ?? '', notes: clean.notes ?? '', done: false, createdAt: Date.now() }
+        set((s) => ({ forward: [...s.forward, f] }))
+        return f.id
+      },
+      updateForward: (id, patch) => set((s) => ({ forward: s.forward.map((f) => (f.id === id ? { ...f, ...cleanForward(patch) } : f)) })),
+      removeForward: (id) => {
+        const f = get().forward.find((x) => x.id === id)
+        if (f) set((s) => ({ forward: s.forward.filter((x) => x.id !== id) }))
+        return f
+      },
+      restoreForward: (f) => set((s) => (s.forward.some((x) => x.id === f.id) ? {} : { forward: [...s.forward, f] })),
+
       tasks: [],
       taskKinds: DEFAULT_TASK_KINDS,
       addTask: (data) => {
@@ -1638,6 +1665,7 @@ export const useStore = create<State>()(
             setupNotes?: unknown
             setupFavorites?: unknown
             tasks?: unknown
+            forward?: unknown
             taskKinds?: unknown
             school?: unknown
             wallet?: unknown
@@ -1675,6 +1703,7 @@ export const useStore = create<State>()(
             expenseCats: d.expenseCats === undefined ? cur.expenseCats : (parseExpenseCats(d.expenseCats) ?? DEFAULT_EXPENSE_CATS),
             places: d.places === undefined ? cur.places : parsePlaces(d.places),
             tasks: d.tasks === undefined ? cur.tasks : parseTasks(d.tasks),
+            forward: d.forward === undefined ? cur.forward : parseForward(d.forward),
             taskKinds: d.taskKinds === undefined ? cur.taskKinds : (parseTaskKinds(d.taskKinds) ?? DEFAULT_TASK_KINDS),
             school: d.school === undefined ? cur.school : parseSchool(d.school),
             wallet: d.wallet === undefined ? cur.wallet : parseWallet(d.wallet),
@@ -1704,7 +1733,7 @@ export const useStore = create<State>()(
         }
       },
 
-      resetAll: () => set({ modes: [mainMode()], modeId: MAIN_MODE, modeData: {}, tasks: [], taskKinds: DEFAULT_TASK_KINDS, school: DEFAULT_SCHOOL, wallet: EMPTY_WALLET, layouts: {}, setupNotes: {}, setupFavorites: {}, expenses: [], expenseCats: DEFAULT_EXPENSE_CATS, places: [], months: {}, kinds: DEFAULT_KINDS, goals: {}, goalNotes: {}, life: EMPTY_LIFE, goalAreas: DEFAULT_GOAL_AREAS, sources: [], birthday: null, yearNotes: {}, clipboard: null, modal: null }),
+      resetAll: () => set({ modes: [mainMode()], modeId: MAIN_MODE, modeData: {}, tasks: [], forward: [], taskKinds: DEFAULT_TASK_KINDS, school: DEFAULT_SCHOOL, wallet: EMPTY_WALLET, layouts: {}, setupNotes: {}, setupFavorites: {}, expenses: [], expenseCats: DEFAULT_EXPENSE_CATS, places: [], months: {}, kinds: DEFAULT_KINDS, goals: {}, goalNotes: {}, life: EMPTY_LIFE, goalAreas: DEFAULT_GOAL_AREAS, sources: [], birthday: null, yearNotes: {}, clipboard: null, modal: null }),
     }),
     {
       name: 'dizayr-goal-planner-v1',
@@ -1731,6 +1760,7 @@ export const useStore = create<State>()(
         modeId: s.modeId,
         modeData: s.modeData,
         tasks: s.tasks,
+        forward: s.forward,
         taskKinds: s.taskKinds,
         school: s.school,
         wallet: s.wallet,
@@ -1788,6 +1818,7 @@ export const useStore = create<State>()(
           prefs: parsePrefs(p.prefs),
           device: parseDevice(p.device),
           school: parseSchool(p.school),
+          forward: parseForward(p.forward),
           wallet: parseWallet(p.wallet),
           life: parseLife(p.life),
           blurred: Array.isArray(p.blurred) ? p.blurred.filter((id): id is string => typeof id === 'string') : [],

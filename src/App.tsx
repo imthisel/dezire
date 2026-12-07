@@ -13,6 +13,7 @@ import { ExpenseModal } from './components/ExpenseModal'
 import { Assets } from './components/Assets'
 import { Schedule } from './components/Schedule'
 import { DayLookup } from './components/DayLookup'
+import { LookingForward, ForwardModal } from './components/LookingForward'
 import { School } from './components/School'
 import { Grades } from './components/Grades'
 import { TaskModal } from './components/TaskModal'
@@ -111,6 +112,7 @@ function page(view: View, needs: boolean) {
   if (view === 'life') return <LifeGoals />
   if (view === 'assets') return <Assets />
   if (view === 'calendar') return <Schedule />
+  if (view === 'forward') return <LookingForward />
   if (view === 'school') return <School />
   if (view === 'grades') return <Grades />
   if (view === 'help') return <Help />
@@ -165,6 +167,7 @@ function Modals() {
       {modal.type === 'expense' && <ExpenseModal key={modal.editId ?? `new-${modal.date ?? ''}`} editId={modal.editId} date={modal.date} />}
       {modal.type === 'need' && <NeedItemModal key={modal.editId ?? `new-${modal.date ?? ''}`} editId={modal.editId} date={modal.date} />}
       {modal.type === 'task' && <TaskModal key={modal.editId ?? `new-${modal.date ?? ''}-${modal.start ?? ''}`} {...modal} />}
+      {modal.type === 'forward' && <ForwardModal key={modal.editId ?? `new-${modal.title ?? ''}`} editId={modal.editId} title={modal.title} />}
       {modal.type === 'school' && <SchoolTaskModal key={modal.editId ?? `new-${modal.column ?? ''}-${modal.due ?? ''}`} {...modal} />}
       {modal.type === 'pay' && <PayModal key={modal.ids.join()} kind={modal.kind} ids={modal.ids} what={modal.what} />}
       {modal.type === 'wallet' && <WalletModal key={`${modal.mode}-${modal.account ?? ''}`} mode={modal.mode} account={modal.account} />}
