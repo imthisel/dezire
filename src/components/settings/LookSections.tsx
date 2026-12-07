@@ -3,6 +3,9 @@ import { ACCENTS, NAV_IDS, type NavId, type StartPage, type TextSize } from '../
 import { TabBarEditor } from '../TabBarEditor'
 import { useStore, type PhoneCols } from '../../store'
 import { Group, Row, Segmented, Select, ToggleRow } from './ui'
+import { BLOCK_LOOK } from '../Sidebar'
+import { ICON_COLORS, ICON_LOOKS, ICON_PRESETS, presetOf, type SideColors } from '../../lib/sideColors'
+import { toast } from '../../toast'
 
 const NAV_LABELS: Record<NavId, { label: string; hint: string }> = {
   life: { label: 'Life goals', hint: 'The very final goals, for your whole life' },
@@ -66,6 +69,8 @@ export function AppearanceSection() {
           </div>
         </Row>
       </Group>
+
+      <SideIconsGroup />
 
       <Group title="On this device" hint="These stay on this device, so a phone and a laptop can differ.">
         <Row id="text-size" title="Text size" hint="Scales the whole app.">
@@ -182,6 +187,99 @@ function TabBarGroup() {
       <div id="set-tab-bar" className="p-3 sm:p-4">
         <TabBarEditor />
       </div>
+    </Group>
+  )
+}
+
+/** Side menu icons: a preset in one tap, or a colour for each block. */
+function SideIconsGroup() {
+  const colors = useStore((s) => s.prefs.sideColors)
+  const order = useStore((s) => s.prefs.sideOrder)
+  const preset = presetOf(colors)
+  const set = (sideColors: SideColors) => useStore.getState().setPrefs({ sideColors })
+
+  function pick(id: string, next: SideColors, label: string) {
+    if (id === preset) return
+    const before = colors
+    set(next)
+    toast.undo(`Side menu icons: ${label}.`, () => set(before))
+  }
+
+  return (
+    <Group title="Side menu icons" hint="The coloured icons of each block in the side menu. Follows your account to all your devices.">
+      <Row id="side-icons" title="Presets" hint="Pick a look in one tap, then fine-tune below if you like." stacked>
+        <div role="radiogroup" aria-label="Side menu icon presets" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {ICON_PRESETS.map((p) => {
+            const on = p.id === preset
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => pick(p.id, p.colors, p.label)}
+                className={`group relative flex flex-col gap-2.5 rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                  on ? 'border-white/30 bg-white/[0.08]' : 'border-white/10 hover:border-white/20 hover:bg-white/[0.03]'
+                }`}
+              >
+                <span aria-hidden className="grid grid-cols-6 gap-1">
+                  {order.map((b) => {
+                    const Icon = BLOCK_LOOK[b].icon
+                    return (
+                      <span key={b} className={`grid aspect-square place-items-center rounded-md text-white shadow-sm ${ICON_LOOKS[p.colors[b]].chip}`}>
+                        <Icon className="h-2.5 w-2.5" strokeWidth={2.6} />
+                      </span>
+                    )
+                  })}
+                </span>
+                <span className={`flex items-center justify-between gap-1 text-[13px] font-medium ${on ? 'text-white' : 'text-zinc-400 group-hover:text-white'}`}>
+                  {p.label}
+                  {on && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={3} />}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </Row>
+
+      {order.map((b) => {
+        const k = BLOCK_LOOK[b]
+        const look = ICON_LOOKS[colors[b]]
+        return (
+          <div key={b} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white shadow-sm transition-colors ${look.chip}`}>
+                <k.icon className="h-3.5 w-3.5" strokeWidth={2.4} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-zinc-100">{k.label}</span>
+                <span className="block text-[12px] text-zinc-500">{look.label}</span>
+              </span>
+            </div>
+            <div role="radiogroup" aria-label={`${k.label} icon colour`} className="flex flex-wrap gap-1.5">
+              {ICON_COLORS.map((c) => {
+                const on = c === colors[b]
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={ICON_LOOKS[c].label}
+                    title={ICON_LOOKS[c].label}
+                    onClick={() => set({ ...colors, [b]: c })}
+                    className={`grid h-6 w-6 place-items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 ${ICON_LOOKS[c].chip} ${
+                      on ? 'ring-2 ring-white/80 ring-offset-2 ring-offset-[#0e1016]' : 'opacity-70 hover:scale-110 hover:opacity-100'
+                    }`}
+                  >
+                    {on && <Check className="h-3 w-3 text-white" strokeWidth={3.5} />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
     </Group>
   )
 }

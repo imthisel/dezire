@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Award, CalendarCheck, CalendarDays, ChevronDown, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
 import { modeKind } from '../lib/needs'
 import { CopyModeModal, ModesModal, enterKind, lastMode, modeFor } from './Modes'
@@ -24,6 +24,7 @@ import { useUnreadReplies } from '../lib/feedback'
 import { useSchoolView } from '../lib/schoolView'
 import type { IncomeSource } from '../lib/types'
 import { BrandLogo } from './BrandLogo'
+import { ICON_LOOKS, type IconLook } from '../lib/sideColors'
 
 /** Wide screens keep the sidebar docked on the left; smaller ones slide it over the page. */
 export const useDocked = () => useMedia('(min-width: 1024px)')
@@ -191,7 +192,7 @@ export function Sidebar() {
                 label="Everyday budget"
                 on={needsMode && (active === 'overview' || active === 'years' || active === 'goals')}
                 onClick={() => enterKind('needs') && goTo('overview')}
-                iconCls="text-emerald-300"
+                fill
               />
             ) : (
               <button
@@ -330,7 +331,7 @@ export function Sidebar() {
               label="Expenses"
               on={active === 'expenses'}
               onClick={() => goTo('expenses')}
-              iconCls="text-rose-300"
+              fill
               note={spentThisMonth > 0 ? f(spentThisMonth, true) : undefined}
               noteTitle="Spent this month"
             />
@@ -465,14 +466,19 @@ export function Sidebar() {
 /** The sidebar's fold-open blocks: Wants and Needs, the Income plan (which serves both), Time, School, and Spending. */
 type FoldKind = ModeKind | 'plan' | 'time' | 'school' | 'money'
 
-const KIND_LOOK: Record<FoldKind, { title: string; icon: typeof Flag; chip: string; box: string; dot: string }> = {
-  wants: { title: 'Wants', icon: Sparkles, chip: 'bg-gradient-to-br from-indigo-400 to-indigo-600', box: 'border-indigo-400/20 bg-indigo-500/[0.04]', dot: 'bg-indigo-400' },
-  needs: { title: 'Needs', icon: ShoppingBasket, chip: 'bg-gradient-to-br from-emerald-400 to-teal-500', box: 'border-emerald-400/20 bg-emerald-500/[0.04]', dot: 'bg-emerald-400' },
-  plan: { title: 'Income plan', icon: Rocket, chip: 'bg-gradient-to-br from-amber-400 to-orange-500', box: 'border-amber-400/20 bg-amber-500/[0.04]', dot: 'bg-amber-400' },
-  time: { title: 'Time', icon: CalendarCheck, chip: 'bg-gradient-to-br from-sky-400 to-blue-500', box: 'border-sky-400/20 bg-sky-500/[0.04]', dot: 'bg-sky-400' },
-  school: { title: 'School', icon: GraduationCap, chip: 'bg-gradient-to-br from-violet-400 to-indigo-500', box: 'border-violet-400/20 bg-violet-500/[0.04]', dot: 'bg-violet-400' },
-  money: { title: 'Spending', icon: Receipt, chip: 'bg-gradient-to-br from-rose-400 to-pink-500', box: 'border-rose-400/20 bg-rose-500/[0.04]', dot: 'bg-rose-400' },
+const KIND_LOOK: Record<FoldKind, { title: string; icon: typeof Flag; block: SideBlock }> = {
+  wants: { title: 'Wants', icon: Sparkles, block: 'wants' },
+  needs: { title: 'Needs', icon: ShoppingBasket, block: 'needs' },
+  plan: { title: 'Income plan', icon: Rocket, block: 'plan' },
+  time: { title: 'Time', icon: CalendarCheck, block: 'calendar' },
+  school: { title: 'School', icon: GraduationCap, block: 'school' },
+  money: { title: 'Spending', icon: Receipt, block: 'expenses' },
 }
+
+/** The colour picked for a block's icon (Settings → Appearance → Side menu icons). */
+const useBlockLook = (block: SideBlock): IconLook => ICON_LOOKS[useStore((s) => s.prefs.sideColors[block])]
+/** The colour an open page's icon takes inside a block: the block's own. */
+const BlockText = createContext<string | null>(null)
 
 /** Which blocks are folded open, remembered on this device. Unset: only the one in use is open (or its default). */
 const OPEN_KEY = 'dz-sidebar-open'
@@ -497,6 +503,7 @@ function saveOpen(kind: FoldKind, open: boolean) {
  */
 function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: FoldKind; on: boolean; mode?: string; defaultOpen?: boolean; children: ReactNode }) {
   const k = KIND_LOOK[kind]
+  const look = useBlockLook(k.block)
   const [open, setOpen] = useState(() => readOpen()[kind] ?? (on || defaultOpen))
   const body = useId()
 
@@ -513,7 +520,7 @@ function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: 
   }
 
   return (
-    <section aria-label={k.title} className={`rounded-2xl border transition-colors duration-200 ${on ? k.box : 'border-white/[0.06] hover:border-white/[0.1]'}`}>
+    <section aria-label={k.title} className={`rounded-2xl border transition-colors duration-200 ${on ? look.box : 'border-white/[0.06] hover:border-white/[0.1]'}`}>
       <h3>
         <button
           type="button"
@@ -523,13 +530,13 @@ function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: 
           title={open ? `Fold ${k.title} away` : `Show ${k.title}`}
           className="group/head flex w-full items-center gap-2.5 rounded-[15px] px-3 py-2.5 text-left outline-none transition hover:bg-white/[0.03] focus-visible:ring-2 focus-visible:ring-indigo-400/60"
         >
-          <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white shadow-sm transition ${k.chip} ${on ? '' : 'opacity-60 group-hover/head:opacity-90'}`}>
+          <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white shadow-sm transition ${look.chip} ${on ? '' : 'opacity-60 group-hover/head:opacity-90'}`}>
             <k.icon className="h-3.5 w-3.5" strokeWidth={2.4} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5">
               <span className={`text-[13px] font-semibold ${on ? 'text-white' : 'text-zinc-300 group-hover/head:text-white'}`}>{k.title}</span>
-              {on && <span aria-label="In use" title="In use" className={`h-1.5 w-1.5 rounded-full ${k.dot}`} />}
+              {on && <span aria-label="In use" title="In use" className={`h-1.5 w-1.5 rounded-full ${look.dot}`} />}
             </span>
             {mode && (
               <span title={kind === 'plan' || kind === 'time' || kind === 'school' || kind === 'money' ? mode : on ? `In use: ${mode}` : `Opens ${mode}`} className="block truncate text-[11px] leading-tight text-zinc-500">
@@ -550,7 +557,9 @@ function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: 
         className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="space-y-0.5 px-1.5 pb-1.5">{children}</div>
+          <BlockText.Provider value={look.text}>
+            <div className="space-y-0.5 px-1.5 pb-1.5">{children}</div>
+          </BlockText.Provider>
         </div>
       </div>
     </section>
@@ -613,7 +622,8 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Link({ icon: Icon, label, on, onClick, badge, iconCls, note, noteTitle }: { icon: typeof Flag; label: string; on: boolean; onClick: () => void; badge?: number; iconCls?: string; note?: string; noteTitle?: string }) {
+function Link({ icon: Icon, label, on, onClick, badge, iconCls, fill, note, noteTitle }: { icon: typeof Flag; label: string; on: boolean; onClick: () => void; badge?: number; iconCls?: string; fill?: boolean; note?: string; noteTitle?: string }) {
+  const blockText = useContext(BlockText)
   return (
     <button
       onClick={onClick}
@@ -622,7 +632,7 @@ function Link({ icon: Icon, label, on, onClick, badge, iconCls, note, noteTitle 
         on ? 'bg-white/[0.07] text-white' : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200'
       }`}
     >
-      <Icon className={`h-4 w-4 ${on ? (iconCls ?? 'text-indigo-300') : ''} ${on && iconCls && !note ? 'fill-current' : ''}`} />
+      <Icon className={`h-4 w-4 ${on ? (iconCls ?? blockText ?? 'text-indigo-300') : ''} ${on && (iconCls || fill) && !note ? 'fill-current' : ''}`} />
       <span className="flex-1 text-left">{label}</span>
       {badge !== undefined && <span className="rounded-full bg-white/[0.08] px-1.5 text-[11px] tabular-nums text-zinc-400">{badge}</span>}
       {note && (
@@ -634,14 +644,14 @@ function Link({ icon: Icon, label, on, onClick, badge, iconCls, note, noteTitle 
   )
 }
 
-/** How each block is named and marked when arranging the menu. */
-const BLOCK_LOOK: Record<SideBlock, { label: string; icon: typeof Flag; tint: string }> = {
-  wants: { label: 'Wants', icon: Sparkles, tint: 'bg-gradient-to-br from-indigo-400 to-indigo-600 text-white' },
-  needs: { label: 'Needs', icon: ShoppingBasket, tint: 'bg-gradient-to-br from-emerald-400 to-teal-500 text-white' },
-  plan: { label: 'Income plan', icon: Rocket, tint: 'bg-gradient-to-br from-amber-400 to-orange-500 text-white' },
-  calendar: { label: 'Time', icon: CalendarCheck, tint: 'bg-gradient-to-br from-sky-400 to-blue-500 text-white' },
-  school: { label: 'School', icon: GraduationCap, tint: 'bg-gradient-to-br from-violet-400 to-indigo-500 text-white' },
-  expenses: { label: 'Spending', icon: Receipt, tint: 'bg-gradient-to-br from-rose-400 to-pink-500 text-white' },
+/** How each block is named and marked when arranging the menu (and in Settings → Appearance). */
+export const BLOCK_LOOK: Record<SideBlock, { label: string; icon: typeof Flag }> = {
+  wants: { label: 'Wants', icon: Sparkles },
+  needs: { label: 'Needs', icon: ShoppingBasket },
+  plan: { label: 'Income plan', icon: Rocket },
+  calendar: { label: 'Time', icon: CalendarCheck },
+  school: { label: 'School', icon: GraduationCap },
+  expenses: { label: 'Spending', icon: Receipt },
 }
 
 const setOrder = (order: SideBlock[]) => useStore.getState().setPrefs({ sideOrder: order })
@@ -783,6 +793,7 @@ function ArrangeRow({ id, index, last, hidden, dragId, setDragId }: {
   setDragId: (id: string | null) => void
 }) {
   const k = BLOCK_LOOK[id]
+  const look = useBlockLook(id)
   const navId = HIDEABLE[id]
   const off = !!navId && hidden.includes(navId)
   const sort = useSortable({ id, index, ids: () => useStore.getState().prefs.sideOrder, dragId, setDragId, onMove: moveBlock })
@@ -800,7 +811,7 @@ function ArrangeRow({ id, index, last, hidden, dragId, setDragId }: {
         title={`Drag to move ${k.label}`}
         className={`flex cursor-grab items-center gap-1.5 rounded-xl border border-white/[0.07] bg-[#0e1016] py-1 pl-1.5 pr-1 transition active:cursor-grabbing ${sort.dragging ? 'opacity-40' : 'hover:border-white/15'}`}
       >
-        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${k.tint} ${off ? 'opacity-40' : ''}`}>
+        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-white ${look.chip} ${off ? 'opacity-40' : ''}`}>
           <k.icon className="h-3.5 w-3.5" strokeWidth={2.4} />
         </span>
         <span className={`min-w-0 flex-1 truncate text-[13px] font-medium ${off ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}>{k.label}</span>
