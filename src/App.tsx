@@ -12,6 +12,7 @@ import { NeedItemModal } from './components/NeedItemModal'
 import { ExpenseModal } from './components/ExpenseModal'
 import { Assets } from './components/Assets'
 import { Schedule } from './components/Schedule'
+import { DayLookup } from './components/DayLookup'
 import { School } from './components/School'
 import { Grades } from './components/Grades'
 import { TaskModal } from './components/TaskModal'
@@ -90,6 +91,7 @@ export function Planner() {
       <ClipboardBar />
       <SelectionBar />
       <ZoomHud />
+      <DayLookup />
       <Modals />
       <PlansModal />
     </div>

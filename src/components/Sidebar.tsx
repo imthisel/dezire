@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Award, CalendarCheck, CalendarDays, ChevronDown, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Award, CalendarCheck, CalendarDays, CalendarSearch, ChevronDown, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
 import { modeKind } from '../lib/needs'
 import { CopyModeModal, ModesModal, enterKind, lastMode, modeFor } from './Modes'
 import type { ModeKind } from '../lib/types'
@@ -20,6 +20,7 @@ import { installApp, useApp } from '../appUpdate'
 import { PremiumCard } from './Plans'
 import { editTabBar } from './TabBarEditor'
 import { openHelp } from './Help'
+import { openLookup } from './DayLookup'
 import { useUnreadReplies } from '../lib/feedback'
 import { useSchoolView } from '../lib/schoolView'
 import type { IncomeSource } from '../lib/types'
@@ -244,6 +245,7 @@ export function Sidebar() {
               note={dueToday > 0 ? `${dueToday} today` : undefined}
               noteTitle="Tasks left to do today"
             />
+            <Link icon={CalendarSearch} label="Look up a day" on={false} onClick={() => openLookup()} />
             <button
               onClick={() => {
                 useStore.getState().setDrawer(false)
