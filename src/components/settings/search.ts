@@ -14,6 +14,7 @@ export const SEARCH: { id: string; section: SettingsSection; title: string; word
   { id: 'plan-billing', section: 'plan', title: 'Plans & billing', words: 'payment card cancel upgrade price invoice' },
 
   { id: 'accent', section: 'appearance', title: 'Accent colour', words: 'color theme highlight purple blue green teal rose orange' },
+  { id: 'side-icons', section: 'appearance', title: 'Side menu icons', words: 'sidebar menu icon colour color blue preset' },
   { id: 'text-size', section: 'appearance', title: 'Text size', words: 'font bigger smaller zoom accessibility' },
   { id: 'glow', section: 'appearance', title: 'Background glow', words: 'light gradient colour background' },
   { id: 'calm', section: 'appearance', title: 'Reduce motion', words: 'animation accessibility movement' },

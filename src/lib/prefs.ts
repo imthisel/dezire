@@ -1,4 +1,5 @@
 import { FIRST_YEAR, MIN_START } from './time'
+import { DEFAULT_SIDE_COLORS, parseSideColors, type SideColors } from './sideColors'
 
 /**
  * Settings. Two kinds, because some choices belong to the person and some to the screen in front of them:
@@ -42,6 +43,8 @@ export type Prefs = {
   hiddenNav: NavId[]
   /** The order of the side menu's blocks, top to bottom */
   sideOrder: SideBlock[]
+  /** The colour of each side menu block's icon */
+  sideColors: SideColors
   /** The phone tab bar's tabs, left to right (up to `TAB_MAX`; More follows them) */
   tabBar: TabId[]
   /** School deadlines also show on the Calendar page */
@@ -90,6 +93,7 @@ export const DEFAULT_PREFS: Prefs = {
   privacyButton: false,
   hiddenNav: [],
   sideOrder: ['wants', 'needs', 'plan', 'calendar', 'school', 'expenses'],
+  sideColors: DEFAULT_SIDE_COLORS,
   tabBar: ['wants', 'needs', 'school', 'expenses'],
   schoolOnCalendar: false,
   timeTasksOnSchool: false,
@@ -151,6 +155,7 @@ export function parsePrefs(raw: unknown): Prefs {
     privacyButton: bool(r.privacyButton, d.privacyButton),
     hiddenNav: Array.isArray(r.hiddenNav) ? NAV_IDS.filter((id) => (r.hiddenNav as unknown[]).includes(id)) : d.hiddenNav,
     sideOrder: parseSideOrder(r.sideOrder),
+    sideColors: parseSideColors(r.sideColors),
     tabBar: parseTabBar(r.tabBar),
     schoolOnCalendar: bool(r.schoolOnCalendar, d.schoolOnCalendar),
     timeTasksOnSchool: bool(r.timeTasksOnSchool, d.timeTasksOnSchool),
