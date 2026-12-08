@@ -459,7 +459,11 @@ interface State {
   /** Marks or unmarks a property as a favorite in one setup. Returns whether it now is one. */
   toggleSetupFavorite: (monthKey: string, propertyId: string) => boolean
   /** Puts a vehicle at a property in one setup (null = take it off / not placed). */
-  setKeptAt: (monthKey: string, vehicleId: string, propertyId: string | null) => void
+  /**
+   * Puts a vehicle at a property in one setup (null = at none). A setup with nothing of its own yet starts as
+   * `copy` (what it shows: a copy of the setup before it, see `placementAt`), so the rest stay where they were.
+   */
+  setKeptAt: (monthKey: string, vehicleId: string, propertyId: string | null, copy?: Record<string, string>) => void
   /** Empties a setup. */
   resetLayout: (monthKey: string) => void
   /** Makes setup `to` a copy of `placements` (vehicle id → property id). */
@@ -1098,9 +1102,9 @@ export const useStore = create<State>()(
         })
         return now
       },
-      setKeptAt: (monthKey, vehicleId, propertyId) =>
+      setKeptAt: (monthKey, vehicleId, propertyId, copy) =>
         set((s) => {
-          const { [vehicleId]: _old, ...rest } = s.layouts[monthKey] ?? {}
+          const { [vehicleId]: _old, ...rest } = s.layouts[monthKey] ?? copy ?? {}
           return { layouts: { ...s.layouts, [monthKey]: propertyId ? { ...rest, [vehicleId]: propertyId } : rest } }
         }),
       fillLayout: (monthKey, placements) => set((s) => ({ layouts: { ...s.layouts, [monthKey]: { ...placements } } })),
@@ -1898,7 +1902,8 @@ function parseLayouts(raw: unknown): Layouts {
     if (!/^\d{4}-\d{2}$/.test(k) || !m || typeof m !== 'object') continue
     const one: Record<string, string> = {}
     for (const [v, pid] of Object.entries(m as Record<string, unknown>)) if (typeof pid === 'string') one[v] = pid
-    if (Object.keys(one).length) out[k] = one
+    // Kept even when empty: a cleared setup stays cleared instead of copying the one before it.
+    out[k] = one
   }
   return out
 }
@@ -2107,6 +2112,12 @@ export type Parking = {
   /** Every vehicle / property owned by then (sold ones included) */
   vehicles: Placed[]
   properties: Placed[]
+  /** Where this setup puts each vehicle (vehicle id → property id): its own placements, or the copy it shows */
+  own: Record<string, string>
+  /** The setup before this one (the closest earlier one with anything saved), if any */
+  before: string | null
+  /** Set when this setup has nothing of its own yet and shows a copy of `before` */
+  copiedFrom: string | null
 }
 
 /** True when `pid` is a property already bought by `monthKey`. */
@@ -2116,7 +2127,9 @@ const ownedProperty = (index: ItemIndex, pid: string | undefined, monthKey: stri
 }
 
 /**
- * Reads one setup. Its placements are its own; nothing carries over. What does carry over is selling:
+ * Reads one setup. A setup with nothing saved of its own yet shows a copy of the setup before it, with any vehicles
+ * bought since then where they're usually kept; the first change made to it saves that copy as its own
+ * (see `setKeptAt`). Only saved setups sell anything. What carries over from saved setups is selling:
  * a vehicle left off a setup that was arranged (anything placed in it) counts as sold from then on, in every later setup,
  * even ones that had placed it (so selling it at an earlier date overrides later plans). Placing it in the setup it was
  * left off undoes the sale. `setups`: the setup months (0–11); only those count.
@@ -2137,7 +2150,15 @@ export function placementAt(index: ItemIndex, layouts: Layouts, monthKey: string
     }
   }
 
-  const own = layouts[monthKey] ?? {}
+  // The setup before: the closest earlier one with anything saved (a cleared one counts, and copies as cleared).
+  const before = Object.keys(layouts).filter((k) => k < monthKey && setups.includes(Number(k.slice(5)) - 1)).sort().pop() ?? null
+  const copiedFrom = layouts[monthKey] === undefined ? before : null
+  let own = layouts[monthKey] ?? {}
+  if (copiedFrom) {
+    own = { ...layouts[copiedFrom] }
+    // Vehicles bought since that setup go where they're usually kept (left-off ones stay off: they were sold).
+    for (const p of vehicles) if (p.key > copiedFrom && !(p.item.id in own) && p.item.propertyId) own[p.item.id] = p.item.propertyId
+  }
   const at = new Map<string, string>()
   const vehiclesAt = new Map<string, Placed[]>()
   const unplaced: Placed[] = []
@@ -2151,7 +2172,7 @@ export function placementAt(index: ItemIndex, layouts: Layouts, monthKey: string
       vehiclesAt.set(pid, [...(vehiclesAt.get(pid) ?? []), p])
     } else unplaced.push(p)
   }
-  return { monthKey, at, vehiclesAt, unplaced, sold, vehicles, properties: index.properties.filter((p) => p.key <= monthKey) }
+  return { monthKey, at, vehiclesAt, unplaced, sold, vehicles, properties: index.properties.filter((p) => p.key <= monthKey), own, before, copiedFrom }
 }
 
 /**
@@ -2169,7 +2190,8 @@ export function undoSale(index: ItemIndex, monthKey: string, vehicleId: string, 
     ...new Set([monthKey, ...favKeys.filter((k) => k < monthKey).sort().reverse(), ...favKeys.filter((k) => k > monthKey).sort()].flatMap((k) => setupFavorites[k] ?? [])),
   ]
   const home = order.find((id) => ownedProperty(index, id, monthKey))
-  const sale = placementAt(index, layouts, monthKey, setups).sold.find((x) => x.placed.item.id === vehicleId)
+  const here = placementAt(index, layouts, monthKey, setups)
+  const sale = here.sold.find((x) => x.placed.item.id === vehicleId)
   if (!home || !sale) return null
 
   const arranged = Object.keys(layouts).filter((k) => setups.includes(Number(k.slice(5)) - 1) && Object.keys(layouts[k]).length > 0)
@@ -2180,7 +2202,9 @@ export function undoSale(index: ItemIndex, monthKey: string, vehicleId: string, 
     const own = layouts[k]?.[vehicleId]
     const spot = order.find((id) => ownedProperty(index, id, k)) ?? (ownedProperty(index, own, k) ? own : index.properties.find((p) => p.key <= k)?.item.id)
     if (!spot) return null
-    next[k] = { ...(Object.keys(layouts[k] ?? {}).length ? layouts[k] : seed), [vehicleId]: spot }
+    // This setup, if it's showing a copy of the one before, keeps that copy.
+    const base = k === monthKey && here.copiedFrom ? here.own : Object.keys(layouts[k] ?? {}).length ? layouts[k] : seed
+    next[k] = { ...base, [vehicleId]: spot }
   }
   useStore.setState({ layouts: { ...layouts, ...next } })
 
