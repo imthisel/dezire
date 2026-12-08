@@ -41,10 +41,22 @@ export interface Item {
   /** Vehicles only, optional: what it costs to run each year (an estimate) */
   running?: RunningCosts
   /**
+   * Vehicles only, optional: an older vehicle sold to help pay for this one. `id`: that vehicle's item (bought in this
+   * month or before), `price`: what it sells for. The money comes in in this vehicle's month, and the old one stops
+   * counting as yours from then on.
+   */
+  sells?: VehicleSale
+  /**
    * Marked as already spent on: the expense that records it in Expenses. The item stays in its month either way.
    * Like a Needs item, it counts as spent only while that expense still exists (deleting it in Expenses unmarks it).
    */
   expenseId?: string
+}
+
+/** An older vehicle sold to help pay for a new one (see `Item.sells`). */
+export interface VehicleSale {
+  id: string
+  price: number
 }
 
 /** A vehicle's yearly running costs, as estimated by the user. Amounts are in the main currency. */

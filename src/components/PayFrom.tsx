@@ -4,6 +4,7 @@ import { useFmt, useItemIndex, useStore, type SpendInput } from '../store'
 import { addDays, dayLabel, longDate, todayKey } from '../lib/expenses'
 import { fmt } from '../lib/money'
 import { spentDay } from '../lib/needs'
+import { netCost } from '../lib/calc'
 import { round, walletState, type AccountState } from '../lib/wallet'
 import type { NeedItem } from '../lib/types'
 import { Modal } from './Modal'
@@ -108,7 +109,7 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
       return ids.flatMap((id) => {
         const p = index.byId.get(id)
         if (!p || (p.item.expenseId && inExpenses.has(p.item.expenseId))) return []
-        return [{ id, name: p.item.name, amount: Math.max(0, p.item.price), date: spentDay(p.key, today) }]
+        return [{ id, name: p.item.name, amount: Math.max(0, netCost(p.item)), date: spentDay(p.key, today) }]
       })
     }
     const items = modes.find((m) => m.id === modeId)?.needs?.items ?? []

@@ -39,6 +39,29 @@ export function spendLimit(m: MonthData, available: number) {
   return Math.min(m.budget > 0 ? m.budget : Infinity, available)
 }
 
+/** What an item costs its month: its price, less what an old vehicle sold for it brings in (can be below 0). */
+export const netCost = (i: Pick<Item, 'price' | 'sells'>) => i.price - (i.sells?.price ?? 0)
+
+/**
+ * Vehicles sold to help pay for another one, and the month index each was sold in.
+ * A vehicle sold before (or in the month) it was bought isn't counted as sold.
+ */
+export function soldAt(months: Record<string, MonthData>): Map<string, number> {
+  const bought = new Map<string, number>()
+  const sales: [string, number][] = []
+  for (let i = 0; i < TOTAL_MONTHS; i++) {
+    const m = months[keyOf(i)]
+    if (!m) continue
+    for (const it of m.items) {
+      bought.set(it.id, i)
+      if (it.sells) sales.push([it.sells.id, i])
+    }
+  }
+  const out = new Map<string, number>()
+  for (const [id, at] of sales) if ((bought.get(id) ?? Infinity) <= at && !out.has(id)) out.set(id, at)
+  return out
+}
+
 /**
  * Items shown in red. Goes down the list from the top adding up prices: the first item that doesn't fit
  * in the money available is marked, and so is everything below it. `available` = the month's money left before its items.
@@ -50,7 +73,7 @@ export function overLimitIds(m: MonthData | undefined, available: number): Set<s
   let run = 0
   let over = false
   for (const it of m.items) {
-    run += it.price
+    run += netCost(it)
     if (run > limit + 1e-9) over = true
     if (over) ids.add(it.id)
   }
@@ -68,11 +91,14 @@ export function valueAfter(item: Item, monthsHeld: number) {
 
 export function computeAll(months: Record<string, MonthData>): MonthCalc[] {
   const assets = new Float64Array(TOTAL_MONTHS)
+  // A vehicle sold for a newer one stops counting from the month it's sold (its money is in that month's cash).
+  const sold = soldAt(months)
   for (let i = 0; i < TOTAL_MONTHS; i++) {
     const m = months[keyOf(i)]
     if (!m) continue
     for (const item of m.items) {
-      for (let t = i; t < TOTAL_MONTHS; t++) assets[t] += valueAfter(item, t - i)
+      const until = sold.get(item.id) ?? TOTAL_MONTHS
+      for (let t = i; t < until; t++) assets[t] += valueAfter(item, t - i)
     }
   }
 
@@ -84,7 +110,8 @@ export function computeAll(months: Record<string, MonthData>): MonthCalc[] {
     const budget = m?.budget ?? 0
     const earnedRaw = m?.earned ?? null
     const items = m?.items ?? []
-    const spent = items.reduce((s, it) => s + it.price, 0)
+    // Net of what old vehicles sold for newer ones bring in.
+    const spent = items.reduce((s, it) => s + netCost(it), 0)
     // A net worth goal decides the goal to make: whatever is still missing at the end of the month.
     // (Things bought this month don't change it: the cash spent becomes an asset of the same value.)
     const netWorthGoal = m?.netWorthGoal ?? null
@@ -134,10 +161,12 @@ export function portfolioAt(months: Record<string, MonthData>, asOf: number, fro
     value: 0,
     cost: 0,
   }
+  const sold = soldAt(months)
   for (let i = from; i <= asOf; i++) {
     const m = months[keyOf(i)]
     if (!m) continue
     for (const it of m.items) {
+      if ((sold.get(it.id) ?? Infinity) <= asOf) continue
       const v = valueAfter(it, asOf - i)
       const c = (p.byCategory[it.category] ??= { value: 0, cost: 0, count: 0 })
       c.value += v

@@ -1,14 +1,14 @@
 import { useCallback, useMemo } from 'react'
 import { create } from 'zustand'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { Category, Expense, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend } from './lib/types'
+import type { Category, Expense, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale } from './lib/types'
 import {
   DEFAULT_GOAL_AREAS, DEFAULT_KINDS, GOAL_COLORS, GOAL_ICONS, KIND_COLORS, KIND_ICONS, SOURCE_KINDS, SOURCE_STAGES, UNKNOWN_AREA, UNKNOWN_KIND,
   guessAreaIcon, guessIcon,
 } from './lib/meta'
 import { DEFAULT_CURRENCIES, fmt, fmtAlt, parseCurrencies, type AltCurrency, type Currencies, type Currency } from './lib/money'
 import { currentYear, labelOfKey, END_YEAR, START_YEAR, indexOf, indexOfKey, keyOf, resolveRange, setYearRange, clampYear } from './lib/time'
-import { computeAll, spendLimit, type MonthCalc } from './lib/calc'
+import { computeAll, netCost, spendLimit, type MonthCalc } from './lib/calc'
 import { cleanRunning } from './lib/running'
 import {
   DEFAULT_EXPENSE_CATS, MAX_CAT_NAME, MAX_ITEM_NAME, MAX_PLACE_NAME, clampDate, guessExpenseIcon, isDate, parseExpenseCats, parseExpenses, parsePlaces,
@@ -68,7 +68,7 @@ export type SpendInput = { account?: string; date?: string }
 export type ExpenseInput = { date: string; amount: number; name?: string; category?: string; place?: string; notes?: string; account?: string }
 export type ExpenseCatPatch = Partial<Omit<ExpenseCategory, 'id'>>
 export type TaskKindPatch = Partial<Omit<TaskKind, 'id'>>
-export type ItemInput = { name: string; category: Category; trend: Trend; price: number; rate: number; notes?: string; links?: ItemLink[]; propertyId?: string; running?: RunningCosts }
+export type ItemInput = { name: string; category: Category; trend: Trend; price: number; rate: number; notes?: string; links?: ItemLink[]; propertyId?: string; running?: RunningCosts; sells?: VehicleSale }
 
 const OK: Result = { ok: true }
 /** Short ids: there can be thousands of expenses and items, and they all live in one saved document. */
@@ -105,7 +105,7 @@ const uid = () =>
     : Math.random().toString(36).slice(2) + Date.now().toString(36)
 
 /**
- * Would an item of `price` push the month `key` past the money it has to spend (the money left going into
+ * Would an item costing `price` (its net cost, see `netCost`) push the month `key` past the money it has to spend (the money left going into
  * the month, capped by its budget)? A month with no budget isn't a problem by itself. Such items are still
  * allowed — they just get flagged in red so they can be moved.
  */
@@ -118,7 +118,7 @@ export function fitCheck(
   const m = { ...emptyMonth(), ...months[key] }
   // Money left before this month's items (doesn't depend on them, so excluding one changes nothing).
   const available = planOf(months)[indexOfKey(key)].available
-  const spent = m.items.filter((i) => i.id !== excludeId).reduce((s, i) => s + i.price, 0)
+  const spent = m.items.filter((i) => i.id !== excludeId).reduce((s, i) => s + netCost(i), 0)
   const after = spent + price
   const p = (n: number) => fmt(n, useStore.getState().currency.main.symbol)
   const why: string[] = []
@@ -191,15 +191,24 @@ function parseGoalAreas(list: unknown, oldLabels?: unknown): GoalAreaDef[] {
   })
 }
 
-/** Drops "kept at" links that no longer make sense: only a vehicle can be kept, and only at a property. */
+/**
+ * Drops links between items that no longer make sense: only a vehicle can be kept, and only at a property;
+ * only a vehicle can sell an old one, which has to be a different vehicle, sold for only one.
+ */
 function cleanLinks(months: Record<string, MonthData>) {
   const kindOf = new Map<string, Category>()
   for (const m of Object.values(months)) for (const i of m.items) kindOf.set(i.id, i.category)
-  const ok = (i: Item) => !i.propertyId || (i.category === 'vehicle' && kindOf.get(i.propertyId) === 'property')
+  const seller = new Map<string, string>()
+  for (const k of Object.keys(months).sort()) for (const i of months[k].items) if (i.sells && !seller.has(i.sells.id)) seller.set(i.sells.id, i.id)
+  const placeOk = (i: Item) => !i.propertyId || (i.category === 'vehicle' && kindOf.get(i.propertyId) === 'property')
+  const saleOk = (i: Item) => !i.sells || (i.category === 'vehicle' && i.sells.id !== i.id && kindOf.get(i.sells.id) === 'vehicle' && seller.get(i.sells.id) === i.id)
   const out = { ...months }
   for (const [k, m] of Object.entries(months)) {
-    if (m.items.every(ok)) continue
-    out[k] = { ...m, items: m.items.map((i) => (ok(i) ? i : { ...i, propertyId: undefined })) }
+    if (m.items.every((i) => placeOk(i) && saleOk(i))) continue
+    out[k] = {
+      ...m,
+      items: m.items.map((i) => (placeOk(i) && saleOk(i) ? i : { ...i, ...(placeOk(i) ? {} : { propertyId: undefined }), ...(saleOk(i) ? {} : { sells: undefined }) })),
+    }
   }
   return out
 }
@@ -869,7 +878,7 @@ export const useStore = create<State>()(
         const m = months[key] ?? emptyMonth()
         const item: Item = { ...data, id: uid(), createdAt: Date.now() }
         set({ months: { ...months, [key]: { ...m, items: [...m.items, item] } } })
-        return { ...warned(key, data.price, months), id: item.id }
+        return { ...warned(key, netCost(item), months), id: item.id }
       },
 
       setVehiclesAt: (propertyId, vehicleIds) =>
@@ -1122,10 +1131,10 @@ export const useStore = create<State>()(
         set({
           months: { ...months, [key]: { ...m, items: m.items.map((i) => (i.id === id ? { ...i, ...data } : i)) } },
           ...(link && expenses.some((e) => e.id === link)
-            ? { expenses: expenses.map((e) => (e.id === link ? { ...e, name: data.name.trim().slice(0, MAX_ITEM_NAME), amount: Math.max(0, data.price) } : e)) }
+            ? { expenses: expenses.map((e) => (e.id === link ? { ...e, name: data.name.trim().slice(0, MAX_ITEM_NAME), amount: Math.max(0, netCost(data)) } : e)) }
             : {}),
         })
-        return warned(key, data.price, months, id)
+        return warned(key, netCost(data), months, id)
       },
 
       toggleFavorite: (key, id) => {
@@ -1149,10 +1158,13 @@ export const useStore = create<State>()(
           const clipboard = s.clipboard?.mode === 'cut' && s.clipboard.item.id === id ? null : s.clipboard
           const link = m.items.find((i) => i.id === id)?.expenseId
           const months = { ...s.months, [key]: { ...m, items: m.items.filter((i) => i.id !== id) } }
-          // Vehicles kept at a deleted property are no longer kept anywhere.
+          // Vehicles kept at a deleted property are no longer kept anywhere; a deleted vehicle is no longer sold for another.
           for (const [k, mo] of Object.entries(months)) {
-            if (mo.items.some((i) => i.propertyId === id)) {
-              months[k] = { ...mo, items: mo.items.map((i) => (i.propertyId === id ? { ...i, propertyId: undefined } : i)) }
+            if (mo.items.some((i) => i.propertyId === id || i.sells?.id === id)) {
+              months[k] = {
+                ...mo,
+                items: mo.items.map((i) => (i.propertyId === id ? { ...i, propertyId: undefined } : i)).map((i) => (i.sells?.id === id ? { ...i, sells: undefined } : i)),
+              }
             }
           }
           return { months, clipboard, ...(link ? { expenses: s.expenses.filter((e) => e.id !== link) } : {}) }
@@ -1176,7 +1188,7 @@ export const useStore = create<State>()(
         set({ months: next })
         // Reordering inside the same month doesn't change what it spends
         if (mode === 'move' && fromKey === toKey) return OK
-        return warned(toKey, item.price, months)
+        return warned(toKey, netCost(moved), months)
       },
 
       transferItems: (ids, toKey, mode, at) => {
@@ -1200,7 +1212,7 @@ export const useStore = create<State>()(
         next[toKey] = { ...dest, items }
         set({ months: next })
         // Only what wasn't already in that month adds to what it spends
-        const added = picked.reduce((sum, p) => sum + (mode === 'copy' || p.key !== toKey ? p.item.price : 0), 0)
+        const added = picked.reduce((sum, p) => sum + (mode === 'copy' ? p.item.price : p.key !== toKey ? netCost(p.item) : 0), 0)
         return added ? warned(toKey, added, months) : OK
       },
 
@@ -1208,7 +1220,9 @@ export const useStore = create<State>()(
         const want = new Set(ids)
         const { months: before, modeId } = get()
         // Their months, and the months of any vehicles kept at a deleted property.
-        const touched = Object.keys(before).filter((k) => before[k].items.some((i) => want.has(i.id) || (i.propertyId && want.has(i.propertyId))))
+        // (and of any vehicles that sold a deleted one)
+        const linked = (i: Item) => (!!i.propertyId && want.has(i.propertyId)) || (!!i.sells && want.has(i.sells.id))
+        const touched = Object.keys(before).filter((k) => before[k].items.some((i) => want.has(i.id) || linked(i)))
         // Ones marked spent take their expense with them, as a Needs item does (and undo brings it back).
         const links = new Set(touched.flatMap((k) => before[k].items.filter((i) => want.has(i.id) && i.expenseId).map((i) => i.expenseId!)))
         const gone = get().expenses.filter((e) => links.has(e.id))
@@ -1217,7 +1231,10 @@ export const useStore = create<State>()(
           for (const k of touched) {
             months[k] = {
               ...months[k],
-              items: months[k].items.filter((i) => !want.has(i.id)).map((i) => (i.propertyId && want.has(i.propertyId) ? { ...i, propertyId: undefined } : i)),
+              items: months[k].items
+                .filter((i) => !want.has(i.id))
+                .map((i) => (i.propertyId && want.has(i.propertyId) ? { ...i, propertyId: undefined } : i))
+                .map((i) => (i.sells && want.has(i.sells.id) ? { ...i, sells: undefined } : i)),
             }
           }
           return {
@@ -1238,7 +1255,11 @@ export const useStore = create<State>()(
                 if (want.has(i.id)) return [i]
                 const cur = now.get(i.id)
                 if (!cur) return []
-                return [i.propertyId && want.has(i.propertyId) ? { ...cur, propertyId: i.propertyId } : cur]
+                return [{
+                  ...cur,
+                  ...(i.propertyId && want.has(i.propertyId) ? { propertyId: i.propertyId } : {}),
+                  ...(i.sells && want.has(i.sells.id) ? { sells: i.sells } : {}),
+                }]
               })
               const added = [...now.values()].filter((i) => !had.some((h) => h.id === i.id))
               months[k] = { ...(s.months[k] ?? before[k]), items: [...back, ...added] }
@@ -1288,7 +1309,7 @@ export const useStore = create<State>()(
           const made: Expense[] = changing.map(({ key, item }) => ({
             id: links.get(item.id)!,
             date: pay?.date ?? spentDay(key, today),
-            amount: Math.max(0, item.price),
+            amount: Math.max(0, netCost(item)),
             ...(pay?.account ? { account: pay.account } : {}),
             name: item.name.trim().slice(0, MAX_ITEM_NAME),
             category,
@@ -1901,8 +1922,8 @@ const changeNeeds = (s: Pick<State, 'modes' | 'modeId' | 'expenseCats'>, change:
 /** The items of the Needs mode in use. */
 const currentItems = (s: Pick<State, 'modes' | 'modeId'>) => s.modes.find((m) => m.id === s.modeId)?.needs?.items ?? []
 
-/** An item without its link to Expenses (a copy of something marked spent starts unmarked). */
-const unlinked = ({ expenseId: _link, ...i }: Item): Item => i
+/** An item without its link to Expenses (a copy of something marked spent starts unmarked) or an old vehicle sold for it (one can be sold only once). */
+const unlinked = ({ expenseId: _link, sells: _sale, ...i }: Item): Item => i
 
 /** Changes Wants items everywhere: the months in use and every other Wants mode's months. Empty when nothing changed. */
 function mapWantItems(s: Pick<State, 'months' | 'modeData'>, change: (i: Item) => Item): Partial<Pick<State, 'months' | 'modeData'>> {
@@ -2024,13 +2045,16 @@ function parseMonths(raw: unknown, kinds: ItemKind[]): Record<string, MonthData>
             ...(parseLinks(i.links).length ? { links: parseLinks(i.links) } : {}),
             ...(typeof i.propertyId === 'string' && i.propertyId ? { propertyId: i.propertyId } : {}),
             ...(cleanRunning(i.running) ? { running: cleanRunning(i.running)! } : {}),
+            ...(i.sells && typeof i.sells.id === 'string' && i.sells.id && Number(i.sells.price) >= 0
+              ? { sells: { id: i.sells.id, price: Number(i.sells.price) || 0 } }
+              : {}),
             ...(typeof i.expenseId === 'string' && i.expenseId ? { expenseId: i.expenseId } : {}),
           }))
         : [],
       ...(typeof m.notes === 'string' && m.notes.trim() ? { notes: m.notes } : {}),
     }
   }
-  return months
+  return cleanLinks(months)
 }
 
 /** Cleans up setup notes from a backup file or the cloud. */
@@ -2211,10 +2235,12 @@ export type ItemIndex = {
   properties: Placed[]
   /** Vehicles kept at each property (by property id), in month order */
   vehiclesAt: Map<string, Placed[]>
+  /** Vehicles sold to help pay for another one: old vehicle's id → the vehicle it was sold for */
+  soldFor: Map<string, Placed>
 }
 
 let indexKey: unknown = null
-let indexCache: ItemIndex = { byId: new Map(), properties: [], vehiclesAt: new Map() }
+let indexCache: ItemIndex = { byId: new Map(), properties: [], vehiclesAt: new Map(), soldFor: new Map() }
 /** Lookups across all months (which property a vehicle is kept at, and the reverse), rebuilt only when data changes. */
 export function useItemIndex(): ItemIndex {
   const months = useStore((s) => s.months)
@@ -2228,7 +2254,9 @@ export function useItemIndex(): ItemIndex {
       const at = p.item.category === 'vehicle' && p.item.propertyId ? byId.get(p.item.propertyId) : undefined
       if (at?.item.category === 'property') vehiclesAt.set(at.item.id, [...(vehiclesAt.get(at.item.id) ?? []), p])
     }
-    indexCache = { byId, properties, vehiclesAt }
+    const soldFor = new Map<string, Placed>()
+    for (const p of byId.values()) if (p.item.sells && byId.has(p.item.sells.id) && !soldFor.has(p.item.sells.id)) soldFor.set(p.item.sells.id, p)
+    indexCache = { byId, properties, vehiclesAt, soldFor }
   }
   return indexCache
 }

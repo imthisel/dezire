@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useStore } from '../store'
 import { modeKind } from '../lib/needs'
-import type { ModeKind } from '../lib/types'
+import { netCost } from '../lib/calc'
+import type { ModeKind, VehicleSale } from '../lib/types'
 import { markWantsSpent } from './PayFrom'
 
 export type LinkSource = { kind: ModeKind; mode: string }
@@ -39,12 +40,12 @@ export function useLinkSources() {
 export const useSpentExpense = (expenseId: string | undefined) => useStore((s) => (expenseId ? s.expenses.find((e) => e.id === expenseId) : undefined))
 
 /** How many of these items are marked spent, and what they add up to. */
-export function useSpentOf(items: { expenseId?: string; price: number }[]) {
+export function useSpentOf(items: { expenseId?: string; price: number; sells?: VehicleSale }[]) {
   const total = useStore((s) => {
     const ids = new Set(s.expenses.map((e) => e.id))
     let n = 0
     let sum = 0
-    for (const i of items) if (i.expenseId && ids.has(i.expenseId)) (n++, (sum += i.price))
+    for (const i of items) if (i.expenseId && ids.has(i.expenseId)) (n++, (sum += netCost(i)))
     return `${n}|${sum}`
   })
   const [count, sum] = total.split('|').map(Number)
