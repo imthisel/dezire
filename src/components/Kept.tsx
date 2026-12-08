@@ -44,7 +44,7 @@ export function Kept({ item, drag = false, parking }: { item: Item; drag?: boole
   const f = useFmt()
   const unpark = (v: Item) => {
     if (!parking) return
-    useStore.getState().setKeptAt(parking.monthKey, v.id, null)
+    useStore.getState().setKeptAt(parking.monthKey, v.id, null, parking.own)
     toast.info(`“${v.name}” isn't at a property in the ${labelOfKey(parking.monthKey)} setup · counts as sold from then.`)
   }
 

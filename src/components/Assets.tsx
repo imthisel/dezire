@@ -586,20 +586,16 @@ function SetupFavorites({ parking }: { parking: Parking }) {
   )
 }
 
-/** A setup's summary, with ways to fill it: copy the setup before, or start from where vehicles are usually kept. */
+/**
+ * A setup's summary, with ways to fill it: go back to a copy of the setup before (what a new setup starts as),
+ * or start from where vehicles are usually kept.
+ */
 function LayoutBar({ parking, setups, birthMonth }: { parking: Parking; setups: number[]; birthMonth: number | null }) {
-  const layouts = useStore((s) => s.layouts)
   const label = labelOfKey(parking.monthKey)
-  const { vehicles, properties, at } = parking
+  const { vehicles, properties, at, before, copiedFrom } = parking
   if (!vehicles.length && !properties.length) return null
   const month = Number(parking.monthKey.slice(5)) - 1
   const isBday = month !== 11 || setups.length === 1
-
-  // The closest earlier setup that has anything in it.
-  const earlier = Object.keys(layouts)
-    .filter((k) => k < parking.monthKey && setups.includes(Number(k.slice(5)) - 1) && Object.keys(layouts[k]).length)
-    .sort()
-    .pop()
   // Where vehicles are usually kept (chosen when adding them), for the ones owned by now.
   const usual: Record<string, string> = {}
   for (const v of vehicles) if (v.item.propertyId && properties.some((p) => p.item.id === v.item.propertyId)) usual[v.item.id] = v.item.propertyId
@@ -622,16 +618,26 @@ function LayoutBar({ parking, setups, birthMonth }: { parking: Parking; setups: 
             {label} setup{isBday && <span className="font-normal text-zinc-500"> · {birthMonth === null ? 'June (birthday not set)' : 'your birthday month'}</span>}
           </p>
           <p className="text-xs text-zinc-500">
-            {at.size} at a property · {parking.unplaced.length} not (counts as sold) · {parking.sold.length} sold before · {properties.length} propert{properties.length === 1 ? 'y' : 'ies'}
+            {at.size} at a property · {parking.unplaced.length} not{copiedFrom ? '' : ' (counts as sold)'} · {parking.sold.length} sold before · {properties.length} propert{properties.length === 1 ? 'y' : 'ies'}
           </p>
+          {copiedFrom && (
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-teal-200/80">
+              <Copy className="h-3 w-3 shrink-0" /> Copied from the {labelOfKey(copiedFrom)} setup · move anything and it becomes its own
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {earlier && (
+          {before && !copiedFrom && (
             <button
-              onClick={() => fill(layouts[earlier], `the ${labelOfKey(earlier)} setup`)}
+              onClick={() => {
+                // Back to following the setup before: it shows (and keeps up with) a copy of it until changed again.
+                if (at.size && !confirm(`Replace the ${label} setup with a copy of the ${labelOfKey(before)} setup?`)) return
+                resetLayout(parking.monthKey)
+                toast.success(`${label} setup is a copy of the ${labelOfKey(before)} setup again.`)
+              }}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
             >
-              <Copy className="h-3.5 w-3.5" /> Copy {labelOfKey(earlier)}
+              <Copy className="h-3.5 w-3.5" /> Copy {labelOfKey(before)}
             </button>
           )}
           {Object.keys(usual).length > 0 && (
@@ -646,7 +652,8 @@ function LayoutBar({ parking, setups, birthMonth }: { parking: Parking; setups: 
             <button
               onClick={() => {
                 if (!confirm(`Clear the ${label} setup? Its vehicles will show as not at a property.`)) return
-                resetLayout(parking.monthKey)
+                // Saved empty, so it doesn't go back to copying the setup before.
+                fillLayout(parking.monthKey, {})
                 toast.info(`Cleared the ${label} setup.`)
               }}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300"
@@ -677,11 +684,11 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
   function put(v: Item, pid: string) {
     const home = properties.find((p) => p.item.id === pid)
     if (!home) return
-    useStore.getState().setKeptAt(monthKey, v.id, pid)
+    useStore.getState().setKeptAt(monthKey, v.id, pid, parking.own)
     toast.info(`“${v.name}” is at ${home.item.name} in the ${label} setup.`)
   }
   function takeOff(v: Item) {
-    useStore.getState().setKeptAt(monthKey, v.id, null)
+    useStore.getState().setKeptAt(monthKey, v.id, null, parking.own)
     toast.info(`“${v.name}” isn't at a property in the ${label} setup · counts as sold from then.`)
   }
 
@@ -732,7 +739,7 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
             <ul className="animate-fade mt-1 grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-1.5">
               {sold.map(({ placed: v, since }) => {
                 // This setup had it at a property, but the earlier sale wins (kept, in case the sale is undone).
-                const planned = layouts[monthKey]?.[v.item.id]
+                const planned = parking.own[v.item.id]
                 const plannedAt = planned ? index.byId.get(planned)?.item.name : undefined
                 return (
                   <Box key={v.item.id} v={v} sub={`Sold by ${shortLabel(since)}${plannedAt ? ` · was at ${plannedAt}` : ''}`} dim>
@@ -1132,7 +1139,7 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
     const placed = v ? items.byId.get(v) : undefined
     if (!placed || placed.item.category !== 'vehicle' || keptAt(placed.item.id) === item.id) return
     if (parking) {
-      useStore.getState().setKeptAt(parking.monthKey, placed.item.id, item.id)
+      useStore.getState().setKeptAt(parking.monthKey, placed.item.id, item.id, parking.own)
       toast.info(`“${placed.item.name}” is at ${item.name} in the ${labelOfKey(parking.monthKey)} setup.`)
     } else {
       useStore.getState().keepVehicleAt(placed.item.id, item.id)
