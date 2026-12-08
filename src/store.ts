@@ -546,6 +546,8 @@ interface State {
   /** Deletes one and returns it (so it can be put back). */
   removeForward: (id: string) => Forward | undefined
   restoreForward: (f: Forward) => void
+  /** Puts these ones in this order (the rest keep their places). */
+  reorderForward: (ids: string[]) => void
 
   /** School: subjects, deadlines and a board of what's to do and done */
   school: School
@@ -1578,6 +1580,14 @@ export const useStore = create<State>()(
         return f
       },
       restoreForward: (f) => set((s) => (s.forward.some((x) => x.id === f.id) ? {} : { forward: [...s.forward, f] })),
+      reorderForward: (ids) =>
+        set((s) => {
+          const byId = new Map(s.forward.map((f) => [f.id, f]))
+          const want = [...new Set(ids)].filter((id) => byId.has(id))
+          const slots = new Set(want)
+          let i = 0
+          return { forward: s.forward.map((f) => (slots.has(f.id) ? byId.get(want[i++])! : f)) }
+        }),
 
       tasks: [],
       taskKinds: DEFAULT_TASK_KINDS,

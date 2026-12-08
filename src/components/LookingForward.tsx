@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CalendarDays, Check, ChevronDown, PartyPopper, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { ArrowDownUp, CalendarDays, Check, ChevronDown, GripVertical, PartyPopper, Plus, Trash2 } from 'lucide-react'
 import { useStore } from '../store'
 import { dayLabel, longDate, todayKey } from '../lib/expenses'
 import {
@@ -12,7 +12,7 @@ import { toast } from '../toast'
 
 /*
  * Looking forward (Time → Looking forward): the things you can't wait for. The next one counts down big at the top;
- * the rest are sorted by how soon they are, then the ones with no date yet, then the ones that happened.
+ * the rest are in the order you drag them into (new ones go at the end), then the ones that happened.
  */
 
 const store = useStore.getState
@@ -50,14 +50,23 @@ export function LookingForward() {
   const g = useMemo(() => {
     const open = list.filter((f) => !f.done)
     const byDate = (a: Forward, b: Forward) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt
+    const next = open.filter((f) => f.date && f.date >= today).sort(byDate)[0]
     return {
-      upcoming: open.filter((f) => f.date && f.date >= today).sort(byDate),
+      next,
       passed: open.filter((f) => f.date && f.date < today).sort(byDate),
-      someday: open.filter((f) => !f.date).sort((a, b) => a.createdAt - b.createdAt),
+      // Yours to order: everything still to come but the one counting down at the top, in the list's own order.
+      mine: open.filter((f) => f !== next && !(f.date && f.date < today)),
       done: list.filter((f) => f.done).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
     }
   }, [list, today])
-  const [next, ...soon] = g.upcoming
+  const { next } = g
+  const sort = useDragSort(
+    g.mine.map((f) => f.id),
+    (ids) => store().reorderForward(ids),
+  )
+  const byId = useMemo(() => new Map(g.mine.map((f) => [f.id, f])), [g.mine])
+  const datedFirst = [...g.mine].sort((a, b) => (a.date ? 0 : 1) - (b.date ? 0 : 1) || a.date.localeCompare(b.date)).map((f) => f.id)
+  const inDateOrder = datedFirst.every((id, i) => id === g.mine[i].id)
 
   function add() {
     const title = quick.trim()
@@ -72,9 +81,9 @@ export function LookingForward() {
     <div className="space-y-4 sm:space-y-6">
       {/* Title and quick add */}
       <section className={`${card} relative overflow-hidden p-4 sm:p-6`}>
-        <div aria-hidden className="pointer-events-none absolute -top-24 left-1/3 h-48 w-[60%] rounded-full bg-amber-500/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -top-24 left-1/3 h-48 w-[60%] rounded-full bg-brand-500/15 blur-3xl" />
         <div className="relative flex items-center gap-3">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-amber-300 via-pink-400 to-violet-400 shadow-lg shadow-pink-500/20">
+          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-lg shadow-brand-500/25">
             <PartyPopper className="h-5 w-5 text-white" strokeWidth={2.5} />
           </div>
           <div className="min-w-0 flex-1">
@@ -83,7 +92,7 @@ export function LookingForward() {
           </div>
           <button
             onClick={() => addNew()}
-            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-400 px-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-110 sm:px-4"
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-brand-500 to-brand-400 px-3 text-sm font-semibold text-white shadow-lg shadow-brand-500/20 transition hover:brightness-110 sm:px-4"
           >
             <Plus className="h-4 w-4" strokeWidth={2.5} /> <span className="hidden sm:inline">Add</span>
           </button>
@@ -93,7 +102,7 @@ export function LookingForward() {
             e.preventDefault()
             add()
           }}
-          className="relative mt-4 flex items-center gap-2 rounded-2xl border border-white/10 bg-black/30 px-3 transition focus-within:border-indigo-400/60 focus-within:ring-2 focus-within:ring-indigo-500/20"
+          className="relative mt-4 flex items-center gap-2 rounded-2xl border border-white/10 bg-black/30 px-3 transition focus-within:border-brand-400/60 focus-within:ring-2 focus-within:ring-brand-500/20"
         >
           <span className="w-5 shrink-0 text-center text-lg" aria-hidden>
             {quick.trim() ? guessEmoji(quick) : '✨'}
@@ -156,21 +165,33 @@ export function LookingForward() {
             </Group>
           )}
 
-          {soon.length > 0 && (
-            <Group label="Coming up">
-              {soon.map((f) => (
-                <Card key={f.id} f={f} today={today} fresh={fresh === f.id}>
-                  <Count days={daysUntil(f.date, today)} />
-                </Card>
-              ))}
-            </Group>
-          )}
-
-          {g.someday.length > 0 && (
-            <Group label="Someday" hint="No date yet. Tap one to give it a day to count down to.">
-              {g.someday.map((f) => (
-                <Card key={f.id} f={f} today={today} fresh={fresh === f.id} />
-              ))}
+          {g.mine.length > 0 && (
+            <Group
+              label={next ? 'Also coming up' : 'Coming up'}
+              hint={g.mine.length > 1 ? 'Drag to put them in your own order.' : undefined}
+              action={
+                !inDateOrder && (
+                  <button
+                    onClick={() => {
+                      store().reorderForward(datedFirst)
+                      toast.success('Sorted by date.')
+                    }}
+                    className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200"
+                  >
+                    <ArrowDownUp className="h-3.5 w-3.5" /> Sort by date
+                  </button>
+                )
+              }
+            >
+              {sort.order.map((id) => {
+                const f = byId.get(id)
+                if (!f) return null
+                return (
+                  <Card key={id} f={f} today={today} fresh={fresh === id} sort={g.mine.length > 1 ? sort : undefined}>
+                    {f.date && <Count days={daysUntil(f.date, today)} />}
+                  </Card>
+                )
+              })}
             </Group>
           )}
 
@@ -217,15 +238,15 @@ function NextUp({ f, today }: { f: Forward; today: string }) {
   return (
     <button
       onClick={() => edit(f.id)}
-      className="group relative w-full overflow-hidden rounded-3xl border border-amber-300/15 bg-gradient-to-br from-amber-500/[0.14] via-pink-500/[0.08] to-violet-500/[0.14] p-5 text-left transition hover:border-amber-300/30 active:scale-[0.995] sm:p-7"
+      className="group relative w-full overflow-hidden rounded-3xl border border-brand-400/20 bg-gradient-to-br from-brand-500/[0.2] via-brand-600/[0.08] to-brand-400/[0.12] p-5 text-left transition hover:border-brand-300/40 active:scale-[0.995] sm:p-7"
     >
-      <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-pink-500/15 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-brand-400/20 blur-3xl" />
       <div className="relative flex items-center gap-4 sm:gap-6">
         <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-white/10 text-4xl shadow-inner transition group-hover:scale-105 sm:h-20 sm:w-20 sm:text-5xl">
           {f.emoji}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200/80">{days === 0 ? 'It’s today!' : 'Next up'}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-200/80">{days === 0 ? 'It’s today!' : 'Next up'}</p>
           <p className="mt-0.5 line-clamp-2 text-lg font-bold leading-snug text-white sm:text-2xl">{f.title}</p>
           <p className="mt-1 truncate text-xs text-zinc-400 sm:text-sm">{longDate(f.date)}</p>
         </div>
@@ -238,26 +259,45 @@ function NextUp({ f, today }: { f: Forward; today: string }) {
   )
 }
 
-function Group({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Group({ label, hint, action, children }: { label: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <div className="mb-2 flex items-baseline gap-2 px-1">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-zinc-500">{label}</h3>
-        {hint && <p className="truncate text-xs text-zinc-600">{hint}</p>}
+      <div className="mb-2 flex min-h-7 items-center gap-2 px-1">
+        <h3 className="shrink-0 text-xs font-semibold uppercase tracking-[0.12em] text-zinc-500">{label}</h3>
+        {hint && <p className="min-w-0 flex-1 truncate text-xs text-zinc-600">{hint}</p>}
+        {action && <span className="ml-auto">{action}</span>}
       </div>
       <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">{children}</ul>
     </section>
   )
 }
 
-/** One thing: tap it to edit. `children` sit on its right (a countdown, or buttons). */
-function Card({ f, today, fresh, done, children }: { f: Forward; today: string; fresh?: boolean; done?: boolean; children?: ReactNode }) {
+/** One thing: tap it to edit. `children` sit on its right (a countdown, or buttons). With `sort`, it has a grip to drag it by. */
+function Card({ f, today, fresh, done, sort, children }: { f: Forward; today: string; fresh?: boolean; done?: boolean; sort?: DragSort; children?: ReactNode }) {
+  const dragging = sort?.dragId === f.id
   return (
     <li
-      className={`flex min-w-0 items-center gap-2 rounded-2xl border bg-white/[0.02] pr-3 transition hover:border-white/15 hover:bg-white/[0.04] ${
-        fresh ? 'animate-pop border-indigo-400/50 ring-2 ring-indigo-500/20' : 'border-white/[0.07]'
-      } ${done ? 'opacity-60 hover:opacity-100' : ''}`}
+      data-sort-id={sort ? f.id : undefined}
+      className={`flex min-w-0 items-center gap-2 rounded-2xl border pr-3 ${
+        dragging
+          ? 'pointer-events-none relative z-20 scale-[1.03] border-brand-400/60 bg-[#0d1220] shadow-2xl shadow-brand-500/25 ring-2 ring-brand-400/40'
+          : `bg-white/[0.02] transition hover:border-white/15 hover:bg-white/[0.04] ${fresh ? 'animate-pop border-brand-400/50 ring-2 ring-brand-500/20' : 'border-white/[0.07]'}`
+      } ${sort?.dragId && !dragging ? 'opacity-80' : ''} ${done ? 'opacity-60 hover:opacity-100' : ''}`}
     >
+      {sort && (
+        <button
+          type="button"
+          onPointerDown={(e) => sort.start(e, f.id)}
+          onKeyDown={(e) => sort.key(e, f.id)}
+          aria-label={`Move “${f.title}”. Use the arrow keys to move it.`}
+          title="Drag to move"
+          className={`-mr-3 grid h-14 w-7 shrink-0 touch-none place-items-center self-stretch rounded-l-2xl pl-1 text-zinc-600 transition hover:text-zinc-300 ${
+            dragging ? 'cursor-grabbing text-brand-300' : 'cursor-grab'
+          }`}
+        >
+          <GripVertical className="h-4 w-4" />
+        </button>
+      )}
       <button onClick={() => edit(f.id)} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
         <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-2xl">{f.emoji}</span>
         <span className="min-w-0 flex-1">
@@ -266,12 +306,12 @@ function Card({ f, today, fresh, done, children }: { f: Forward; today: string; 
             {f.date ? (
               <>
                 {dayLabel(f.date, today)}
-                {!done && f.date < today && <span className="text-amber-300/80"> · {whenLabel(daysUntil(f.date, today))}</span>}
+                {!done && f.date < today && <span className="text-brand-300/80"> · {whenLabel(daysUntil(f.date, today))}</span>}
               </>
             ) : done ? (
               'Happened'
             ) : (
-              <span className="inline-flex items-center gap-1 text-indigo-300">
+              <span className="inline-flex items-center gap-1 text-brand-300">
                 <Plus className="h-3 w-3" /> Add a date
               </span>
             )}
@@ -283,10 +323,115 @@ function Card({ f, today, fresh, done, children }: { f: Forward; today: string; 
   )
 }
 
+// ---- Drag to reorder ----
+
+type DragSort = ReturnType<typeof useDragSort>
+
+/**
+ * Drag-to-reorder for a grid of cards (mouse, pen and touch): the card follows the pointer and the others make room
+ * as it passes over them; letting go saves the new order with `onDone`. Esc puts it back. The arrow keys on a card's
+ * grip move it one place. Each card needs `data-sort-id`.
+ */
+function useDragSort(ids: string[], onDone: (ids: string[]) => void) {
+  const [preview, setPreview] = useState<string[] | null>(null)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const d = useRef<{ id: string; el: HTMLElement; grabX: number; grabY: number; x: number; y: number; tx: number; ty: number } | null>(null)
+  const order = preview ?? ids
+  const latest = useRef({ order, ids, onDone })
+  latest.current = { order, ids, onDone }
+
+  // Puts the dragged card under the pointer, wherever its slot in the grid is now.
+  const place = () => {
+    const g = d.current
+    if (!g) return
+    const r = g.el.getBoundingClientRect()
+    g.tx = g.x - g.grabX - (r.left - g.tx)
+    g.ty = g.y - g.grabY - (r.top - g.ty)
+    g.el.style.transform = `translate(${g.tx}px, ${g.ty}px)`
+  }
+  useLayoutEffect(place, [order])
+
+  function start(e: ReactPointerEvent<HTMLElement>, id: string) {
+    if (e.button !== 0) return
+    const el = e.currentTarget.closest<HTMLElement>('[data-sort-id]')
+    if (!el) return
+    e.preventDefault()
+    const r = el.getBoundingClientRect()
+    d.current = { id, el, grabX: e.clientX - r.left, grabY: e.clientY - r.top, x: e.clientX, y: e.clientY, tx: 0, ty: 0 }
+    setPreview(latest.current.ids)
+    setDragId(id)
+
+    const move = (ev: PointerEvent) => {
+      const g = d.current
+      if (!g) return
+      g.x = ev.clientX
+      g.y = ev.clientY
+      place()
+      // Near the top or bottom of the screen: scroll so it can go further.
+      const edge = 60
+      const dy = ev.clientY < edge ? -12 : ev.clientY > window.innerHeight - edge ? 12 : 0
+      if (dy) scrollParent(g.el)?.scrollBy(0, dy)
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-sort-id]')
+      const to = over?.dataset.sortId
+      const cur = latest.current.order
+      if (!to || to === g.id || !cur.includes(to)) return
+      const next = cur.filter((x) => x !== g.id)
+      next.splice(cur.indexOf(to), 0, g.id)
+      setPreview(next)
+    }
+    const end = (save: boolean) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', esc)
+      const g = d.current
+      if (g) g.el.style.transform = ''
+      d.current = null
+      const { order: final, ids: before, onDone: done } = latest.current
+      if (save && final.some((x, i) => x !== before[i])) done(final)
+      setPreview(null)
+      setDragId(null)
+    }
+    const up = () => end(true)
+    const cancel = () => end(false)
+    const esc = (ev: globalThis.KeyboardEvent) => ev.key === 'Escape' && end(false)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('keydown', esc)
+  }
+
+  function key(e: KeyboardEvent<HTMLElement>, id: string) {
+    const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : 0
+    if (!step) return
+    e.preventDefault()
+    const cur = latest.current.ids
+    const i = cur.indexOf(id)
+    const to = i + step
+    if (i < 0 || to < 0 || to >= cur.length) return
+    const next = [...cur]
+    ;[next[i], next[to]] = [next[to], next[i]]
+    onDone(next)
+    const grip = e.currentTarget
+    requestAnimationFrame(() => grip.isConnected && grip.focus())
+  }
+
+  return { order, dragId, start, key }
+}
+
+/** The nearest element that scrolls, for scrolling while dragging. */
+function scrollParent(el: HTMLElement): Element | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p
+  }
+  return document.scrollingElement
+}
+
 function Count({ days }: { days: number }) {
   const c = countdown(days)
   return (
-    <span className={`text-right ${days <= 7 ? 'text-amber-200' : 'text-white'}`}>
+    <span className={`text-right ${days <= 7 ? 'text-brand-200' : 'text-white'}`}>
       <span className="block text-lg font-bold leading-none tabular-nums">{c.n}</span>
       <span className="block text-[10.5px] text-zinc-500">{c.unit || '🎉'}</span>
     </span>
@@ -361,7 +506,7 @@ export function ForwardModal({ editId, title: start }: { editId?: string; title?
           <button
             onClick={save}
             disabled={!ok}
-            className="h-11 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-400 px-6 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-110 disabled:opacity-40 disabled:shadow-none sm:h-10"
+            className="h-11 rounded-xl bg-gradient-to-r from-brand-500 to-brand-400 px-6 text-sm font-semibold text-white shadow-lg shadow-brand-500/20 transition hover:brightness-110 disabled:opacity-40 disabled:shadow-none sm:h-10"
           >
             {editing ? 'Save' : 'Add it'}
           </button>
@@ -378,7 +523,7 @@ export function ForwardModal({ editId, title: start }: { editId?: string; title?
               aria-expanded={picking}
               aria-label="Pick an emoji"
               title="Pick an emoji"
-              className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-3xl transition active:scale-95 ${picking ? 'bg-indigo-500/20 ring-2 ring-indigo-400/50' : 'bg-white/[0.06] hover:bg-white/10'}`}
+              className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-3xl transition active:scale-95 ${picking ? 'bg-brand-500/20 ring-2 ring-brand-400/50' : 'bg-white/[0.06] hover:bg-white/10'}`}
             >
               {shown}
             </button>
@@ -402,7 +547,7 @@ export function ForwardModal({ editId, title: start }: { editId?: string; title?
                   onClick={() => (setEmoji(e), setPicking(false))}
                   aria-label={e}
                   aria-pressed={e === shown}
-                  className={`grid aspect-square place-items-center rounded-xl text-xl transition hover:bg-white/10 active:scale-90 ${e === shown ? 'bg-indigo-500/25 ring-1 ring-indigo-400/50' : ''}`}
+                  className={`grid aspect-square place-items-center rounded-xl text-xl transition hover:bg-white/10 active:scale-90 ${e === shown ? 'bg-brand-500/25 ring-1 ring-brand-400/50' : ''}`}
                 >
                   {e}
                 </button>
@@ -422,7 +567,7 @@ export function ForwardModal({ editId, title: start }: { editId?: string; title?
               onClick={() => setCalOpen((o) => !o)}
               aria-expanded={calOpen}
               className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
-                date ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'
+                date ? 'border-brand-400/50 bg-brand-500/15 text-brand-100' : 'border-white/10 text-zinc-300 hover:border-white/20'
               }`}
             >
               <CalendarDays className="h-3.5 w-3.5" />
@@ -439,10 +584,10 @@ export function ForwardModal({ editId, title: start }: { editId?: string; title?
             <p className="mt-2 text-sm text-zinc-400">
               {days > 0 ? (
                 <>
-                  That's <span className="font-semibold text-amber-200">{whenLabel(days).toLowerCase()}</span> ⏳
+                  That's <span className="font-semibold text-brand-200">{whenLabel(days).toLowerCase()}</span> ⏳
                 </>
               ) : days === 0 ? (
-                <span className="font-semibold text-amber-200">It's today! 🎉</span>
+                <span className="font-semibold text-brand-200">It's today! 🎉</span>
               ) : (
                 <>That was {whenLabel(days).toLowerCase()}.</>
               )}
@@ -458,7 +603,7 @@ export function ForwardModal({ editId, title: start }: { editId?: string; title?
             maxLength={MAX_FORWARD_NOTES}
             rows={3}
             placeholder="Why you're excited, or what you need to do first…"
-            className="w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20"
+            className="w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-brand-400/60 focus:ring-2 focus:ring-brand-500/20"
           />
         </Field>
 
@@ -505,7 +650,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
       onClick={onClick}
       aria-pressed={on}
       className={`inline-flex h-9 items-center rounded-full border px-3 text-sm font-medium transition ${
-        on ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'
+        on ? 'border-brand-400/50 bg-brand-500/15 text-brand-100' : 'border-white/10 text-zinc-300 hover:border-white/20'
       }`}
     >
       {children}
