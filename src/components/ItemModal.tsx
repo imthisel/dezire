@@ -1,11 +1,12 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import { AlertTriangle, Car, Check, ChevronDown, Home, Link2, Receipt, Settings2, StickyNote } from 'lucide-react'
-import { fitCheck, useFmt, useItemIndex, useKindOf, useKinds, useStore, useAlt } from '../store'
+import { AlertTriangle, ArrowRightLeft, Car, Check, ChevronDown, Home, Link2, Receipt, Settings2, StickyNote } from 'lucide-react'
+import { fitCheck, useFmt, useItemIndex, useKindOf, useKinds, useStore, useAlt, type Placed } from '../store'
 import { TREND, kindColor, kindIcon } from '../lib/meta'
-import { labelOfKey } from '../lib/time'
+import { indexOfKey, labelOfKey } from '../lib/time'
+import { netCost, valueAfter } from '../lib/calc'
 import { NotYet } from './Kept'
 import { MAX_LINKS, pastedUrl } from '../lib/links'
-import type { Category, ItemLink, Trend } from '../lib/types'
+import type { Category, ItemLink, Trend, VehicleSale } from '../lib/types'
 import { LinksEditor, emptyDraft, withDraft, type LinkDraft } from './ItemLinks'
 import { Modal } from './Modal'
 import { KindsModal } from './KindsModal'
@@ -64,10 +65,23 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
   const owned = index.properties.filter((p) => p.key <= monthKey)
   const later = index.properties.filter((p) => p.key > monthKey)
 
+  // Vehicles: an old vehicle sold to help pay for this one. Any vehicle bought by this month (same month counts)
+  // that isn't already sold for another one.
+  const sellable = vehicles.filter((v) => {
+    const by = index.soldFor.get(v.item.id)
+    return v.key <= monthKey && (!by || by.item.id === editId) && v.item.sells?.id !== editId
+  })
+  const [saleOn, setSaleOn] = useState(!!editing?.sells)
+  const [saleId, setSaleId] = useState<string | null>(editing?.sells?.id ?? null)
+  const [salePrice, setSalePrice] = useState<number | null>(editing?.sells?.price ?? null)
+  const saleOf = sellable.find((v) => v.item.id === saleId)
+  const sale: VehicleSale | undefined = category === 'vehicle' && saleOn && saleOf ? { id: saleOf.item.id, price: Math.max(0, salePrice ?? 0) } : undefined
+  const cost = (price ?? 0) - (sale?.price ?? 0)
+
   const m = months[monthKey]
   const budget = m?.budget ?? 0
-  const spent = (m?.items ?? []).filter((i) => i.id !== editId).reduce((s, i) => s + i.price, 0)
-  const { left, warning: budgetWarning } = fitCheck(months, monthKey, price ?? 0, editId)
+  const spent = (m?.items ?? []).filter((i) => i.id !== editId).reduce((s, i) => s + netCost(i), 0)
+  const { left, warning: budgetWarning } = fitCheck(months, monthKey, cost, editId)
   const rateNum = trend === 'stable' ? 0 : Math.min(100, Math.max(0, parseFloat(rate) || 0))
 
   const ready = !!category && !!trend && name.trim().length > 0 && !!price && price > 0
@@ -98,6 +112,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
       links: allLinks.length ? allLinks : undefined,
       propertyId: category === 'vehicle' && propertyId ? propertyId : undefined,
       running: runningCosts ?? undefined,
+      sells: sale,
     }
     const s = useStore.getState()
     const r = editId ? s.updateItem(monthKey, editId, data) : s.addItem(monthKey, data)
@@ -108,12 +123,13 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
     // Marking it spent asks which account paid (when that matters) and says what's left, after this closes.
     if (flip && !isSpent) s.setItemsSpent([pid], false)
     const how = flip && !isSpent ? ', no longer marked spent' : ''
-    toast.result(r, `${editId ? 'Updated' : 'Added'} “${data.name}” in ${labelOfKey(monthKey)}${how}.`)
+    const sold = sale && saleOf && sale.id !== editing?.sells?.id ? `, selling “${saleOf.item.name}” for ${f(sale.price)}` : ''
+    toast.result(r, `${editId ? 'Updated' : 'Added'} “${data.name}” in ${labelOfKey(monthKey)}${sold}${how}.`)
     if (r.ok) close()
     if (flip && isSpent) markWantsSpent([pid], true, `“${data.name}”`)
   }
 
-  const remaining = left - (price ?? 0)
+  const remaining = left - cost
 
   return (
     <Modal
@@ -299,6 +315,25 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
           </section>
         )}
 
+        {/* Vehicles: sell an old one to help pay for it (optional) */}
+        {category === 'vehicle' && (
+          <VehicleSaleField
+            on={saleOn}
+            setOn={setSaleOn}
+            vehicles={sellable}
+            pickedId={saleOf ? saleOf.item.id : null}
+            pick={(v) => {
+              setSaleId(v.item.id)
+              // Starts at what it was bought for; any price can be typed.
+              setSalePrice(v.item.price)
+            }}
+            salePrice={salePrice}
+            setSalePrice={setSalePrice}
+            monthKey={monthKey}
+            price={price ?? 0}
+          />
+        )}
+
         {/* Vehicles: yearly running costs (advanced, optional) */}
         {category === 'vehicle' && <RunningCostsField value={running} onChange={setRunning} startOpen={!!editing?.running} />}
 
@@ -437,6 +472,138 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
       {/* Outside the form, so pressing Enter in it doesn't submit this item */}
       {managing && <KindsModal onClose={stopManaging} />}
     </Modal>
+  )
+}
+
+/**
+ * Vehicles: sell an older vehicle to help pay for this one. The sale price starts at what the old one was bought for.
+ * Its money comes in in this vehicle's month, and the old one stops counting as yours from then.
+ */
+function VehicleSaleField(props: {
+  on: boolean
+  setOn: (on: boolean) => void
+  vehicles: Placed[]
+  pickedId: string | null
+  pick: (v: Placed) => void
+  salePrice: number | null
+  setSalePrice: (n: number | null) => void
+  monthKey: string
+  price: number
+}) {
+  const { on, setOn, vehicles, pickedId, pick, salePrice, setSalePrice, monthKey, price } = props
+  const f = useFmt()
+  const kindOf = useKindOf()
+  const picked = vehicles.find((v) => v.item.id === pickedId)
+  const held = (v: Placed) => indexOfKey(monthKey) - indexOfKey(v.key)
+  const worth = picked ? Math.round(valueAfter(picked.item, held(picked))) : 0
+  const gets = picked ? Math.max(0, salePrice ?? 0) : 0
+  return (
+    <section className="animate-fade">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        onClick={() => setOn(!on)}
+        className="group flex w-full items-center gap-2.5 text-left"
+      >
+        <span className={`grid h-6 w-6 place-items-center rounded-full transition ${on && picked ? 'bg-cyan-400/20 text-cyan-200' : 'bg-white/10 text-zinc-300'}`}>
+          <ArrowRightLeft className="h-3.5 w-3.5" />
+        </span>
+        <span className="text-sm font-semibold text-zinc-200">Sell an old vehicle for it</span>
+        <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-medium uppercase tracking-wider text-zinc-500">optional</span>
+        <span className={`relative ml-auto h-6 w-10 shrink-0 rounded-full transition ${on ? 'bg-cyan-400' : 'bg-white/15'}`}>
+          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+        </span>
+      </button>
+
+      {on && (
+        <div className="animate-fade mt-2.5 space-y-3">
+          {vehicles.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-xs text-zinc-500">
+              Nothing to sell yet. Add a <span className="text-zinc-300">{kindOf('vehicle').label}</span> item to {labelOfKey(monthKey)} or an earlier month and you can sell it here.
+            </p>
+          ) : (
+            <div className="scrollbar-none -mx-1 max-h-56 space-y-1.5 overflow-y-auto px-1 py-0.5" role="radiogroup" aria-label="Which vehicle to sell">
+              {vehicles.map((v) => {
+                const sel = v.item.id === pickedId
+                const t = TREND[v.item.trend]
+                return (
+                  <button
+                    key={v.item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={sel}
+                    onClick={() => pick(v)}
+                    className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                      sel ? 'border-cyan-400/60 bg-cyan-500/10 ring-2 ring-cyan-400/40' : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${t.iconBg} ${t.text}`}>
+                      <Car className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate text-sm font-medium ${sel ? 'text-white' : 'text-zinc-200'}`}>{v.item.name}</span>
+                      <span className="block truncate text-[11px] text-zinc-500">
+                        {v.key === monthKey ? 'Bought this month' : `Bought ${labelOfKey(v.key)}`} · {f(v.item.price, true)}
+                      </span>
+                    </span>
+                    <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition ${sel ? 'border-cyan-400 bg-cyan-400' : 'border-zinc-600'}`}>
+                      {sel && <Check className="h-3 w-3 text-black" strokeWidth={3.5} />}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {picked && (
+            <div className="animate-fade rounded-2xl border border-cyan-400/20 bg-cyan-500/[0.05] p-3">
+              <label className="block">
+                <span className="mb-1 block text-xs text-zinc-400">Sells for</span>
+                <MoneyInput value={salePrice} nullable onChange={setSalePrice} placeholder={String(picked.item.price)} size="md" ariaLabel={`What ${picked.item.name} sells for`} />
+              </label>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <SaleChip on={salePrice === picked.item.price} onClick={() => setSalePrice(picked.item.price)}>
+                  What I paid · {f(picked.item.price, true)}
+                </SaleChip>
+                {picked.item.trend !== 'stable' && worth !== picked.item.price && (
+                  <SaleChip on={salePrice === worth} onClick={() => setSalePrice(worth)}>
+                    Worth by then · {f(worth, true)}
+                  </SaleChip>
+                )}
+              </div>
+              <p className="mt-2.5 text-xs leading-relaxed text-zinc-400">
+                <span className="font-semibold text-emerald-300">+{f(gets)}</span> comes in in {labelOfKey(monthKey)}, and “{picked.item.name}” stops counting as yours from then.
+                {price > 0 && (
+                  <>
+                    {' '}This vehicle costs you{' '}
+                    <span className={`font-semibold ${price - gets < 0 ? 'text-emerald-300' : 'text-zinc-100'}`}>
+                      {price - gets < 0 ? `nothing (+${f(gets - price)} left over)` : f(price - gets)}
+                    </span>
+                    .
+                  </>
+                )}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SaleChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={`inline-flex h-7 items-center rounded-full border px-2.5 text-xs font-medium tabular-nums transition ${
+        on ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+      }`}
+    >
+      {children}
+    </button>
   )
 }
 

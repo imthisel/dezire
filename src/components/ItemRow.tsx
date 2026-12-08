@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type MouseEvent } from 'react'
-import { AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, Car, Check, CopyPlus, Eye, EyeClosed, GripVertical, Home, Link2, Pencil, Plus, Star, StickyNote, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, BadgeDollarSign, Car, Check, CopyPlus, Eye, EyeClosed, GripVertical, Home, Link2, Pencil, Plus, Star, StickyNote, Trash2 } from 'lucide-react'
 import type { Item } from '../lib/types'
 import { TREND, kindIcon } from '../lib/meta'
 import { useFmt, useItemIndex, useKindOf, useStore, useAlt } from '../store'
@@ -61,6 +61,10 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
   const vehicles = isProperty ? (index.vehiclesAt.get(item.id) ?? []) : []
   const keptAt = isVehicle && item.propertyId ? index.byId.get(item.propertyId) : undefined
   const home = keptAt?.item.category === 'property' ? keptAt : undefined
+  // Vehicle bought by selling an old one: that one. Old vehicle sold for a newer one: the newer one.
+  const sale = isVehicle && item.sells ? item.sells : undefined
+  const soldCar = sale ? index.byId.get(sale.id) : undefined
+  const soldFor = isVehicle ? index.soldFor.get(item.id) : undefined
   const edit = () => s().openModal({ type: 'item', key: monthKey, editId: item.id })
   // Marked as already spent on: it's in Expenses, and stays here with a mark.
   const spentAs = useSpentExpense(item.expenseId)
@@ -247,6 +251,24 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
               <Check className="h-2.5 w-2.5" strokeWidth={3.5} /> Spent · {spentOn}
             </span>
           )}
+          {soldCar && sale && (
+            <span
+              title={`Bought by selling “${soldCar.item.name}” for ${f(sale.price)} · costs ${f(item.price - sale.price)} after the sale`}
+              className="mr-0.5 inline-flex min-w-0 shrink items-center gap-0.5 rounded-full bg-cyan-400/15 px-1.5 py-px text-[10px] font-semibold text-cyan-100 ring-1 ring-inset ring-cyan-400/30"
+            >
+              <ArrowRightLeft className="h-2.5 w-2.5 shrink-0" strokeWidth={3} />
+              <span className="truncate">Sold {soldCar.item.name}</span>
+              <span className="shrink-0 tabular-nums text-cyan-200/80">· +{f(sale.price, true)}</span>
+            </span>
+          )}
+          {soldFor && (
+            <span
+              title={`Sold for ${f(soldFor.item.sells!.price)} in ${labelOfKey(soldFor.key)} to help buy “${soldFor.item.name}”`}
+              className="mr-0.5 inline-flex shrink-0 items-center gap-0.5 rounded-full bg-rose-400/15 px-1.5 py-px text-[10px] font-semibold text-rose-100 ring-1 ring-inset ring-rose-400/30"
+            >
+              <BadgeDollarSign className="h-2.5 w-2.5" strokeWidth={3} /> Sold · {labelOfKey(soldFor.key)}
+            </span>
+          )}
           <t.icon className="h-3 w-3 shrink-0" />
           {t.label}
           {item.trend !== 'stable' && item.rate > 0 && <span className="opacity-80">· {item.rate}%/yr</span>}
@@ -324,6 +346,39 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
               })}
             </ul>
           )}
+        </div>
+      )}
+      {/* Vehicle bought by selling an old one, or an old one sold: where the other one is. */}
+      {open && (soldCar || soldFor) && (
+        <div className="animate-fade basis-full" onClick={(e) => e.stopPropagation()}>
+          {soldCar && sale ? (
+            <button
+              onClick={() => goToMonth(soldCar.key)}
+              title={`Open ${labelOfKey(soldCar.key)}`}
+              className="flex w-full items-center gap-2 rounded-lg border border-cyan-300/15 bg-black/30 px-2.5 py-2 text-left transition hover:bg-black/40"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-cyan-200/80" />
+              <span className="min-w-0 flex-1 truncate text-xs text-zinc-300">
+                Sold <span className="font-medium text-white">{soldCar.item.name}</span> for{' '}
+                <span className="font-semibold tabular-nums text-emerald-300">{f(sale.price)}</span>
+                <span className="text-zinc-500"> · costs {f(item.price - sale.price)} after the sale</span>
+              </span>
+              <span className="shrink-0 text-[11px] text-zinc-500">{labelOfKey(soldCar.key)}</span>
+            </button>
+          ) : soldFor ? (
+            <button
+              onClick={() => goToMonth(soldFor.key)}
+              title={`Open ${labelOfKey(soldFor.key)}`}
+              className="flex w-full items-center gap-2 rounded-lg border border-rose-300/15 bg-black/30 px-2.5 py-2 text-left transition hover:bg-black/40"
+            >
+              <BadgeDollarSign className="h-3.5 w-3.5 shrink-0 text-rose-200/80" />
+              <span className="min-w-0 flex-1 truncate text-xs text-zinc-300">
+                Sold for <span className="font-semibold tabular-nums text-emerald-300">{f(soldFor.item.sells!.price)}</span> to help buy{' '}
+                <span className="font-medium text-white">{soldFor.item.name}</span>
+              </span>
+              <span className="shrink-0 text-[11px] text-zinc-500">{labelOfKey(soldFor.key)}</span>
+            </button>
+          ) : null}
         </div>
       )}
       {open && isVehicle && item.running && (
