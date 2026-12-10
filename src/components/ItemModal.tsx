@@ -6,7 +6,8 @@ import { indexOfKey, labelOfKey } from '../lib/time'
 import { netCost, valueAfter } from '../lib/calc'
 import { NotYet } from './Kept'
 import { MAX_LINKS, pastedUrl } from '../lib/links'
-import type { Category, ItemLink, Trend, VehicleSale } from '../lib/types'
+import type { Category, ItemLink, Trend, VehicleSale, VehicleType } from '../lib/types'
+import { VEHICLE_TYPES, VEHICLE_TYPE_ORDER, guessVehicleType } from '../lib/vehicleTypes'
 import { LinksEditor, emptyDraft, withDraft, type LinkDraft } from './ItemLinks'
 import { Modal } from './Modal'
 import { KindsModal } from './KindsModal'
@@ -41,6 +42,10 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
   const [links, setLinks] = useState<ItemLink[]>(editing?.links ?? [])
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null)
   const [notesOpen, setNotesOpen] = useState(!!editing?.notes || !!editing?.links?.length)
+  // Vehicles: car, motorcycle or other. Until one is picked, it follows what the name suggests.
+  const [pickedType, setPickedType] = useState<VehicleType | null>(editing?.vehicleType ?? null)
+  const guessedType = guessVehicleType(name)
+  const vehicleType: VehicleType = pickedType ?? guessedType ?? 'car'
   // Vehicles: what it costs to run each year (optional)
   const [running, setRunning] = useState<RunningDraft>(() => draftOf(editing?.running, lastFuelPrice()))
   // Already spent on: goes to Expenses too, and stays in this month with a mark (like a Needs item's tick).
@@ -111,6 +116,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
       notes: notes.trim(),
       links: allLinks.length ? allLinks : undefined,
       propertyId: category === 'vehicle' && propertyId ? propertyId : undefined,
+      vehicleType: category === 'vehicle' ? vehicleType : undefined,
       running: runningCosts ?? undefined,
       sells: sale,
     }
@@ -255,6 +261,46 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
             <p className="text-[11px] text-zinc-500">Tip: you can type 250k, 1.5m, or 250,000 (all amounts are in pesos).</p>
           </div>
         </Step>
+
+        {/* Vehicles: car, motorcycle or other (its own icon and colour in Setups and lists) */}
+        {category === 'vehicle' && (
+          <section className="animate-fade">
+            <div className="mb-2.5 flex items-center gap-2.5">
+              <span className={`grid h-6 w-6 place-items-center rounded-full ${VEHICLE_TYPES[vehicleType].iconBg} ${VEHICLE_TYPES[vehicleType].text}`}>
+                {(() => {
+                  const I = VEHICLE_TYPES[vehicleType].icon
+                  return <I className="h-3.5 w-3.5" />
+                })()}
+              </span>
+              <h3 className="text-sm font-semibold text-zinc-200">What type of vehicle?</h3>
+              {!pickedType && guessedType && <span className="text-[11px] text-zinc-500">Guessed from the name</span>}
+            </div>
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="What type of vehicle?">
+              {VEHICLE_TYPE_ORDER.map((k) => {
+                const t = VEHICLE_TYPES[k]
+                const on = vehicleType === k
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setPickedType(k)}
+                    className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2.5 text-center transition active:scale-[0.98] ${
+                      on ? t.on : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <span className={`grid h-8 w-8 place-items-center rounded-full ${on ? `${t.iconBg} ${t.text}` : 'bg-white/5 text-zinc-400'}`}>
+                      <t.icon className="h-4 w-4" />
+                    </span>
+                    <span className={`text-sm font-semibold ${on ? 'text-white' : 'text-zinc-300'}`}>{t.label}</span>
+                    <span className="text-[11px] leading-tight text-zinc-500">{t.hint}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Vehicles: which property it's kept at (optional) */}
         {category === 'vehicle' && (

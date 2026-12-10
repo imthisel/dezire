@@ -2,6 +2,7 @@ import { useState, type DragEvent, type MouseEvent } from 'react'
 import { AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, BadgeDollarSign, Car, Check, CopyPlus, Eye, EyeClosed, GripVertical, Home, Link2, Pencil, Plus, Star, StickyNote, Trash2 } from 'lucide-react'
 import type { Item } from '../lib/types'
 import { TREND, kindIcon } from '../lib/meta'
+import { VEHICLE_TYPES, VehicleIcon, vehicleTypeOf } from '../lib/vehicleTypes'
 import { useFmt, useItemIndex, useKindOf, useStore, useAlt } from '../store'
 import { labelOfKey } from '../lib/time'
 import { goToMonth } from '../nav'
@@ -38,7 +39,8 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
   const clipboard = useStore((s) => s.clipboard)
   const t = TREND[item.trend]
   const kind = useKindOf()(item.category)
-  const KindIcon = kindIcon(kind)
+  // Vehicles show their type's icon (car, motorcycle, other)
+  const KindIcon = item.category === 'vehicle' ? VEHICLE_TYPES[vehicleTypeOf(item)].icon : kindIcon(kind)
   const isCut = clipboard?.mode === 'cut' && clipboard.item.id === item.id
   const selected = useSelected(item.id)
   // Blurred: its name and price can't be read (remembered on this device)
@@ -325,7 +327,6 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
           ) : (
             <ul className="space-y-0.5">
               {vehicles.map((v) => {
-                const vt = TREND[v.item.trend]
                 return (
                   <li key={v.item.id}>
                     <button
@@ -333,9 +334,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
                       title={v.key === monthKey ? 'Edit this vehicle' : `Open ${labelOfKey(v.key)}`}
                       className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition hover:bg-white/[0.06]"
                     >
-                      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${vt.iconBg} ${vt.text}`}>
-                        <Car className="h-3.5 w-3.5" />
-                      </span>
+                      <VehicleIcon item={v.item} size="xs" />
                       <span className="min-w-0 flex-1 truncate text-xs font-medium text-zinc-200">{v.item.name}</span>
                       <NotYet vehicleKey={v.key} propertyKey={monthKey} />
                       <span className="shrink-0 text-[11px] text-zinc-500">{labelOfKey(v.key)}</span>

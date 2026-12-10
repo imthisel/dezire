@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { create } from 'zustand'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { Category, Expense, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale } from './lib/types'
+import type { Category, Expense, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale, VehicleType } from './lib/types'
 import {
   DEFAULT_GOAL_AREAS, DEFAULT_KINDS, GOAL_COLORS, GOAL_ICONS, KIND_COLORS, KIND_ICONS, SOURCE_KINDS, SOURCE_STAGES, UNKNOWN_AREA, UNKNOWN_KIND,
   guessAreaIcon, guessIcon,
@@ -68,7 +68,7 @@ export type SpendInput = { account?: string; date?: string }
 export type ExpenseInput = { date: string; amount: number; name?: string; category?: string; place?: string; notes?: string; account?: string }
 export type ExpenseCatPatch = Partial<Omit<ExpenseCategory, 'id'>>
 export type TaskKindPatch = Partial<Omit<TaskKind, 'id'>>
-export type ItemInput = { name: string; category: Category; trend: Trend; price: number; rate: number; notes?: string; links?: ItemLink[]; propertyId?: string; running?: RunningCosts; sells?: VehicleSale }
+export type ItemInput = { name: string; category: Category; trend: Trend; price: number; rate: number; notes?: string; links?: ItemLink[]; propertyId?: string; vehicleType?: VehicleType; running?: RunningCosts; sells?: VehicleSale }
 
 const OK: Result = { ok: true }
 /** Short ids: there can be thousands of expenses and items, and they all live in one saved document. */
@@ -2049,6 +2049,7 @@ function parseMonths(raw: unknown, kinds: ItemKind[]): Record<string, MonthData>
             ...(typeof i.notes === 'string' && i.notes.trim() ? { notes: i.notes } : {}),
             ...(parseLinks(i.links).length ? { links: parseLinks(i.links) } : {}),
             ...(typeof i.propertyId === 'string' && i.propertyId ? { propertyId: i.propertyId } : {}),
+            ...(['car', 'motorcycle', 'other'].includes(i.vehicleType) ? { vehicleType: i.vehicleType as VehicleType } : {}),
             ...(cleanRunning(i.running) ? { running: cleanRunning(i.running)! } : {}),
             ...(i.sells && typeof i.sells.id === 'string' && i.sells.id && Number(i.sells.price) >= 0
               ? { sells: { id: i.sells.id, price: Number(i.sells.price) || 0 } }

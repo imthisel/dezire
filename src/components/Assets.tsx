@@ -13,6 +13,8 @@ import { RunningByYear, RunningCostsSummary } from './RunningCosts'
 import { itemRunning, runningByYear, type OwnedCar } from '../lib/running'
 import { useBirthday } from './Birthday'
 import { TREND, kindColor, kindIcon } from '../lib/meta'
+import { VEHICLE_TYPES, VehicleIcon, countTypes, vehicleTypeOf } from '../lib/vehicleTypes'
+import type { VehicleType } from '../lib/types'
 import { valueAfter } from '../lib/calc'
 import { END_YEAR, MONTHS, MONTHS_SHORT, START_YEAR, TOTAL_MONTHS, YEARS, currentIndex, currentYear, fromIndex, indexOf, indexOfKey, keyOf, labelOfKey } from '../lib/time'
 import type { Item, Trend } from '../lib/types'
@@ -677,9 +679,16 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
   const layouts = useStore((s) => s.layouts)
   const [showSold, setShowSold] = useState(true)
   const favs = useSetupFavorites(parking)
+  // Show only one type (cars, motorcycles, other). Picking the one that's on shows them all again.
+  const [only, setOnly] = useState<VehicleType | null>(null)
   if (!vehicles.length) return null
   const label = labelOfKey(monthKey)
-  const placed = vehicles.filter((v) => at.has(v.item.id))
+  const types = countTypes(vehicles.map((v) => v.item))
+  const shown = only && types.some(([t]) => t === only) ? only : null
+  const fits = (v: { item: Item }) => !shown || vehicleTypeOf(v.item) === shown
+  const placed = vehicles.filter((v) => at.has(v.item.id) && fits(v))
+  const unplacedShown = unplaced.filter(fits)
+  const soldShown = sold.filter((x) => fits(x.placed))
 
   function put(v: Item, pid: string) {
     const home = properties.find((p) => p.item.id === pid)
@@ -701,10 +710,38 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
         <p className="text-[11px] text-zinc-500">Not at a property = sold by then</p>
       </div>
 
+      {/* Each type with how many there are; tap one to show only that type */}
+      <div className="mb-2.5 flex flex-wrap items-center gap-1.5 px-0.5" role="group" aria-label="Show vehicles by type">
+        {types.map(([k, n]) => {
+          const t = VEHICLE_TYPES[k]
+          const on = shown === k
+          return (
+            <button
+              key={k}
+              onClick={() => setOnly(on ? null : k)}
+              aria-pressed={on}
+              disabled={types.length < 2}
+              title={types.length < 2 ? undefined : on ? 'Show every type' : `Show only ${t.many}`}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition enabled:active:scale-95 disabled:cursor-default ${
+                on ? `${t.on} text-white` : shown ? 'border-white/10 text-zinc-500 hover:text-zinc-200' : t.chip
+              }`}
+            >
+              <t.icon className="h-3.5 w-3.5" />
+              <span className="tabular-nums">{n}</span> {n === 1 ? t.label : k === 'other' ? 'Other' : t.label + 's'}
+            </button>
+          )
+        })}
+        {shown && (
+          <button onClick={() => setOnly(null)} className="h-7 rounded-full px-2 text-xs text-zinc-400 transition hover:text-white">
+            Show all
+          </button>
+        )}
+      </div>
+
       <SetupTotals parking={parking} setups={setups} />
 
       <div className="grid gap-2.5 lg:grid-cols-2">
-        <Group tone="teal" title="At a property" count={placed.length} empty="None yet · drag one onto a property, or tap its house button">
+        <Group tone="teal" title="At a property" count={placed.length} empty={shown ? `No ${VEHICLE_TYPES[shown].many} at a property` : 'None yet · drag one onto a property, or tap its house button'}>
           {placed.map((v) => (
             <Box key={v.item.id} v={v} sub={`at ${index.byId.get(at.get(v.item.id)!)?.item.name ?? ''}`} subCls="text-teal-200/80">
               <IconBtn label={`Take ${v.item.name} off its property (sold)`} onClick={() => takeOff(v.item)}>
@@ -714,8 +751,8 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
           ))}
         </Group>
 
-        <Group tone="rose" title="Not at a property" note="sold" count={unplaced.length} empty="Everything you still have is at a property">
-          {unplaced.map((v) => (
+        <Group tone="rose" title="Not at a property" note="sold" count={unplacedShown.length} empty={shown ? `Every ${VEHICLE_TYPES[shown].one} you still have is at a property` : 'Everything you still have is at a property'}>
+          {unplacedShown.map((v) => (
             <Box key={v.item.id} v={v} sub={`Bought ${shortLabel(v.key)}`} tone="rose">
               <PutAt v={v.item} properties={properties} favs={favs} onPut={put} />
             </Box>
@@ -723,7 +760,7 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
         </Group>
       </div>
 
-      {sold.length > 0 && (
+      {soldShown.length > 0 && (
         <div className="mt-2.5">
           <button
             onClick={() => setShowSold((x) => !x)}
@@ -732,12 +769,12 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
           >
             <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSold ? '' : '-rotate-90'}`} />
             <span className="font-semibold uppercase tracking-wider">Sold before</span>
-            <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[11px] tabular-nums">{sold.length}</span>
+            <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[11px] tabular-nums">{soldShown.length}</span>
             <span className="truncate text-zinc-600">· left off an earlier setup · sold there means sold in every setup after</span>
           </button>
           {showSold && (
             <ul className="animate-fade mt-1 grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-1.5">
-              {sold.map(({ placed: v, since }) => {
+              {soldShown.map(({ placed: v, since }) => {
                 // This setup had it at a property, but the earlier sale wins (kept, in case the sale is undone).
                 const planned = parking.own[v.item.id]
                 const plannedAt = planned ? index.byId.get(planned)?.item.name : undefined
@@ -1036,18 +1073,16 @@ function Group({ tone, title, note, count, empty, children }: { tone: 'teal' | '
 /** One vehicle as a small box: icon, name, one short line, and one action. Drag it onto a property card. */
 function Box({ v, sub, subCls = 'text-zinc-500', tone, dim, children }: { v: { item: Item; key: string }; sub: string; subCls?: string; tone?: 'rose'; dim?: boolean; children?: ReactNode }) {
   const f = useFmt()
-  const t = TREND[v.item.trend]
+  const vt = VEHICLE_TYPES[vehicleTypeOf(v.item)]
   return (
     <li
       {...dragVehicle(v.item.id, v.item.name)}
-      title={`${v.item.name} · bought ${labelOfKey(v.key)} · ${f(v.item.price)}`}
-      className={`flex min-w-0 cursor-grab items-center gap-1.5 rounded-lg border bg-black/25 py-1 pl-1 pr-1 active:cursor-grabbing ${
+      title={`${v.item.name} · ${vt.label} · bought ${labelOfKey(v.key)} · ${f(v.item.price)}`}
+      className={`flex min-w-0 cursor-grab items-center gap-1.5 rounded-lg border border-l-2 bg-black/25 py-1 pl-1 pr-1 active:cursor-grabbing ${
         tone === 'rose' ? 'border-rose-300/15' : 'border-white/[0.07]'
-      } ${dim ? 'opacity-60 hover:opacity-100' : ''}`}
+      } ${dim ? 'border-l-white/10 opacity-60 hover:opacity-100' : vt.edge}`}
     >
-      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-md ${dim ? 'bg-white/5 text-zinc-500' : `${t.iconBg} ${t.text}`}`}>
-        <Car className="h-3.5 w-3.5" />
-      </span>
+      <VehicleIcon item={v.item} dim={dim} />
       {/* Click to edit it right here */}
       <button onClick={() => editItem(v)} title={`Edit ${v.item.name}`} className="min-w-0 flex-1 rounded-md text-left leading-tight transition hover:opacity-80">
         <span className={`block truncate text-[13px] font-medium ${dim ? 'text-zinc-400 line-through decoration-zinc-600' : 'text-zinc-100'}`}>{v.item.name}</span>
@@ -1195,13 +1230,17 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
       )}
       {fav && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-amber-200 to-amber-400" />}
       <div className="flex items-start gap-3">
-        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${t.iconBg} ${t.text}`}>
-          <KindIcon className="h-5 w-5" />
-        </span>
+        {isVehicle ? (
+          <VehicleIcon item={item} size="md" />
+        ) : (
+          <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${t.iconBg} ${t.text}`}>
+            <KindIcon className="h-5 w-5" />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <h4 className="truncate font-semibold text-white">{item.name}</h4>
           <p className="truncate text-xs text-zinc-400">
-            {kind.label} · {MONTHS_SHORT[month]} {year}
+            {isVehicle ? VEHICLE_TYPES[vehicleTypeOf(item)].label : kind.label} · {MONTHS_SHORT[month]} {year}
             {parking && key === parking.monthKey && <span className="ml-1.5 rounded-full bg-emerald-400/15 px-1.5 py-px text-[10px] font-semibold text-emerald-200">New</span>}
             {inSetup && fav && <span className="animate-fade ml-1.5 rounded-full bg-amber-300/15 px-1.5 py-px text-[10px] font-semibold text-amber-200">Setup favorite</span>}
           </p>
