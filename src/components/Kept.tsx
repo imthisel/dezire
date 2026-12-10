@@ -2,7 +2,7 @@ import type { DragEvent } from 'react'
 import { Car, Home, Pencil, X } from 'lucide-react'
 import { useFmt, useItemIndex, useStore, type Parking } from '../store'
 import { toast } from '../toast'
-import { TREND } from '../lib/meta'
+import { VEHICLE_TYPES, VehicleIcon, typesLine, vehicleTypeOf } from '../lib/vehicleTypes'
 import { labelOfKey } from '../lib/time'
 import type { Item } from '../lib/types'
 import { goToMonth } from '../nav'
@@ -63,20 +63,19 @@ export function Kept({ item, drag = false, parking }: { item: Item; drag?: boole
         <div className="mt-3 rounded-xl border border-teal-300/20 bg-black/25 p-2">
           <p className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-teal-100/80">
             <Car className="h-3.5 w-3.5" /> Vehicles here · {vehicles.length}
+            <span className="ml-auto truncate font-normal normal-case tracking-normal text-zinc-400">{typesLine(vehicles.map((v) => v.item))}</span>
           </p>
           <ul className="space-y-1">
             {vehicles.map((v) => {
-              const t = TREND[v.item.trend]
+              const vt = VEHICLE_TYPES[vehicleTypeOf(v.item)]
               return (
                 <li
                   key={v.item.id}
                   {...(drag ? dragVehicle(v.item.id, v.item.name) : {})}
                   title={drag ? 'Drag to another property' : undefined}
-                  className={`flex items-center gap-2 rounded-lg border border-white/[0.07] bg-white/[0.03] py-1 pl-1 pr-1 ${drag ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                  className={`flex items-center gap-2 rounded-lg border border-l-2 border-white/[0.07] ${vt.edge} bg-white/[0.03] py-1 pl-1 pr-1 ${drag ? 'cursor-grab active:cursor-grabbing' : ''}`}
                 >
-                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-md ${t.iconBg} ${t.text}`}>
-                    <Car className="h-3.5 w-3.5" />
-                  </span>
+                  <VehicleIcon item={v.item} />
                   {/* Name and price on one line (no date bought, so the full name fits). Click to edit it right here. */}
                   <button
                     onClick={() => editItem(v)}
@@ -84,6 +83,7 @@ export function Kept({ item, drag = false, parking }: { item: Item; drag?: boole
                     className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-0.5 py-0.5 text-left transition hover:bg-white/[0.05]"
                   >
                     <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">{v.item.name}</span>
+                    <span className={`hidden shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium sm:inline ${vt.chip}`}>{vt.label}</span>
                     <span className="shrink-0 text-xs font-semibold tabular-nums text-zinc-200">{f(v.item.price, true)}</span>
                   </button>
                   <button
@@ -116,7 +116,6 @@ export function Kept({ item, drag = false, parking }: { item: Item; drag?: boole
         </p>
         <ul className="space-y-0.5">
           {vehicles.map((v) => {
-            const t = TREND[v.item.trend]
             return (
               <li key={v.item.id} className="flex items-center gap-1">
                 <button
@@ -125,9 +124,7 @@ export function Kept({ item, drag = false, parking }: { item: Item; drag?: boole
                   {...(drag ? dragVehicle(v.item.id, v.item.name) : {})}
                   className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-white/[0.06] ${drag ? 'cursor-grab active:cursor-grabbing' : ''}`}
                 >
-                  <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${t.iconBg} ${t.text}`}>
-                    <Car className="h-3.5 w-3.5" />
-                  </span>
+                  <VehicleIcon item={v.item} size="xs" />
                   <span className="min-w-0 flex-1 truncate text-xs font-medium text-zinc-200">{v.item.name}</span>
                   <NotYet vehicleKey={v.key} propertyKey={home} />
                   <span className="shrink-0 text-[11px] text-zinc-500">{labelOfKey(v.key)}</span>

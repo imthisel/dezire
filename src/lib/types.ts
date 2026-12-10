@@ -36,6 +36,8 @@ export interface Item {
   notes?: string
   /** Named links, shown with the notes */
   links?: ItemLink[]
+  /** Vehicles only: car, motorcycle or other. Missing = guessed from the name (see vehicleTypeOf). */
+  vehicleType?: VehicleType
   /** Vehicles only: id of the Land / Property item it's kept at (any month) */
   propertyId?: string
   /** Vehicles only, optional: what it costs to run each year (an estimate) */
@@ -52,6 +54,9 @@ export interface Item {
    */
   expenseId?: string
 }
+
+/** What sort of vehicle it is: shown with its own icon and colour. */
+export type VehicleType = 'car' | 'motorcycle' | 'other'
 
 /** An older vehicle sold to help pay for a new one (see `Item.sells`). */
 export interface VehicleSale {
