@@ -25,6 +25,7 @@ import { Kept, dragVehicle, editItem } from './Kept'
 import { useVehicleDrag, vehicleDrag } from '../dnd'
 import { ItemTile } from './Tiles'
 import { ZoomControl } from './Zoom'
+import { FitText } from './FitText'
 import { PHONE_GRID, useCols, zoomName } from '../zoom'
 
 type Asset = { item: Item; key: string; index: number; year: number }
@@ -1260,7 +1261,7 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
 
       <div className="mt-4 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xl font-bold tabular-nums text-white">{f(item.price)}</p>
+          <FitText className="text-xl font-bold tabular-nums text-white">{f(item.price)}</FitText>
           <p className="alt truncate text-xs tabular-nums text-zinc-500">≈ {u(item.price)}</p>
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${t.border} ${t.bg} ${t.text}`}>
@@ -1275,13 +1276,14 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
       {isVehicle && <RunningCostsSummary running={item.running} />}
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
-        <p className="min-w-0 truncate text-xs text-zinc-400">
+        {/* Wraps onto a second line when the buttons leave too little room, instead of cutting the amounts off. */}
+        <p className="min-w-0 text-xs leading-snug text-zinc-400">
           {item.trend === 'stable' ? (
             'Holds its value'
           ) : (
             <>
-              <span className="font-medium tabular-nums text-zinc-200">{f(later, true)}</span> by {asOfLabel}{' '}
-              <span className={`tabular-nums ${change >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
+              <span className="whitespace-nowrap font-medium tabular-nums text-zinc-200">{f(later, true)}</span> by {asOfLabel}{' '}
+              <span className={`whitespace-nowrap tabular-nums ${change >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
                 ({change >= 0 ? '+' : ''}
                 {f(change, true)})
               </span>
@@ -1314,9 +1316,10 @@ function Tile({ k, v, sub, cls = 'text-white' }: { k: string; v: string; sub: st
   return (
     <div className="min-w-0 rounded-xl border border-white/[0.06] bg-black/20 p-3">
       <p className="truncate text-[11px] font-medium text-zinc-500">{k}</p>
-      <p key={v} className={`animate-tick mt-1 truncate text-lg font-bold tabular-nums ${cls}`}>
+      {/* Shrinks to fit instead of cutting the amount off ("₱15,700,…" on the narrowest phones). */}
+      <FitText key={v} className={`animate-tick mt-1 text-lg font-bold tabular-nums ${cls}`}>
         {v}
-      </p>
+      </FitText>
       <p className="alt truncate text-[11px] tabular-nums text-zinc-500">{sub}</p>
     </div>
   )

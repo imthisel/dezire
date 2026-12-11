@@ -205,7 +205,8 @@ export function SimMonth({ name, year, thisMonth = false, m, c, onChange, places
           <h3 className="text-lg font-semibold tracking-tight text-white">{name}</h3>
           <p className="text-xs text-zinc-500">
             {year}
-            {thisMonth && <span className="ml-1.5 rounded-full bg-emerald-400/15 px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wider text-emerald-300">This month</span>}
+            {thisMonth && <span className="ml-1.5 rounded-full bg-emerald-400/15 px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wider text-emerald-300">Starts here</span>}
+            {/* The playground's first month is its "now", but it's years ahead: "This month" read as wrong. */}
           </p>
         </div>
         <div className="flex shrink-0 items-start gap-2">

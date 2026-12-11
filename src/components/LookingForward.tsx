@@ -9,6 +9,7 @@ import { card } from './Dashboard'
 import { Calendar } from './Calendar'
 import { Modal } from './Modal'
 import { toast } from '../toast'
+import { useIsPhone } from '../lib/useMedia'
 
 /*
  * Looking forward (Time → Looking forward): the things you can't wait for. The next one counts down big at the top;
@@ -44,6 +45,7 @@ export function LookingForward() {
   const list = useStore((s) => s.forward)
   const today = todayKey()
   const [quick, setQuick] = useState('')
+  const phone = useIsPhone()
   const [fresh, setFresh] = useState<string | null>(null)
   const [showDone, setShowDone] = useState(false)
 
@@ -111,7 +113,8 @@ export function LookingForward() {
             value={quick}
             onChange={(e) => setQuick(e.target.value)}
             maxLength={MAX_FORWARD_TITLE}
-            placeholder="What are you looking forward to? Press Enter to add"
+            // Phones have no Enter key to mention (the keyboard says Done), and the longer hint was cut off there.
+            placeholder={phone ? 'What are you looking forward to?' : 'What are you looking forward to? Press Enter to add'}
             aria-label="Something you're looking forward to"
             enterKeyHint="done"
             className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-zinc-100 outline-none placeholder:text-zinc-600"

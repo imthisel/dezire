@@ -13,6 +13,7 @@ import { Kept } from './Kept'
 import { YearNote } from './YearNote'
 import { ItemTile } from './Tiles'
 import { ZoomControl } from './Zoom'
+import { FitText } from './FitText'
 import { PHONE_GRID, useCols, zoomName } from '../zoom'
 
 type Fav = { item: Item; key: string; index: number; year: number }
@@ -169,7 +170,7 @@ function YearTotals({ favs, filter }: { favs: Fav[]; filter: Filter }) {
   const used = rows.filter((r) => r.count > 0)
   if (!used.length) return null
   const grand = rows[rows.length - 1].running
-  const max = Math.max(...rows.map((r) => r.total))
+  const max = Math.max(...rows.map((r) => r.total), 1)
   const top = used.reduce((a, b) => (b.total > a.total ? b : a))
   const jump = (y: number) => document.getElementById(`fav-year-${y}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
@@ -337,7 +338,7 @@ function FavCard({ fav: { item, key, index } }: { fav: Fav }) {
 
       <div className="mt-4 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xl font-bold tabular-nums text-white">{f(item.price)}</p>
+          <FitText className="text-xl font-bold tabular-nums text-white">{f(item.price)}</FitText>
           <p className="alt truncate text-xs tabular-nums text-zinc-500">≈ {u(item.price)}</p>
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${t.border} ${t.bg} ${t.text}`}>
@@ -351,13 +352,14 @@ function FavCard({ fav: { item, key, index } }: { fav: Fav }) {
       <Kept item={item} />
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
-        <p className="min-w-0 truncate text-xs text-zinc-400">
+        {/* Wraps onto a second line when the buttons leave too little room, instead of cutting the amounts off. */}
+        <p className="min-w-0 text-xs leading-snug text-zinc-400">
           {item.trend === 'stable' ? (
             'Holds its value'
           ) : (
             <>
-              Worth <span className="font-medium tabular-nums text-zinc-200">{f(later, true)}</span> by {END_YEAR}{' '}
-              <span className={`tabular-nums ${change >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
+              Worth <span className="whitespace-nowrap font-medium tabular-nums text-zinc-200">{f(later, true)}</span> by {END_YEAR}{' '}
+              <span className={`whitespace-nowrap tabular-nums ${change >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
                 ({change >= 0 ? '+' : ''}
                 {f(change, true)})
               </span>
@@ -390,7 +392,7 @@ function Tile({ k, v, sub, cls = 'text-white' }: { k: string; v: string; sub: st
   return (
     <div className="min-w-0 rounded-xl border border-white/[0.06] bg-black/20 p-3">
       <p className="truncate text-[11px] font-medium text-zinc-500">{k}</p>
-      <p className={`mt-1 truncate text-lg font-bold tabular-nums ${cls}`}>{v}</p>
+      <FitText className={`mt-1 text-lg font-bold tabular-nums ${cls}`}>{v}</FitText>
       <p className="alt truncate text-[11px] tabular-nums text-zinc-500">{sub}</p>
     </div>
   )

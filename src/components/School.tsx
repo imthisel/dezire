@@ -429,7 +429,8 @@ function Board({ school, tasks, today, sort, filtering }: { school: SchoolData; 
   }
 
   return (
-    <div className="scrollbar-thin -mx-4 overflow-x-auto px-4 pb-6 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" style={{ scrollSnapType: 'x proximity' }}>
+    // scroll-px matches px: without it, snapping lined the first column up with the very edge, pushing the board out of line.
+    <div className="scrollbar-thin -mx-4 scroll-px-4 overflow-x-auto px-4 pb-6 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-8 lg:scroll-px-8 lg:px-8" style={{ scrollSnapType: 'x proximity' }}>
       <div className="flex w-max items-start gap-3">
         {school.columns.map((c, i) => (
           <Column

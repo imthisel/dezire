@@ -17,6 +17,7 @@ import { ExpenseSettings, type SettingsTab } from './ExpenseSettings'
 import { toast } from '../toast'
 import { useLinkSources, type LinkSource } from './Spent'
 import { WalletCard } from './Wallet'
+import { FitText } from './FitText'
 
 const KINDS: { id: PeriodKind; label: string }[] = [
   { id: 'week', label: 'Week' },
@@ -71,6 +72,7 @@ export function Expenses() {
   const isNow = inPeriod(today, period)
 
   const inView = useMemo(() => expenses.filter((e) => inPeriod(e.date, period)), [expenses, period])
+  const fabAway = useAwayOnScrollDown()
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -175,11 +177,13 @@ export function Expenses() {
         </>
       )}
 
-      {/* Phones: a round add button above the tab bar */}
+      {/* Phones: a round add button above the tab bar. It slides away while scrolling down the list, so it never sits
+          over the amounts being read, and comes back on the way up. */}
       <button
         onClick={() => openAddExpense(isNow ? today : period.start)}
         aria-label="Add expense"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-indigo-400 to-indigo-600 text-white shadow-xl shadow-indigo-500/40 ring-1 ring-white/20 transition active:scale-90 sm:hidden"
+        tabIndex={fabAway ? -1 : undefined}
+        className={`fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-indigo-400 to-indigo-600 text-white shadow-xl shadow-indigo-500/40 ring-1 ring-white/20 transition duration-200 active:scale-90 sm:hidden ${fabAway ? 'pointer-events-none translate-y-6 opacity-0' : ''}`}
       >
         <Plus className="h-6 w-6" strokeWidth={2.5} />
       </button>
@@ -187,6 +191,23 @@ export function Expenses() {
       {settings && <ExpenseSettings tab={settings} onClose={() => setSettings(null)} />}
     </div>
   )
+}
+
+/** True while the page is being scrolled down (past the top), false once it's scrolled back up. */
+function useAwayOnScrollDown() {
+  const [away, setAway] = useState(false)
+  useEffect(() => {
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      if (Math.abs(y - last) < 8) return
+      setAway(y > last && y > 120)
+      last = y
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  return away
 }
 
 function NavBtn({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: ReactNode }) {
@@ -332,11 +353,12 @@ function Overview({ period, list, all }: { period: Period; list: Expense[]; all:
           )}
         </div>
 
-        <div className="grid min-w-0 grid-cols-2 gap-2.5 self-start sm:grid-cols-3 lg:grid-cols-2">
+        {/* Four tiles while there's a pace to show (a 2 × 2 grid, or a row of 4), three otherwise (the last one full width when in pairs). */}
+        <div className={`grid min-w-0 grid-cols-2 gap-2.5 self-start lg:grid-cols-2 ${pace !== null ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
           <Stat k="Daily average" v={elapsed > 0 ? f(avg) : '—'} sub={elapsed > 0 ? `over ${elapsed} day${elapsed > 1 ? 's' : ''}` : 'Not started yet'} />
           <Stat k={pace !== null ? `On pace for` : 'Expenses'} v={pace !== null ? f(pace, true) : String(list.length)} sub={pace !== null ? `by the end of the ${word}` : `in this ${word}`} />
           <Stat k="Expenses" v={String(list.length)} sub={list.length ? `${f(total / list.length, true)} each on average` : 'None logged'} className={pace !== null ? '' : 'hidden'} />
-          <Stat k="Biggest" v={biggest ? f(biggest.amount, true) : '—'} sub={biggest ? biggest.name || catOf(biggest.category).label : '—'} className="col-span-2 sm:col-span-1 lg:col-span-2" />
+          <Stat k="Biggest" v={biggest ? f(biggest.amount, true) : '—'} sub={biggest ? biggest.name || catOf(biggest.category).label : '—'} className={pace !== null ? '' : 'col-span-2 sm:col-span-1 lg:col-span-2'} />
         </div>
       </div>
 
@@ -367,10 +389,11 @@ function Stat({ k, v, sub, className = '' }: { k: string; v: string; sub: string
   return (
     <div className={`min-w-0 rounded-xl border border-white/[0.06] bg-black/20 p-3 ${className}`}>
       <p className="truncate text-[11px] font-medium text-zinc-500">{k}</p>
-      <p key={v} className="animate-tick mt-1 truncate text-lg font-bold tabular-nums text-white">
+      <FitText key={v} className="animate-tick mt-1 text-lg font-bold tabular-nums text-white">
         {v}
-      </p>
-      <p className="truncate text-[11px] text-zinc-500">{sub}</p>
+      </FitText>
+      {/* Wraps rather than being cut off in the narrow tiles on small phones. */}
+      <p className="text-[11px] leading-snug text-zinc-500">{sub}</p>
     </div>
   )
 }

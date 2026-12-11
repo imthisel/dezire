@@ -1,12 +1,13 @@
 import { EMPTY_LIFE, savedModes, useStore } from './store'
-import { WEEKDAYS, addDays, fromKey } from './lib/expenses'
+import { WEEKDAYS, addDays, fromKey, todayKey } from './lib/expenses'
 import { linkName } from './lib/links'
 import { starterNeeds } from './lib/needs'
 import { DUE_SPAN, isEvent } from './lib/tasks'
 import { keyOf, labelOfKey, TOTAL_MONTHS } from './lib/time'
 import { toast } from './toast'
 
-const today = () => new Date().toISOString().slice(0, 10)
+/** Today here, for file names (toISOString gives the date in UTC, a day behind in the morning east of it). */
+const today = todayKey
 
 function download(name: string, text: string, type: string) {
   const a = document.createElement('a')

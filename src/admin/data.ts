@@ -124,6 +124,13 @@ function cleanMonths(raw: unknown): Record<string, MonthData> {
             favorite: i.favorite === true,
             notes: typeof i.notes === 'string' ? i.notes : undefined,
             links: parseLinks(i.links),
+            // Kept as the app keeps them (store.ts parseMonths): without `sells`, a vehicle sold toward a newer one still
+            // counted as owned and its sale price wasn't taken off, so net worth here didn't match what they see.
+            ...(typeof i.propertyId === 'string' && i.propertyId ? { propertyId: i.propertyId } : {}),
+            ...(i.vehicleType === 'car' || i.vehicleType === 'motorcycle' || i.vehicleType === 'other' ? { vehicleType: i.vehicleType } : {}),
+            ...(isObj(i.sells) && typeof i.sells.id === 'string' && i.sells.id && num(i.sells.price) >= 0
+              ? { sells: { id: i.sells.id, price: num(i.sells.price) } }
+              : {}),
           }))
         : [],
     }

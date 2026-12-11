@@ -183,12 +183,13 @@ export function Schedule() {
       {/* Title */}
       <section className={`${card} relative overflow-hidden p-4 sm:p-6`}>
         <div aria-hidden className="pointer-events-none absolute -top-24 left-1/3 h-48 w-[60%] rounded-full bg-sky-500/10 blur-3xl" />
-        <div className="relative flex items-center gap-3">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-sky-400 via-indigo-400 to-violet-400 shadow-lg shadow-indigo-500/20">
+        {/* On the narrowest phones the icon steps aside, so the title still fits beside the three buttons. */}
+        <div className="relative flex items-center gap-2 min-[360px]:gap-3">
+          <div className="hidden h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-sky-400 via-indigo-400 to-violet-400 shadow-lg shadow-indigo-500/20 min-[360px]:grid">
             <CalendarCheck className="h-5 w-5 text-white" strokeWidth={2.5} />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Calendar</h2>
+            <h2 className="truncate text-xl font-bold tracking-tight text-white sm:text-2xl">Calendar</h2>
             <p className="truncate text-sm text-zinc-400">Plan your time, and keep track of what's due.</p>
           </div>
           {/* School tasks on this calendar: the same switch School's calendar has for Time tasks (on phones it sits by the views) */}
@@ -259,7 +260,8 @@ export function Schedule() {
                   aria-selected={view === v.id}
                   title={`${v.label} (${v.key})`}
                   onClick={() => setView(v.id)}
-                  className={`relative h-8 px-3 text-sm font-medium transition ${view === v.id ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+                  // Phones: no side padding (the equal columns space them), or "Month" spilled out of its narrow column.
+                  className={`relative h-8 px-0.5 text-[13px] font-medium transition min-[360px]:text-sm sm:px-3 ${view === v.id ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
                 >
                   <span className="sm:hidden">{v.short}</span>
                   <span className="hidden sm:inline">{v.label}</span>

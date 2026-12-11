@@ -96,7 +96,8 @@ export function Header() {
           <div className="min-w-0">
             <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl">Dizayr</h1>
             <p className="truncate text-xs text-zinc-400">
-              <span className="sm:hidden">{needs ? `${symbol} everyday budget` : `${symbol} planner · ${range}`}</span>
+              {/* Short on phones, where the full line was cut off mid-year (the currency is in the button just below). */}
+              <span className="sm:hidden">{needs ? `${symbol} everyday budget` : `${range.replace(/ /g, '')} plan`}</span>
               <span className="hidden sm:inline">{needs ? <>Everyday budget in {symbol}</> : <>Goals, budgets &amp; net worth in {symbol} · {range}</>}</span>
             </p>
           </div>

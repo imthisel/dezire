@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Cake, X } from 'lucide-react'
 import { useStore } from '../store'
 import { MONTHS } from '../lib/time'
+import { todayKey } from '../lib/expenses'
 
 /** The saved birthday as numbers (month is 0-based), or null when not set. */
 export function useBirthday() {
@@ -17,7 +18,8 @@ export const ageIn = (b: { year: number } | null, year: number) => (b && year >=
 /** "Turns 28", or "Born" in the year you were born. */
 export const turnsLabel = (age: number) => (age === 0 ? 'Born' : `Turns ${age}`)
 
-const today = () => new Date().toISOString().slice(0, 10)
+/** Today here (toISOString gives the date in UTC, a day behind in the morning east of it). */
+const today = todayKey
 
 /** Date box for the birthday, used in the account menu and the year summary. */
 export function BirthdayInput({ autoFocus, onDone }: { autoFocus?: boolean; onDone?: () => void }) {
