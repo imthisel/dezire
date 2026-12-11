@@ -4,7 +4,7 @@ import {
   Trash2, TrendingUp, X,
 } from 'lucide-react'
 import { useStore } from '../store'
-import { todayKey } from '../lib/expenses'
+import { addDays, todayKey } from '../lib/expenses'
 import { KIND_COLORS } from '../lib/meta'
 import { MAX_CATEGORY, MAX_GRADE_TITLE, findSubject, shortDate, type Grade, type School as SchoolData } from '../lib/school'
 import {
@@ -126,7 +126,8 @@ export function Grades() {
       }
       if (!best || r.current > best.value) best = { name: n, value: r.current }
     }
-    const weekAgo = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10)
+    // The local date, as grades are dated (toISOString gave yesterday's in the morning east of UTC).
+    const weekAgo = addDays(todayKey(), -6)
     const recent = school.grades.filter((g) => g.date >= weekAgo).length
     return { overall, withTarget, onTarget, best, recent }
   }, [school, subjects, reports])

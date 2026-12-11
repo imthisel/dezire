@@ -62,8 +62,9 @@ export function MoveDialog({ monthKey, id, group, startCopy }: { monthKey: strin
             {f(total)} <span className="alt-i">(≈ {u(total)})</span> in total
           </>
         ) : (
-          <span className="inline-flex items-center gap-1.5">
-            <t.icon className={`h-3.5 w-3.5 ${t.text}`} />
+          // Plain text that wraps as one line (a flex row split a long name into squeezed columns).
+          <span className="break-words">
+            <t.icon className={`mr-1.5 inline h-3.5 w-3.5 align-[-2px] ${t.text}`} />
             {item.name} · {f(item.price)} <span className="alt-i">(≈ {u(item.price)})</span> · from {labelOfKey(monthKey)}
           </span>
         )

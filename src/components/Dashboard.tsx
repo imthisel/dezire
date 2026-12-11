@@ -242,11 +242,14 @@ export function Dashboard() {
 
         <div style={riseStyle(5)} className={`ov-item ${card} flex min-w-0 flex-col ${assetsHidden ? 'px-4 py-2.5 sm:px-5' : 'p-4 sm:p-5'} ${wide}`}>
           <div className={`flex items-center justify-between gap-3 ${assetsHidden ? '' : 'mb-4'}`}>
-            <h3 className="shrink-0 font-semibold text-white">{yearMode ? `Bought in ${year}` : 'Assets'}</h3>
-            <div className="flex min-w-0 items-center gap-3">
+            {/* The total sits under the title: beside it, with the two buttons, it didn't fit in the narrow column and got cut off. */}
+            <div className="min-w-0">
+              <h3 className="font-semibold text-white">{yearMode ? `Bought in ${year}` : 'Assets'}</h3>
               <Blurred id="w-assets" name="Assets" hint={false} className="min-w-0">
                 <span className="block truncate text-sm tabular-nums text-zinc-300">{f(port.value)} <span className="alt-i text-zinc-500">· {u(port.value)}</span></span>
               </Blurred>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
               <BlurToggle id="w-assets" name={yearMode ? `bought in ${year}` : 'assets'} label />
               <ChartToggle id="assets" name={yearMode ? `bought in ${year}` : 'assets'} show="Show" />
             </div>
