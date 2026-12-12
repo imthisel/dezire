@@ -22,6 +22,7 @@ Production build: `npm run build`, then `npm run preview`.
 - **Currency:** everything is entered and stored in Philippine Pesos (₱). A US dollar equivalent is shown under each amount, based on the rate in the header (default ₱62.70 = $1, so ₱100,000 ≈ $1,595). Change the rate any time.
 - Money boxes accept `100k`, `1.5m` or `250,000`.
 - **Accounts:** everyone signs in with Google. Data is saved automatically to their own account (Firestore document `users/{uid}`) and syncs across their devices. **Export** / **Import** still work for offline backups.
+- **Saving never loses data:** every save is a transaction that reads the cloud's copy first and, if another device saved since, merges the two (`src/lib/merge.ts`: whatever only one side changed is kept from that side; something is only removed when one side deleted it and the other didn't touch it). Changes not saved yet (offline, tab closed, a failed save) are kept on the device (`src/lib/pending.ts`) and merged in the next time the app opens there. Saves carry `v: 2`; once every device runs this version, make `firestore.rules` require it (the line marked STEP 2) so an old copy of the app can never save over newer data.
 
 ## Modes: Wants and Needs
 
