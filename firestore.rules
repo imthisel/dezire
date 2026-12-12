@@ -20,10 +20,14 @@ service cloud.firestore {
     function isOwner(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
+    // `v`: how the app saves (2 = every save merges with what's in the cloud instead of replacing it, see src/cloud.ts).
+    // Optional for now, so app copies from before still save. Once every device has updated, require it to stop old
+    // copies from ever saving over newer data: change the line marked STEP 2 to   && d.get('v', 0) == 2
     function validSave() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['data', 'clientId', 'updatedAt'])
+      return d.keys().hasOnly(['data', 'clientId', 'updatedAt', 'v'])
         && d.keys().hasAll(['data', 'updatedAt'])
+        && (!('v' in d) || d.v == 2) // STEP 2
         && d.data is map
         && (!('clientId' in d) || (d.clientId is string && d.clientId.size() <= 64))
         && d.updatedAt == request.time;
