@@ -30,24 +30,38 @@ export function sameData(a: unknown, b: unknown): boolean {
   return typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)
 }
 
-/** `base` undefined: not known (or the value didn't exist in it). */
-export function merge3(base: unknown, local: unknown, remote: unknown): unknown {
-  if (sameData(local, remote)) return local
+/**
+ * `base` undefined: not known (or the value didn't exist in it).
+ *
+ * `remoteSeen`: the cloud's copy in the same form as `base` and `local` (as this version of the app reads it, see
+ * seenData in store.ts). Whether the cloud changed something is decided on it, so a difference that's only in form
+ * (an empty note saved as '' that reads back as no note) never counts as a change made elsewhere: that would keep
+ * a moved item in its old month too, or bring back a deleted one. Values still come from `remote`, so anything this
+ * version doesn't know is kept. Leave it out when `remote` is already in that form.
+ */
+export function merge3(base: unknown, local: unknown, remote: unknown, remoteSeen: unknown = remote): unknown {
+  // Nothing changed here compared with the cloud: the cloud's copy, as it is.
+  if (sameData(local, remoteSeen)) return remote
   if (base !== undefined) {
     if (sameData(base, local)) return remote
-    if (sameData(base, remote)) return local
+    if (sameData(base, remoteSeen)) {
+      // Only changed here. Still merged inside, to keep what's in the cloud that this version doesn't know.
+      if (isObj(local) && isObj(remote)) return mergeObjects(base as Obj, local, remote, isObj(remoteSeen) ? remoteSeen : {})
+      if (Array.isArray(local) && Array.isArray(remote) && Array.isArray(base)) return mergeLists(base, local, remote, Array.isArray(remoteSeen) ? remoteSeen : remote)
+      return local
+    }
   }
-  if (isObj(local) && isObj(remote)) return mergeObjects(isObj(base) ? base : undefined, local, remote)
-  if (Array.isArray(local) && Array.isArray(remote)) return mergeLists(Array.isArray(base) ? base : undefined, local, remote)
+  if (isObj(local) && isObj(remote)) return mergeObjects(isObj(base) ? base : undefined, local, remote, isObj(remoteSeen) ? remoteSeen : {})
+  if (Array.isArray(local) && Array.isArray(remote)) return mergeLists(Array.isArray(base) ? base : undefined, local, remote, Array.isArray(remoteSeen) ? remoteSeen : remote)
   // Both changed one value (or one deleted what the other changed): keep what's there, this device's edit first.
   return local === undefined ? remote : local
 }
 
-function mergeObjects(base: Obj | undefined, local: Obj, remote: Obj): Obj {
+function mergeObjects(base: Obj | undefined, local: Obj, remote: Obj, remoteSeen: Obj): Obj {
   const out: Obj = {}
   const keys = new Set([...keysOf(local), ...keysOf(remote), ...(base ? keysOf(base) : [])])
   for (const k of keys) {
-    const v = merge3(base?.[k], local[k], remote[k])
+    const v = merge3(base?.[k], local[k], remote[k], remoteSeen[k])
     if (v !== undefined) out[k] = v
   }
   return out
@@ -65,11 +79,12 @@ const byId = (list: unknown[]) => {
   return m
 }
 
-function mergeLists(base: unknown[] | undefined, local: unknown[], remote: unknown[]): unknown[] {
+function mergeLists(base: unknown[] | undefined, local: unknown[], remote: unknown[], remoteSeen: unknown[]): unknown[] {
   const L = byId(local)
   const R = byId(remote)
   const B = base ? byId(base) : new Map<string, unknown>()
   if (L && R && B) {
+    const RS = byId(remoteSeen) ?? R
     // Order: this device's, if only it reordered; otherwise the cloud's. Anything new on the other side goes after.
     const ids = (m: Map<string, unknown>) => [...m.keys()]
     // Compared on the entries all three have, so something added or removed doesn't count as reordering.
@@ -80,7 +95,8 @@ function mergeLists(base: unknown[] | undefined, local: unknown[], remote: unkno
     const order = [...first, ...second.filter((id) => !inFirst.has(id))]
     const out: unknown[] = []
     for (const id of order) {
-      const v = merge3(B.get(id), L.get(id), R.get(id))
+      // An entry this version doesn't read at all (missing from the seen copy) is the cloud's as it is.
+      const v = merge3(B.get(id), L.get(id), R.get(id), RS.has(id) ? RS.get(id) : R.has(id) && !L.has(id) && !B.has(id) ? undefined : R.get(id))
       if (v !== undefined) out.push(v)
     }
     return out

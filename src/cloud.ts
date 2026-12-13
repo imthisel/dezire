@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth'
 import { doc, getDoc, getDocFromCache, getDocFromServer, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
 import { auth, db, googleProvider } from './lib/firebase'
-import { savedData, seenData, useStore } from './store'
+import { savedData, seenData, separateDuplicates, useStore } from './store'
 import { DEFAULT_PREFS } from './lib/prefs'
 import { toast } from './toast'
 import { stopAccess, watchAccess } from './billing'
@@ -128,6 +128,8 @@ const SAVE_VERSION = 3
 
 /** The cloud's copy: the plan and its revision (each save is one more than the one before; null = saved before revisions). */
 type Saved = { data: unknown; rev: number | null }
+/** The plan in a cloud document, with any item that's in two places made two separate items (see separateDuplicates). */
+const dataOf = (d: DocumentData | undefined): unknown => separateDuplicates(d?.data as unknown)
 const revOf = (d: DocumentData | undefined): number | null => (typeof d?.rev === 'number' && Number.isFinite(d.rev) ? d.rev : null)
 
 /** A new number for each sign-in (or access regained), so a sync that's been replaced stops. */
@@ -318,7 +320,7 @@ async function connect(user: User) {
     runTransaction(db!, async (tx): Promise<Saved> => {
       const cur = await tx.get(ref)
       const d = cur.exists() ? cur.data() : undefined
-      const remote = d?.data as unknown
+      const remote = dataOf(d)
       // Merged even when nothing else changed: what this version of the app doesn't know is then kept from the cloud.
       const data = remote === undefined ? sent : mergeData(seen, sent, remote)
       const rev = (revOf(d) ?? 0) + 1
@@ -386,7 +388,7 @@ async function connect(user: User) {
   if (!live()) return
   confirmed = !snap.metadata.fromCache
   const first = snap.exists() ? snap.data() : undefined
-  const remote = first?.data as unknown
+  const remote = dataOf(first)
   seenRev = revOf(first) ?? 0
   let data = remote
   // Each record is merged against the version it was built on, when known; otherwise nothing is removed.
@@ -429,7 +431,7 @@ async function connect(user: User) {
       }
       const d = s.data()
       if (d.clientId === clientId) return // this tab's own save
-      receive({ data: d.data, rev: revOf(d) })
+      receive({ data: dataOf(d), rev: revOf(d) })
     },
     (e) => console.error(e),
   )
@@ -441,7 +443,7 @@ async function connect(user: User) {
       .then((s) => {
         confirm()
         const d = s.exists() ? s.data() : undefined
-        if (d && d.clientId !== clientId) receive({ data: d.data, rev: revOf(d) })
+        if (d && d.clientId !== clientId) receive({ data: dataOf(d), rev: revOf(d) })
       })
       .catch(() => {
         // The live connection still delivers it once it can.
@@ -503,7 +505,8 @@ async function connect(user: User) {
 
 /** Merges saved data (see lib/merge.ts). School has its own merge, by each task's time and what was deleted. */
 function mergeData(base: unknown, local: unknown, remote: unknown): unknown {
-  const out = merge3(base, local, remote)
+  // Changes in the cloud are judged on its copy as this version reads it (the same form as base and local).
+  const out = merge3(base, local, remote, seenData(remote))
   const ls = (local as { school?: unknown } | null)?.school
   const rs = (remote as { school?: unknown } | null)?.school
   if (out && typeof out === 'object' && !Array.isArray(out) && ls !== undefined && rs !== undefined) {
