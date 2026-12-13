@@ -11,8 +11,9 @@ import { useUnreadReplies } from '../lib/feedback'
 export const STATUS: Record<SaveStatus, { label: string; cls: string; icon: typeof Check; spin?: boolean }> = {
   saved: { label: 'Saved', cls: 'text-emerald-300', icon: Check },
   saving: { label: 'Saving…', cls: 'text-zinc-400', icon: Loader2, spin: true },
+  syncing: { label: 'Syncing…', cls: 'text-zinc-400', icon: Loader2, spin: true },
   offline: { label: 'Offline · will sync', cls: 'text-amber-300', icon: CloudOff },
-  error: { label: 'Not saved', cls: 'text-red-300', icon: AlertCircle },
+  error: { label: 'Not saved yet · retrying', cls: 'text-red-300', icon: AlertCircle },
 }
 
 export function SaveIndicator() {

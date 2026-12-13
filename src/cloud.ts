@@ -1,13 +1,12 @@
 import { create } from 'zustand'
 import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth'
-import { doc, getDoc, getDocFromCache, onSnapshot, runTransaction, serverTimestamp, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
+import { doc, getDoc, getDocFromCache, getDocFromServer, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
 import { auth, db, googleProvider } from './lib/firebase'
-import { savedModes, useStore } from './store'
+import { savedData, seenData, useStore } from './store'
 import { DEFAULT_PREFS } from './lib/prefs'
-import type { Expense } from './lib/types'
 import { toast } from './toast'
 import { stopAccess, watchAccess } from './billing'
-import { platform } from './appUpdate'
+import { platform, setBeforeUpdate } from './appUpdate'
 import { startGoogleRedirect } from './googleRedirect'
 import { leaveSettings } from './settingsNav'
 import { clearHistory, quietly } from './history'
@@ -34,7 +33,8 @@ const setOwner = (uid: string | null) => {
 }
 const same = (a: School, b: School) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
-export type SaveStatus = 'saved' | 'saving' | 'offline' | 'error'
+/** `syncing`: opened with this device's copy; checking the cloud for anything newer. */
+export type SaveStatus = 'saved' | 'saving' | 'syncing' | 'offline' | 'error'
 
 interface CloudState {
   user: User | null
@@ -50,25 +50,8 @@ export const useCloud = create<CloudState>(() => ({ user: null, ready: false, st
 const clientId = Math.random().toString(36).slice(2)
 const SAVE_DELAY = 800
 
-/** The part of the app's state that belongs to the account. */
-export const snapshot = () => {
-  const s = useStore.getState()
-  const { kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses, expenseCats, places, tasks, forward, taskKinds, school, wallet, prefs } = s
-  const saved = savedModes(s)
-  const modes = saved.modes.map((m) => (m.needs ? { ...m, needs: { ...m.needs, items: m.needs.items.map((i) => ({ ...compact(i), ...(i.expenseId ? { expenseId: i.expenseId } : {}) })) } } : m))
-  return { ...saved, modes, kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses: expenses.map(compact), expenseCats, places, tasks, forward, taskKinds, school, wallet, prefs }
-}
-
-/** An expense without its empty fields, to keep the saved document small (they come back as '' when loaded). */
-const compact = (e: Expense) => {
-  const out: Partial<Expense> = { id: e.id, date: e.date, amount: e.amount, createdAt: e.createdAt }
-  if (e.name) out.name = e.name
-  if (e.category) out.category = e.category
-  if (e.place) out.place = e.place
-  if (e.notes) out.notes = e.notes
-  if (e.account) out.account = e.account
-  return out
-}
+/** The part of the app's state that belongs to the account, as it's saved. */
+export const snapshot = () => savedData(useStore.getState())
 
 /** Stops the running sync after a last save. Resolves false when changes are left that only this device has. */
 let stopSync: (() => Promise<boolean>) | null = null
@@ -135,16 +118,36 @@ async function load(ref: DocumentReference): Promise<DocumentSnapshot> {
   }
 }
 
-/** How the saved document is written now: rules that require it keep old copies of the app from saving over newer data. */
-const SAVE_VERSION = 2
+/**
+ * How the saved document is written now (see firestore.rules, which require it):
+ * 3 = every save is a transaction that merges against what this version of the app saw (seenData), and carries `rev`.
+ * Rules that require 3 turn down every older copy of the app, and any save queued offline by one, so they can never
+ * write over newer data.
+ */
+const SAVE_VERSION = 3
+
+/** The cloud's copy: the plan and its revision (each save is one more than the one before; null = saved before revisions). */
+type Saved = { data: unknown; rev: number | null }
+const revOf = (d: DocumentData | undefined): number | null => (typeof d?.rev === 'number' && Number.isFinite(d.rev) ? d.rev : null)
 
 /** A new number for each sign-in (or access regained), so a sync that's been replaced stops. */
 let session = 0
+
+/** Saves what's left before an update reloads the app (set while a sync runs). */
+let flush: (() => Promise<void>) | null = null
+setBeforeUpdate(() => flush?.() ?? Promise.resolve())
+
+/** Back after this long away: ask the server for the latest directly, in case the live connection went quiet meanwhile. */
+const STALE_AFTER = 30_000
 
 /**
  * The account's data, kept in step with the cloud, without ever losing changes:
  * - Every save is a transaction: it reads what's in the cloud, and if anything changed since this device last had it
  *   (another device saved), merges the two (see lib/merge.ts) before writing. One copy never simply replaces another.
+ * - The merge is against the cloud's copy as this version of the app sees it (seenData in store.ts): anything a newer
+ *   version added that this one doesn't know is kept exactly as it is, never taken for something deleted.
+ * - Every save carries a revision one above the one it read (the rules check it), so what comes back from the server is
+ *   taken in order: an older copy arriving late is ignored instead of showing an old version.
  * - Another device's changes arriving while this one has unsaved changes are merged in too, never dropped.
  * - Changes not saved yet are kept on this device (lib/pending.ts) until they are, so closing the tab, going offline or a
  *   failed save loses nothing: they're merged in the next time the app opens here.
@@ -152,6 +155,11 @@ let session = 0
  */
 async function connect(user: User) {
   const mine = ++session
+  // A sync from before (access lost and regained, Try again): stopped first. Its unsaved changes are kept on this device
+  // and merged in below.
+  const prev = stopSync
+  stopSync = null
+  if (prev) await prev().catch(() => false)
   const uid = user.uid
   const ref = doc(db!, 'users', uid)
   const recordKey = `${uid}:${clientId}`
@@ -160,25 +168,38 @@ async function connect(user: User) {
   const live = () => !stopped && mine === session && useCloud.getState().user?.uid === uid
 
   let applyingRemote = false
-  /** The cloud version this device's data is built on: what a save merges against. undefined = not known (or none yet). */
+  /** The cloud version this device's data is built on. undefined = not known (or none yet). */
   let base: unknown = undefined
+  /** The same, as this version of the app sees it: what a save merges against. */
+  let baseSeen: unknown = undefined
+  /** The newest revision taken in here: anything at or below it is already included. */
+  let seenRev = 0
+  /** The server has answered at least once (not only this device's copy). */
+  let confirmed = false
   /** This device has changes the cloud doesn't have yet. */
   let dirty = false
   /** Counts changes made here, to tell whether any came in while a save was on its way. */
   let edits = 0
   let saving: Promise<void> | null = null
   /** Another device's version that arrived while a save was on its way. */
-  let arrived: unknown = undefined
+  let arrived: Saved | undefined = undefined
   /** Records of unsaved changes from before (or other tabs) that were merged in at start: forgotten once saved. */
   let inherited: string[] = []
   let failures = 0
   let wasOffline = false
   let warnedTooBig = false
-  /** Writes the version field (until rules that don't know it yet turn it down: then without it, as before). */
-  let withVersion = true
+  /** Saves the way firestore.rules expect now (version and revision). Turned off while the rules are still from before. */
+  let modern = true
+  let hiddenAt = 0
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   let keepTimer: ReturnType<typeof setTimeout> | undefined
+
+  const setBase = (v: unknown) => {
+    base = v
+    baseSeen = v === undefined ? undefined : seenData(v)
+  }
+  const idle = (): SaveStatus => (confirmed || !navigator.onLine ? 'saved' : 'syncing')
 
   /** Shows `data` here (another device's version, or a merge), without it counting as a change made here. */
   const apply = (data: unknown) => {
@@ -209,7 +230,7 @@ async function connect(user: User) {
   const keep = (local?: unknown) => {
     clearTimeout(keepTimer)
     if (!dirty) return dropPending(recordKey)
-    return keepPending(recordKey, { uid, base: base ?? null, local: local ?? snapshot(), at: Date.now() }).then(() => undefined)
+    return keepPending(recordKey, { uid, base: baseSeen ?? null, seen: true, app: __APP_VERSION__, local: local ?? snapshot(), at: Date.now() }).then(() => undefined)
   }
   const keepSoon = () => {
     clearTimeout(keepTimer)
@@ -232,34 +253,29 @@ async function connect(user: User) {
     clearTimeout(retryTimer)
     const run = async () => {
       const sent = snapshot()
-      const sentBase = base
+      const sentSeen = baseSeen
       const sentEdits = edits
       useCloud.setState({ status: navigator.onLine ? 'saving' : 'offline' })
       try {
-        let out: unknown
-        try {
-          out = await write(sent, sentBase)
-        } catch (e) {
-          // Rules from before the version field: save as before (the merge still protects the data).
-          if ((e as { code?: string }).code !== 'permission-denied' || !withVersion) throw e
-          withVersion = false
-          out = await write(sent, sentBase)
-        }
-        base = out
-        // The save read the cloud as it was when it went in: anything that arrived meanwhile is already in it.
-        arrived = undefined
+        const out = await writeAny(sent, sentSeen)
+        setBase(out.data)
+        // The transaction read the newest copy: this is the latest revision there is.
+        seenRev = out.rev ?? 0
+        confirmed = true
+        // Anything that arrived meanwhile is already in it (it read the cloud as it was when it went in).
+        if (arrived && (arrived.rev === null || arrived.rev <= seenRev)) arrived = undefined
         failures = 0
         const changedHere = edits !== sentEdits
         if (!live()) {
           dirty = changedHere
           return
         }
-        if (!sameData(out, sent)) {
+        // Before apply(), which can find more to save (School tasks only on this device) and say so.
+        dirty = changedHere
+        if (!sameData(baseSeen, sent)) {
           // Other devices' changes came in with this save: show them here too, keeping anything changed meanwhile.
-          const next = changedHere ? mergeData(sent, snapshot(), out) : out
-          apply(next)
-          dirty = changedHere && !sameData(next, out)
-        } else dirty = changedHere
+          apply(changedHere ? mergeData(sent, snapshot(), out.data) : out.data)
+        }
         if (inherited.length) {
           await Promise.all(inherited.filter((k) => k !== recordKey).map(dropPending))
           inherited = []
@@ -287,7 +303,7 @@ async function connect(user: User) {
     }
     saving = run().finally(() => {
       saving = null
-      // Another device's version came in while a save that didn't go through was on its way: take it in now.
+      // Another device's version came in while a save was on its way and isn't in it: take it in now.
       if (arrived !== undefined) {
         const r = arrived
         arrived = undefined
@@ -297,34 +313,58 @@ async function connect(user: User) {
     return saving
   }
 
-  /** One save: reads the cloud's copy, merges this device's changes into it when it moved on, and writes the result. */
-  const write = (sent: unknown, sentBase: unknown) =>
-    runTransaction(db!, async (tx) => {
+  /** One save: reads the cloud's copy, merges this device's changes into it, and writes the result with the next revision. */
+  const write = (sent: unknown, seen: unknown, withRev: boolean) =>
+    runTransaction(db!, async (tx): Promise<Saved> => {
       const cur = await tx.get(ref)
-      const remote = cur.exists() ? (cur.data().data as unknown) : undefined
-      const data = remote === undefined || (sentBase !== undefined && sameData(remote, sentBase)) ? sent : mergeData(sentBase, sent, remote)
-      tx.set(ref, { data, clientId, updatedAt: serverTimestamp(), ...(withVersion ? { v: SAVE_VERSION } : {}) })
-      return data
+      const d = cur.exists() ? cur.data() : undefined
+      const remote = d?.data as unknown
+      // Merged even when nothing else changed: what this version of the app doesn't know is then kept from the cloud.
+      const data = remote === undefined ? sent : mergeData(seen, sent, remote)
+      const rev = (revOf(d) ?? 0) + 1
+      tx.set(ref, withRev ? { data, clientId, updatedAt: serverTimestamp(), v: SAVE_VERSION, rev, app: __APP_VERSION__.slice(0, 40) } : { data, clientId, updatedAt: serverTimestamp() })
+      return { data, rev: withRev ? rev : null }
     })
+  /** Saves the way the rules expect: turned down (rules from before or after this version), tried the other way once. */
+  const writeAny = async (sent: unknown, seen: unknown): Promise<Saved> => {
+    try {
+      return await write(sent, seen, modern)
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'permission-denied') throw e
+      const out = await write(sent, seen, !modern)
+      modern = !modern
+      return out
+    }
+  }
 
   /** Another device's version, from the cloud. */
-  const receive = (remote: unknown) => {
+  const receive = (r: Saved) => {
     if (!live()) return
+    // Already have this one or a newer one (a copy that arrived late): showing it would go back to an old version.
+    if (r.rev !== null && r.rev <= seenRev) return
     if (saving) {
-      arrived = remote
+      arrived = r
       return
     }
-    if (base !== undefined && sameData(remote, base)) return
+    seenRev = r.rev ?? 0
+    if (base !== undefined && sameData(r.data, base)) return
     if (!dirty) {
-      apply(remote)
-      base = remote
+      apply(r.data)
+      setBase(r.data)
       return
     }
     // Changes here aren't in the cloud yet: merge them with what came in (never replace them).
-    const merged = mergeData(base, snapshot(), remote)
+    const merged = mergeData(baseSeen, snapshot(), r.data)
     apply(merged)
-    base = remote
+    setBase(r.data)
     markDirty()
+  }
+
+  /** The server answered (the live connection, a save or a direct read): what's shown is now known to be the latest. */
+  const confirm = () => {
+    if (confirmed) return
+    confirmed = true
+    if (useCloud.getState().status === 'syncing') useCloud.setState({ status: 'saved' })
   }
 
   // ---- Start: the cloud's copy, with any changes this device never got to save merged in ----
@@ -344,14 +384,18 @@ async function connect(user: User) {
     return
   }
   if (!live()) return
-  const remote = snap.exists() ? (snap.data().data as unknown) : undefined
+  confirmed = !snap.metadata.fromCache
+  const first = snap.exists() ? snap.data() : undefined
+  const remote = first?.data as unknown
+  seenRev = revOf(first) ?? 0
   let data = remote
-  for (const [, r] of records) if (r.local != null) data = data === undefined ? r.local : mergeData(r.base ?? undefined, r.local, data)
+  // Each record is merged against the version it was built on, when known; otherwise nothing is removed.
+  for (const [, r] of records) if (r.local != null) data = data === undefined ? r.local : mergeData(r.seen && r.base != null ? r.base : undefined, r.local, data)
   inherited = records.map(([k]) => k)
   if (data !== undefined) {
     apply(data)
     // What's in the cloud: the next save merges against it.
-    base = remote
+    setBase(remote)
     if (!sameData(data, remote)) markDirty()
     else if (inherited.length) void Promise.all(inherited.map(dropPending)).then(() => (inherited = []))
   } else if (!snap.metadata.fromCache) {
@@ -376,39 +420,70 @@ async function connect(user: User) {
     { includeMetadataChanges: true },
     (s) => {
       if (s.metadata.hasPendingWrites || s.metadata.fromCache) return
+      confirm()
       if (!s.exists()) {
+        seenRev = 0
         // A brand-new account whose first answer came from this device's copy: this device's data starts it.
         if (base === undefined && !dirty) markDirty()
         return
       }
       const d = s.data()
       if (d.clientId === clientId) return // this tab's own save
-      receive(d.data)
+      receive({ data: d.data, rev: revOf(d) })
     },
     (e) => console.error(e),
   )
 
+  /** Asks the server for the latest directly (back on screen after a while, or back online), in case anything was missed. */
+  const refresh = () => {
+    if (!navigator.onLine || !live()) return
+    getDocFromServer(ref)
+      .then((s) => {
+        confirm()
+        const d = s.exists() ? s.data() : undefined
+        if (d && d.clientId !== clientId) receive({ data: d.data, rev: revOf(d) })
+      })
+      .catch(() => {
+        // The live connection still delivers it once it can.
+      })
+  }
+
   // Hidden or closed: save now, and keep the changes on this device in case the save can't finish first.
-  const onHide = () => {
-    if (document.visibilityState !== 'hidden' || !dirty) return
-    void keep()
-    void save()
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now()
+      if (!dirty) return
+      void keep()
+      void save()
+      return
+    }
+    if (hiddenAt && Date.now() - hiddenAt > STALE_AFTER) refresh()
+    hiddenAt = 0
   }
   const onPageHide = () => dirty && void keep()
   const onOnline = () => {
     failures = 0
     void save()
+    refresh()
   }
   const onOffline = () => useCloud.setState({ status: 'offline' })
-  document.addEventListener('visibilitychange', onHide)
+  document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
 
+  const flushNow = async () => {
+    if (!dirty || !live()) return
+    await keep()
+    await save()
+  }
+  flush = flushNow
+
   stopSync = async () => {
     unsubStore()
     unsubRemote()
-    document.removeEventListener('visibilitychange', onHide)
+    if (flush === flushNow) flush = null
+    document.removeEventListener('visibilitychange', onVisibility)
     window.removeEventListener('pagehide', onPageHide)
     window.removeEventListener('online', onOnline)
     window.removeEventListener('offline', onOffline)
@@ -420,10 +495,10 @@ async function connect(user: User) {
     if (dirty && live()) await save()
     stopped = true
     clearTimeout(retryTimer)
-    if (dirty && last) await keepPending(recordKey, { uid, base: base ?? null, local: last, at: Date.now() })
+    if (dirty && last) await keepPending(recordKey, { uid, base: baseSeen ?? null, seen: true, app: __APP_VERSION__, local: last, at: Date.now() })
     return !dirty
   }
-  useCloud.setState({ ready: true, status: dirty ? (navigator.onLine ? 'saving' : 'offline') : 'saved' })
+  useCloud.setState({ ready: true, status: dirty ? (navigator.onLine ? 'saving' : 'offline') : idle() })
 }
 
 /** Merges saved data (see lib/merge.ts). School has its own merge, by each task's time and what was deleted. */

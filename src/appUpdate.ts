@@ -6,7 +6,11 @@ import { toast } from './toast'
  *
  * - Every deploy has a version (the commit it was built from), written into the app and into /version.json.
  *   The app compares the two when it opens, when it comes back to the screen, and every 15 minutes. When the site has a
- *   newer version than the one running (e.g. the app was left open, or opened offline), it offers "Update now".
+ *   newer version than the one running (e.g. the app was left open, or opened offline):
+ *   - just opened and not touched yet, or back on screen after a while: it updates by itself (unsaved changes are saved
+ *     first), so an installed app never keeps running an old version;
+ *   - in the middle of something: it offers "Update now" instead of interrupting.
+ * - A file of an old version that's no longer on the site (after a deploy) reloads into the new version.
  * - After an update, a short "Dizayr was updated" note confirms it (inside the app only, not on the About page).
  * - Install: browsers that can install (Chrome, Edge, Android…) hand over an install prompt, kept here for the
  *   Download buttons; elsewhere (iPhone, Safari, Firefox) the buttons show the steps instead.
@@ -48,6 +52,20 @@ export const useApp = create<AppState>(() => ({
 let installPrompt: InstallPrompt | null = null
 const SEEN = 'dizayr-app-version'
 const EVERY = 15 * 60_000
+/** Updating by itself: within this long of opening (before anything is touched), or back after this long away. */
+const FRESH = 20_000
+const AWAY = 60_000
+/** The version an automatic update last went to in this tab, so it's never tried twice for the same version (no loops). */
+const TRIED = 'dizayr-auto-update'
+const openedAt = Date.now()
+let touched = false
+let hiddenAt = 0
+
+/** Saves what's left before an update reloads (set by cloud.ts, which can't be imported here). */
+let beforeUpdate: () => Promise<void> = () => Promise.resolve()
+export const setBeforeUpdate = (fn: () => Promise<void>) => {
+  beforeUpdate = fn
+}
 
 export const platform = (): Platform => {
   const ua = navigator.userAgent
@@ -92,14 +110,63 @@ export function startApp() {
     // Not remembered; fine.
   }
 
+  // Once anything is touched, an update waits to be asked for (until the app is away for a while).
+  for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, () => (touched = true), { once: true, capture: true, passive: true })
+
   void checkForUpdate()
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void checkForUpdate())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now()
+      return
+    }
+    const away = hiddenAt > 0 && Date.now() - hiddenAt > AWAY
+    hiddenAt = 0
+    void checkForUpdate(false, away)
+  })
   window.addEventListener('online', () => void checkForUpdate())
   setInterval(() => document.visibilityState === 'visible' && void checkForUpdate(), EVERY)
 }
 
-/** Asks the site which version is newest. `manual`: from the Check for updates button, so it always answers. */
-export async function checkForUpdate(manual = false) {
+/**
+ * A file of the running version that isn't on the site any more (a newer version was deployed while this one was open,
+ * or opened from this device's copy): reload into the new version instead of breaking. Once per tab, so it can't loop.
+ */
+export function recoverFromMissingFiles() {
+  addEventListener('vite:preloadError', (e) => {
+    try {
+      if (sessionStorage.getItem('dizayr-reloaded-for-files') === __APP_VERSION__) return
+      sessionStorage.setItem('dizayr-reloaded-for-files', __APP_VERSION__)
+    } catch {
+      return
+    }
+    e.preventDefault()
+    void beforeUpdate()
+      .catch(() => {})
+      .finally(() => location.reload())
+  })
+}
+
+/** Nothing is open that an update would interrupt (a window, a menu, typing). */
+const quiet = () => !document.querySelector('[role="dialog"], [aria-modal="true"]') && !(document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLSelectElement)
+
+/** May update without asking: just opened and untouched, or back after a while away, with nothing open. Never twice for one version. */
+function mayUpdateBySelf(to: string, away: boolean) {
+  if (!quiet()) return false
+  if (!away && (touched || Date.now() - openedAt > FRESH)) return false
+  try {
+    if (sessionStorage.getItem(TRIED) === to) return false
+    sessionStorage.setItem(TRIED, to)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Asks the site which version is newest. `manual`: from the Check for updates button, so it always answers.
+ * `away`: back on screen after a while, so it may update by itself.
+ */
+export async function checkForUpdate(manual = false, away = false) {
   if (__APP_VERSION__ === 'dev') {
     if (manual) toast.notice('Updates are checked on the live site, not while developing.')
     return
@@ -116,6 +183,7 @@ export async function checkForUpdate(manual = false) {
     const newer = latest.version && latest.version !== __APP_VERSION__
     useApp.setState({ update: newer ? latest : null, snoozed: newer && !manual ? useApp.getState().snoozed : false })
     if (manual && !newer) toast.notice('You’re on the latest version.')
+    if (newer && !manual && mayUpdateBySelf(latest.version, away)) await applyUpdate()
   } catch {
     if (manual) toast.error('Couldn’t check for updates. Try again in a moment.')
   } finally {
@@ -123,8 +191,12 @@ export async function checkForUpdate(manual = false) {
   }
 }
 
-/** Opens the newest version: saves it for offline first (so even a slow connection opens it), then reloads. */
+/**
+ * Opens the newest version: saves any unsaved changes first (they're also kept on this device either way), saves the new
+ * version for offline (so even a slow connection opens it), then reloads.
+ */
 export async function applyUpdate() {
+  await Promise.race([beforeUpdate().catch(() => {}), new Promise((r) => setTimeout(r, 5000))])
   const sw = await navigator.serviceWorker?.getRegistration().catch(() => undefined)
   const worker = sw?.active
   if (worker) {

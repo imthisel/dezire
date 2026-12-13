@@ -1680,95 +1680,16 @@ export const useStore = create<State>()(
 
       importData: (data) => {
         try {
-          const d = data as {
-            months?: Record<string, Partial<MonthData>>
-            usdRate?: number
-            currency?: unknown
-            goals?: Record<string, Partial<Goal>[]>
-            life?: unknown
-            goalAreas?: unknown
-            areaLabels?: Record<string, unknown>
-            sources?: unknown
-            birthday?: unknown
-            yearNotes?: unknown
-            goalNotes?: unknown
-            kinds?: unknown
-            expenses?: unknown
-            expenseCats?: unknown
-            places?: unknown
-            layouts?: unknown
-            setupNotes?: unknown
-            setupFavorites?: unknown
-            tasks?: unknown
-            forward?: unknown
-            taskKinds?: unknown
-            school?: unknown
-            wallet?: unknown
-            modes?: unknown
-            prefs?: unknown
-          }
-          if (!d || typeof d !== 'object' || !d.months || typeof d.months !== 'object') {
-            return fail('That file is not a Dizayr backup.')
-          }
-          const kinds = parseKinds(d.kinds) ?? DEFAULT_KINDS
-          const months = parseMonths(d.months, kinds)
-          const goalAreas = parseGoalAreas(d.goalAreas, d.areaLabels)
-          const isArea = (a: unknown): a is GoalArea => goalAreas.some((x) => x.id === a)
-          const goals: Record<string, Goal[]> = {}
-          for (const [year, list] of Object.entries(d.goals ?? {})) {
-            if (!/^\d{4}$/.test(year) || !Array.isArray(list)) continue
-            goals[year] = list
-              .filter((g) => g && typeof g.text === 'string' && g.text.trim())
-              .map((g) => ({
-                id: g.id || uid(),
-                text: String(g.text).trim(),
-                area: isArea(g.area) ? g.area : goalAreas[goalAreas.length - 1].id,
-                done: !!g.done,
-                createdAt: Number(g.createdAt) || Date.now(),
-                ...(typeof g.lifeId === 'string' && g.lifeId ? { lifeId: g.lifeId } : {}),
-                ...(typeof g.notes === 'string' && g.notes.trim() ? { notes: g.notes.slice(0, MAX_GOAL_NOTE) } : {}),
-              }))
-          }
-          const life = parseLife(d.life, goalAreas)
-          const birthday = typeof d.birthday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.birthday) ? d.birthday : null
-          // Saves from before Expenses existed don't have them: keep what's here instead of wiping it.
-          const cur = get()
-          const spending = {
-            expenses: d.expenses === undefined ? cur.expenses : parseExpenses(d.expenses),
-            expenseCats: d.expenseCats === undefined ? cur.expenseCats : (parseExpenseCats(d.expenseCats) ?? DEFAULT_EXPENSE_CATS),
-            places: d.places === undefined ? cur.places : parsePlaces(d.places),
-            tasks: d.tasks === undefined ? cur.tasks : parseTasks(d.tasks),
-            forward: d.forward === undefined ? cur.forward : parseForward(d.forward),
-            taskKinds: d.taskKinds === undefined ? cur.taskKinds : (parseTaskKinds(d.taskKinds) ?? DEFAULT_TASK_KINDS),
-            school: d.school === undefined ? cur.school : parseSchool(d.school),
-            wallet: d.wallet === undefined ? cur.wallet : parseWallet(d.wallet),
-          }
-          // Modes: the main plan is saved at the top (as before modes existed), the others in `modes`.
-          const curAll = allModes(cur)
-          const main: ModeData = {
-            months,
-            layouts: d.layouts === undefined ? curAll.data[MAIN_MODE].layouts : parseLayouts(d.layouts),
-            setupNotes: d.setupNotes === undefined ? curAll.data[MAIN_MODE].setupNotes : parseSetupNotes(d.setupNotes),
-            setupFavorites: d.setupFavorites === undefined ? curAll.data[MAIN_MODE].setupFavorites : parseSetupFavorites(d.setupFavorites),
-            yearNotes: parseYearNotes(d.yearNotes),
-          }
-          // Saved by a version without modes: keep the other modes here instead of dropping them.
-          const parsed = d.modes === undefined ? null : parseModes(d.modes, kinds)
-          const list = parsed ? parsed.list : cur.modes
-          const byMode: Record<string, ModeData> = parsed ? { ...parsed.data, [MAIN_MODE]: main } : { ...curAll.data, [MAIN_MODE]: main }
-          const active = list.some((m) => m.id === cur.modeId) ? cur.modeId : MAIN_MODE
-          const { [active]: inUse, ...others } = byMode
-          const modeState = { modes: list, modeId: active, modeData: others, months: inUse.months, layouts: inUse.layouts, setupNotes: inUse.setupNotes, setupFavorites: inUse.setupFavorites, yearNotes: inUse.yearNotes }
-          // Saved before settings followed the account: keep what's here.
-          const prefs = d.prefs === undefined ? cur.prefs : parsePrefs(d.prefs)
-          set({ ...spending, ...modeState, prefs, kinds, goals, life, goalNotes: parseYearNotes(d.goalNotes), goalAreas, sources: parseSources(d.sources), birthday, currency: d.currency && typeof d.currency === 'object' ? parseCurrencies(d.currency) : parseCurrencies({ ...get().currency, alt: { ...get().currency.alt, rate: d.usdRate ?? get().currency.alt.rate } }), clipboard: null })
+          const next = readSaved(data, get())
+          if (!next) return fail('That file is not a Dizayr backup.')
+          set({ ...next, clipboard: null })
           return OK
         } catch {
           return fail('Could not read that file.')
         }
       },
 
-      resetAll: () => set({ modes: [mainMode()], modeId: MAIN_MODE, modeData: {}, tasks: [], forward: [], taskKinds: DEFAULT_TASK_KINDS, school: DEFAULT_SCHOOL, wallet: EMPTY_WALLET, layouts: {}, setupNotes: {}, setupFavorites: {}, expenses: [], expenseCats: DEFAULT_EXPENSE_CATS, places: [], months: {}, kinds: DEFAULT_KINDS, goals: {}, goalNotes: {}, life: EMPTY_LIFE, goalAreas: DEFAULT_GOAL_AREAS, sources: [], birthday: null, yearNotes: {}, clipboard: null, modal: null }),
+      resetAll: () => set({ ...emptyData(), clipboard: null, modal: null }),
     }),
     {
       name: 'dizayr-goal-planner-v1',
@@ -1974,6 +1895,158 @@ function allModes(s: Pick<State, 'modes' | 'modeId' | 'modeData' | 'months' | 'l
   const data: Record<string, ModeData> = { ...s.modeData, [s.modeId]: { months: s.months, layouts: s.layouts, setupNotes: s.setupNotes, setupFavorites: s.setupFavorites, yearNotes: s.yearNotes } }
   for (const m of s.modes) data[m.id] = { ...emptyMode(), ...data[m.id] }
   return { list: s.modes, data }
+}
+
+
+/** The account's data with nothing in it (as after signing out). */
+export const emptyData = () => ({
+  modes: [mainMode()],
+  modeId: MAIN_MODE,
+  modeData: {},
+  tasks: [],
+  forward: [],
+  taskKinds: DEFAULT_TASK_KINDS,
+  school: DEFAULT_SCHOOL,
+  wallet: EMPTY_WALLET,
+  layouts: {},
+  setupNotes: {},
+  setupFavorites: {},
+  expenses: [],
+  expenseCats: DEFAULT_EXPENSE_CATS,
+  places: [],
+  months: {},
+  kinds: DEFAULT_KINDS,
+  goals: {},
+  goalNotes: {},
+  life: EMPTY_LIFE,
+  goalAreas: DEFAULT_GOAL_AREAS,
+  sources: [],
+  birthday: null,
+  yearNotes: {},
+}) satisfies Partial<State>
+
+/**
+ * Reads saved data (the cloud's copy or a backup file) into the app's state, keeping only what this version of the app
+ * knows. `cur` fills in what older saves don't have. null: it isn't Dizayr data. Pure: nothing is changed.
+ */
+export function readSaved(data: unknown, cur: State): Partial<State> | null {
+  const d = data as {
+    months?: Record<string, Partial<MonthData>>
+    usdRate?: number
+    currency?: unknown
+    goals?: Record<string, Partial<Goal>[]>
+    life?: unknown
+    goalAreas?: unknown
+    areaLabels?: Record<string, unknown>
+    sources?: unknown
+    birthday?: unknown
+    yearNotes?: unknown
+    goalNotes?: unknown
+    kinds?: unknown
+    expenses?: unknown
+    expenseCats?: unknown
+    places?: unknown
+    layouts?: unknown
+    setupNotes?: unknown
+    setupFavorites?: unknown
+    tasks?: unknown
+    forward?: unknown
+    taskKinds?: unknown
+    school?: unknown
+    wallet?: unknown
+    modes?: unknown
+    prefs?: unknown
+  }
+  if (!d || typeof d !== 'object' || !d.months || typeof d.months !== 'object') {
+    return null
+  }
+  const kinds = parseKinds(d.kinds) ?? DEFAULT_KINDS
+  const months = parseMonths(d.months, kinds)
+  const goalAreas = parseGoalAreas(d.goalAreas, d.areaLabels)
+  const isArea = (a: unknown): a is GoalArea => goalAreas.some((x) => x.id === a)
+  const goals: Record<string, Goal[]> = {}
+  for (const [year, list] of Object.entries(d.goals ?? {})) {
+    if (!/^\d{4}$/.test(year) || !Array.isArray(list)) continue
+    goals[year] = list
+      .filter((g) => g && typeof g.text === 'string' && g.text.trim())
+      .map((g) => ({
+        id: g.id || uid(),
+        text: String(g.text).trim(),
+        area: isArea(g.area) ? g.area : goalAreas[goalAreas.length - 1].id,
+        done: !!g.done,
+        createdAt: Number(g.createdAt) || Date.now(),
+        ...(typeof g.lifeId === 'string' && g.lifeId ? { lifeId: g.lifeId } : {}),
+        ...(typeof g.notes === 'string' && g.notes.trim() ? { notes: g.notes.slice(0, MAX_GOAL_NOTE) } : {}),
+      }))
+  }
+  const life = parseLife(d.life, goalAreas)
+  const birthday = typeof d.birthday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.birthday) ? d.birthday : null
+  // Saves from before Expenses existed don't have them: keep what's here instead of wiping it.
+  const spending = {
+    expenses: d.expenses === undefined ? cur.expenses : parseExpenses(d.expenses),
+    expenseCats: d.expenseCats === undefined ? cur.expenseCats : (parseExpenseCats(d.expenseCats) ?? DEFAULT_EXPENSE_CATS),
+    places: d.places === undefined ? cur.places : parsePlaces(d.places),
+    tasks: d.tasks === undefined ? cur.tasks : parseTasks(d.tasks),
+    forward: d.forward === undefined ? cur.forward : parseForward(d.forward),
+    taskKinds: d.taskKinds === undefined ? cur.taskKinds : (parseTaskKinds(d.taskKinds) ?? DEFAULT_TASK_KINDS),
+    school: d.school === undefined ? cur.school : parseSchool(d.school),
+    wallet: d.wallet === undefined ? cur.wallet : parseWallet(d.wallet),
+  }
+  // Modes: the main plan is saved at the top (as before modes existed), the others in `modes`.
+  const curAll = allModes(cur)
+  const main: ModeData = {
+    months,
+    layouts: d.layouts === undefined ? curAll.data[MAIN_MODE].layouts : parseLayouts(d.layouts),
+    setupNotes: d.setupNotes === undefined ? curAll.data[MAIN_MODE].setupNotes : parseSetupNotes(d.setupNotes),
+    setupFavorites: d.setupFavorites === undefined ? curAll.data[MAIN_MODE].setupFavorites : parseSetupFavorites(d.setupFavorites),
+    yearNotes: parseYearNotes(d.yearNotes),
+  }
+  // Saved by a version without modes: keep the other modes here instead of dropping them.
+  const parsed = d.modes === undefined ? null : parseModes(d.modes, kinds)
+  const list = parsed ? parsed.list : cur.modes
+  const byMode: Record<string, ModeData> = parsed ? { ...parsed.data, [MAIN_MODE]: main } : { ...curAll.data, [MAIN_MODE]: main }
+  const active = list.some((m) => m.id === cur.modeId) ? cur.modeId : MAIN_MODE
+  const { [active]: inUse, ...others } = byMode
+  const modeState = { modes: list, modeId: active, modeData: others, months: inUse.months, layouts: inUse.layouts, setupNotes: inUse.setupNotes, setupFavorites: inUse.setupFavorites, yearNotes: inUse.yearNotes }
+  // Saved before settings followed the account: keep what's here.
+  const prefs = d.prefs === undefined ? cur.prefs : parsePrefs(d.prefs)
+  return { ...spending, ...modeState, prefs, kinds, goals, life, goalNotes: parseYearNotes(d.goalNotes), goalAreas, sources: parseSources(d.sources), birthday, currency: d.currency && typeof d.currency === 'object' ? parseCurrencies(d.currency) : parseCurrencies({ ...cur.currency, alt: { ...cur.currency.alt, rate: d.usdRate ?? cur.currency.alt.rate } }) } satisfies Partial<State>
+}
+
+/** The part of the app's state that belongs to the account, exactly as it's saved to the cloud. */
+export function savedData(s: State) {
+  const { kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses, expenseCats, places, tasks, forward, taskKinds, school, wallet, prefs } = s
+  const saved = savedModes(s)
+  const modes = saved.modes.map((m) => (m.needs ? { ...m, needs: { ...m.needs, items: m.needs.items.map((i) => ({ ...compactExpense(i), ...(i.expenseId ? { expenseId: i.expenseId } : {}) })) } } : m))
+  return { ...saved, modes, kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses: expenses.map(compactExpense), expenseCats, places, tasks, forward, taskKinds, school, wallet, prefs }
+}
+
+/** An expense without its empty fields, to keep the saved document small (they come back as '' when loaded). */
+function compactExpense(e: Expense) {
+  const out: Partial<Expense> = { id: e.id, date: e.date, amount: e.amount, createdAt: e.createdAt }
+  if (e.name) out.name = e.name
+  if (e.category) out.category = e.category
+  if (e.place) out.place = e.place
+  if (e.notes) out.notes = e.notes
+  if (e.account) out.account = e.account
+  return out
+}
+
+/**
+ * Saved data as this version of the app sees it: read in from a blank start, then saved again. Whatever this version
+ * doesn't know (something added by a newer version) is left out, and the rest is in the same form as savedData().
+ * Sync merges against this, so an older copy of the app leaves what it doesn't know exactly as it is instead of
+ * taking it for something deleted. Data that isn't Dizayr's comes back as it is.
+ */
+export function seenData(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data
+  const blank: State = { ...useStore.getState(), ...emptyData(), prefs: DEFAULT_PREFS, currency: DEFAULT_CURRENCIES }
+  try {
+    const next = readSaved(data, blank)
+    return next ? savedData({ ...blank, ...next }) : data
+  } catch {
+    return data
+  }
 }
 
 /**
