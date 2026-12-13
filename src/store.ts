@@ -1926,11 +1926,54 @@ export const emptyData = () => ({
 }) satisfies Partial<State>
 
 /**
+ * Gives every item its own id again where one id is in two places in a plan (left by an earlier sync bug that kept a
+ * moved item in its old month too). The first one, by month, keeps the id; each other copy gets one made from it and its
+ * month, the same on every device, so they become separate items and deleting one leaves the other. Works on the saved
+ * data itself (anything else in it is untouched) and returns it unchanged when there's nothing to fix.
+ */
+export function separateDuplicates<T>(data: T): T {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data
+  type Raw = Record<string, unknown>
+  const isRaw = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v)
+  const fixMonths = (months: unknown) => {
+    if (!isRaw(months)) return months
+    const seen = new Set<string>()
+    let out: Raw | null = null
+    for (const key of Object.keys(months).sort()) {
+      const m = months[key]
+      if (!isRaw(m) || !Array.isArray(m.items)) continue
+      let changed = false
+      const items = m.items.map((i: unknown) => {
+        const id = isRaw(i) && typeof i.id === 'string' && i.id ? i.id : null
+        if (!id) return i
+        if (!seen.has(id)) {
+          seen.add(id)
+          return i
+        }
+        let next = `${id}-${key}`
+        for (let n = 2; seen.has(next); n++) next = `${id}-${key}-${n}`
+        seen.add(next)
+        changed = true
+        return { ...(i as Raw), id: next }
+      })
+      if (changed) (out ??= { ...months })[key] = { ...m, items }
+    }
+    return out ?? months
+  }
+  const d = data as Raw
+  const months = fixMonths(d.months)
+  const modes = Array.isArray(d.modes) ? d.modes.map((x: unknown) => (isRaw(x) && isRaw(x.months) ? (fixMonths(x.months) === x.months ? x : { ...x, months: fixMonths(x.months) }) : x)) : d.modes
+  const modesChanged = Array.isArray(d.modes) && (modes as unknown[]).some((x, i) => x !== (d.modes as unknown[])[i])
+  if (months === d.months && !modesChanged) return data
+  return { ...d, months, ...(modesChanged ? { modes } : {}) } as T
+}
+
+/**
  * Reads saved data (the cloud's copy or a backup file) into the app's state, keeping only what this version of the app
  * knows. `cur` fills in what older saves don't have. null: it isn't Dizayr data. Pure: nothing is changed.
  */
 export function readSaved(data: unknown, cur: State): Partial<State> | null {
-  const d = data as {
+  const d = separateDuplicates(data) as {
     months?: Record<string, Partial<MonthData>>
     usdRate?: number
     currency?: unknown
