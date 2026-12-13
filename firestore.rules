@@ -15,21 +15,28 @@ service cloud.firestore {
     }
 
     // Each signed-in user can read and write only their own document, users/{their uid}, while they have access.
-    // A save must look exactly like the app's (see src/cloud.ts): the plan, which device saved it, and the server's time.
+    // A save must look exactly like the app's (see src/cloud.ts): the plan, which device saved it, the server's time,
+    // `v` (how the app saves), `rev` and `app` (which version of the app saved it).
     // Nothing else can be slipped in, and the time can't be faked. Deleting it from the browser isn't allowed.
     function isOwner(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
-    // `v`: how the app saves (2 = every save merges with what's in the cloud instead of replacing it, see src/cloud.ts).
-    // Optional for now, so app copies from before still save. Once every device has updated, require it to stop old
-    // copies from ever saving over newer data: change the line marked STEP 2 to   && d.get('v', 0) == 2
+    // Saving never goes back to an old version:
+    // - `v` 3 or more: every save is a transaction that merges with what's in the cloud and keeps whatever that copy of the
+    //   app doesn't know. Copies of the app from before (and any save one of them queued offline) are turned down, so
+    //   they can never write over newer data. A future change to how data is saved raises the number here.
+    // - `rev` exactly one above the copy it replaces: a save has to have read the newest copy first. A blind overwrite,
+    //   or one built on an old copy, is turned down.
     function validSave() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['data', 'clientId', 'updatedAt', 'v'])
-        && d.keys().hasAll(['data', 'updatedAt'])
-        && (!('v' in d) || d.v == 2) // STEP 2
+      let prevRev = resource == null ? 0 : resource.data.get('rev', 0);
+      return d.keys().hasOnly(['data', 'clientId', 'updatedAt', 'v', 'rev', 'app'])
+        && d.keys().hasAll(['data', 'updatedAt', 'v', 'rev'])
+        && d.v is int && d.v >= 3
+        && d.rev is int && d.rev == prevRev + 1
         && d.data is map
         && (!('clientId' in d) || (d.clientId is string && d.clientId.size() <= 64))
+        && (!('app' in d) || (d.app is string && d.app.size() <= 40))
         && d.updatedAt == request.time;
     }
     match /users/{uid} {

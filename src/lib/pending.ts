@@ -5,9 +5,13 @@
  * One record per open tab (`uid:clientId`), so two tabs never write over each other's. Each holds `local` (that tab's
  * data) together with `base` (the cloud version it was built on), always written as a pair, so a merge never takes the
  * gap between them for something deleted.
+ *
+ * `seen: true`: `base` is the cloud version as the app that wrote the record saw it (see seenData in store.ts), so `local`
+ * and `base` hold the same kinds of things, and anything newer that app didn't know is kept from the cloud. Records from
+ * before (no `seen`) are merged without a base: nothing is removed, so nothing can be lost.
  */
 
-export type PendingRecord = { uid: string; base: unknown; local: unknown; at: number }
+export type PendingRecord = { uid: string; base: unknown; local: unknown; at: number; seen?: boolean; app?: string }
 
 const DB = 'dizayr-pending'
 const STORE = 'changes'

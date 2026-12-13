@@ -55,15 +55,21 @@ self.addEventListener('notificationclick', (event) => {
 const assetsIn = (html) =>
   [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith('/__/') && !u.startsWith('//'))
 
-/** Saves the page and everything it loads; drops built files the new page no longer uses. */
+/**
+ * Saves the page and everything it loads; drops built files the new page no longer uses.
+ * The page is only saved once every built file it needs is: a half-finished download (the connection dropped) keeps the
+ * previous version, which still opens, instead of a page whose files are missing.
+ */
 async function saveShell(res) {
   const page = res ?? (await fetch(PAGE, { cache: 'no-store' }))
-  if (!page.ok) return
+  if (!page.ok || page.redirected) return
   const html = await page.clone().text()
+  if (!/<div id="root">/.test(html)) return // not the app's page (an error page, a captive Wi-Fi portal…)
   const cache = await caches.open(SHELL)
-  await cache.put(PAGE, page)
   const urls = assetsIn(html)
-  await Promise.all(urls.map((u) => cache.match(u).then((hit) => hit || cache.add(u)).catch(() => {})))
+  const got = await Promise.all(urls.map((u) => cache.match(u).then((hit) => !!hit || cache.add(u).then(() => true)).catch(() => !u.startsWith('/assets/'))))
+  if (got.includes(false)) return
+  await cache.put(PAGE, page)
   const keep = new Set(urls.map((u) => new URL(u, self.location.origin).href))
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname
@@ -98,7 +104,8 @@ async function page(req) {
   const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_WAIT))
   try {
     const res = await Promise.race([network, timeout])
-    if (res) return res
+    // A server error with a saved copy to fall back on: the saved copy.
+    if (res && (res.ok || !(await cache.match(PAGE)))) return res
   } catch {
     // offline
   }

@@ -4,7 +4,7 @@ import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
-import { startApp } from './appUpdate'
+import { recoverFromMissingFiles, startApp } from './appUpdate'
 import { startHistory } from './history'
 import { isGoogleReturn } from './googleRedirect'
 import { SigningIn } from './components/SigningIn'
@@ -18,6 +18,9 @@ const isSignInReturn = isGoogleReturn()
 if (!movingHome) start()
 
 function start() {
+  // A file of an old version gone from the site after a deploy: reload into the new version instead of breaking.
+  recoverFromMissingFiles()
+
   // Installing as an app, and offering updates whenever a new version is pushed.
   if (!isAdmin && !isSignInReturn) startApp()
 
@@ -40,6 +43,7 @@ function start() {
 
   // Lets the app open with no internet (see public/sw.js). Not in development, where files change all the time.
   if (import.meta.env.PROD && !isAdmin && 'serviceWorker' in navigator) {
-    window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(console.error))
+    // updateViaCache 'none': the browser always asks the site for the newest sw.js, never its own saved copy.
+    window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(console.error))
   }
 }
