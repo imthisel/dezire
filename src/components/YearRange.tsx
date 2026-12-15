@@ -65,7 +65,7 @@ export function YearFields({ start, end, onStart, onEnd }: { start: number; end:
   const out = useOutside(r.start, r.end)
   const y = thisYear()
   const ends = endChoices(r.start)
-  const field = 'h-11 w-full appearance-none rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm font-medium text-white outline-none transition hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'
+  const field = 'h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm font-medium text-white outline-none transition hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
