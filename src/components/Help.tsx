@@ -359,20 +359,22 @@ export function Help() {
         <div className="grid grid-cols-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-1 sm:inline-grid sm:w-auto">
           {(
             [
-              ['guides', 'Guides', BookOpen, 0],
-              ['contact', 'Contact us', MessageSquareText, 0],
-              ['requests', 'Your requests', Inbox, unread],
+              ['guides', 'Guides', 'Guides', BookOpen, 0],
+              ['contact', 'Contact us', 'Contact', MessageSquareText, 0],
+              ['requests', 'Your requests', 'Requests', Inbox, unread],
             ] as const
-          ).map(([id, label, Icon, badge]) => (
+          ).map(([id, label, short, Icon, badge]) => (
             <button
               key={id}
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={`relative inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition ${tab === id ? 'bg-white/[0.09] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-100'}`}
+              className={`relative inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-medium transition sm:gap-2 sm:px-4 ${tab === id ? 'bg-white/[0.09] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-100'}`}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{label}</span>
+              {/* Phones: short names without icons, so all three fit in full */}
+              <Icon className="hidden h-4 w-4 shrink-0 sm:block" />
+              <span className="truncate sm:hidden">{short}</span>
+              <span className="hidden truncate sm:inline">{label}</span>
               {badge > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-indigo-500 px-1 text-[11px] font-semibold tabular-nums text-white">{badge}</span>}
             </button>
           ))}
@@ -511,21 +513,24 @@ function Guides() {
               key={t.id}
               onClick={() => pick(on ? null : t.id)}
               aria-pressed={on}
-              className={`group relative overflow-hidden rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/30 ${
+              // Phones: icon beside the words, so the list of topics stays short.
+              className={`group relative flex items-center gap-3.5 overflow-hidden rounded-2xl border p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/30 sm:block sm:p-4 ${
                 on ? 'border-indigo-400/40 bg-indigo-500/[0.08]' : 'border-white/[0.07] bg-white/[0.025] hover:border-white/15'
               }`}
             >
-              <span className={`grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br ${t.tint} text-white shadow-lg shadow-black/30`}>
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${t.tint} text-white shadow-lg shadow-black/30`}>
                 <t.icon className="h-5 w-5" />
               </span>
-              <p className="mt-3 flex items-center gap-1.5 text-[15px] font-semibold text-white">
-                {t.title}
-                <ArrowRight className="h-3.5 w-3.5 -translate-x-1 text-zinc-500 opacity-0 transition group-hover:translate-x-0 group-hover:opacity-100" />
-              </p>
-              <p className="mt-0.5 text-[13px] text-zinc-500">{t.about}</p>
-              <p className="mt-3 text-[11px] font-medium uppercase tracking-wider text-zinc-600">
-                {n} guide{n === 1 ? '' : 's'}
-              </p>
+              <span className="block min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 text-[15px] font-semibold text-white sm:mt-3">
+                  {t.title}
+                  <ArrowRight className="h-3.5 w-3.5 -translate-x-1 text-zinc-500 opacity-0 transition group-hover:translate-x-0 group-hover:opacity-100" />
+                </span>
+                <span className="mt-0.5 block text-[13px] text-zinc-500">{t.about}</span>
+                <span className="mt-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-600 sm:mt-3">
+                  {n} guide{n === 1 ? '' : 's'}
+                </span>
+              </span>
             </button>
           )
         })}

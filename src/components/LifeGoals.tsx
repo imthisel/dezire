@@ -537,7 +537,7 @@ function LifeCard({ goal: g, linked, me, grip }: { goal: LifeGoal; linked: Linke
         </div>
       </div>
 
-      <div className="mt-3 flex items-start gap-3">
+      <div className="mt-2.5 flex items-start gap-3 sm:mt-3">
         <button
           onClick={reach}
           role="checkbox"
@@ -551,7 +551,7 @@ function LifeCard({ goal: g, linked, me, grip }: { goal: LifeGoal; linked: Linke
           {g.done && <Check className="h-4 w-4 text-black" strokeWidth={3.5} />}
         </button>
         <div className="min-w-0 flex-1">
-          <h3 className={`break-words text-lg font-semibold leading-snug tracking-tight ${g.done ? 'text-zinc-300' : 'text-white'}`}>{g.text}</h3>
+          <h3 className={`break-words text-base font-semibold leading-snug tracking-tight sm:text-lg ${g.done ? 'text-zinc-300' : 'text-white'}`}>{g.text}</h3>
           {g.why && <p className="mt-1 break-words text-sm italic leading-relaxed text-zinc-400">{g.why}</p>}
           {g.done ? (
             g.doneAt && <p className="mt-1.5 text-xs text-emerald-300">Reached {new Date(g.doneAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
@@ -563,7 +563,7 @@ function LifeCard({ goal: g, linked, me, grip }: { goal: LifeGoal; linked: Linke
 
       {/* The yearly goals working toward it */}
       {!g.done && (
-        <div className="mt-4 border-t border-white/[0.06] pt-3">
+        <div className="mt-3 border-t border-white/[0.06] pt-2.5 sm:mt-4 sm:pt-3">
           {linked.length > 0 && (
             <>
               <div className="mb-2 flex items-center gap-2 text-xs text-zinc-400">

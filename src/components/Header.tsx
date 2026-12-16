@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { Download, Eye, EyeOff, Menu, PanelLeftClose, PanelLeftOpen, RotateCcw, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Download, Eye, EyeOff, Menu, MoreHorizontal, PanelLeftClose, PanelLeftOpen, RotateCcw, Upload } from 'lucide-react'
 import { inNeedsMode, useStore } from '../store'
 import { downloadBackup, readBackup, restoreBackup } from '../backup'
 import { goHome } from '../nav'
@@ -51,7 +51,10 @@ export function Header() {
           {masked ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
       )}
-      {!prefs.hideBackup && (
+      {phone && (!prefs.hideBackup || !prefs.hideReset) && (
+        <DataMenu backup={!prefs.hideBackup} clear={!prefs.hideReset} onImport={() => fileRef.current?.click()} onClear={reset} btn={btn} />
+      )}
+      {!phone && !prefs.hideBackup && (
         <>
       <button className={`${btn} ${phone ? 'h-10 w-10 px-0' : ''}`} onClick={downloadBackup} title="Download a backup of all your data" aria-label="Export backup">
         <Download className="h-4 w-4" /> {!phone && <span className="hidden min-[1400px]:inline">Export</span>}
@@ -61,7 +64,7 @@ export function Header() {
       </button>
         </>
       )}
-      {!prefs.hideReset && (
+      {!phone && !prefs.hideReset && (
         <button
           className={`${btn} hover:border-red-500/40 hover:text-red-300 ${phone ? 'h-10 w-10 px-0' : ''}`}
           onClick={reset}
@@ -75,9 +78,9 @@ export function Header() {
   )
 
   return (
-    <header className="mx-auto max-w-[1440px] px-4 pb-5 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:py-6 lg:px-8">
+    <header className="mx-auto max-w-[1440px] px-4 pb-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:py-6 lg:px-8">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <button
             onClick={() => toggleSidebar(docked)}
             title={docked && sidebar ? 'Hide sidebar' : 'Show sidebar'}
@@ -90,11 +93,11 @@ export function Header() {
             href="/"
             onClick={goHome}
             title="Go to Overview"
-            className="flex min-w-0 items-center gap-3 rounded-2xl transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
+            className="flex min-w-0 items-center gap-2.5 rounded-2xl transition sm:gap-3 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
           >
-          <BrandLogo className="h-10 w-10 drop-shadow-[0_6px_18px_rgb(58_109_240/0.3)] sm:h-11 sm:w-11" />
+          <BrandLogo className="h-9 w-9 drop-shadow-[0_6px_18px_rgb(58_109_240/0.3)] sm:h-11 sm:w-11" />
           <div className="min-w-0">
-            <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl">Dizayr</h1>
+            <h1 className="text-base font-bold leading-tight tracking-tight text-white sm:text-xl">Dizayr</h1>
             <p className="truncate text-xs text-zinc-400">
               {/* Short on phones, where the full line was cut off mid-year (the currency is in the button just below). */}
               <span className="sm:hidden">{needs ? `${symbol} everyday budget` : `${range.replace(/ /g, '')} plan`}</span>
@@ -114,10 +117,10 @@ export function Header() {
 
       {/* Tablets and laptops: the tools don't fit beside the logo, so they get their own row */}
       {(anyTool || !prefs.hideModes) && <div className="mt-4 hidden flex-wrap items-center justify-end gap-2 sm:flex 2xl:hidden">{tools(false)}</div>}
-      {anyTool && <div className="mt-4 flex items-center gap-2 sm:hidden">{tools(true)}</div>}
+      {anyTool && <div className="mt-3 flex items-center gap-2 sm:hidden">{tools(true)}</div>}
       {/* Phones: the mode in use, on its own row so the name has room */}
       {!prefs.hideModes && (
-        <div className={`${anyTool ? 'mt-2' : 'mt-4'} flex sm:hidden`}>
+        <div className={`${anyTool ? 'mt-2' : 'mt-3'} flex sm:hidden`}>
           <ModeSwitcher phone />
         </div>
       )}
@@ -134,5 +137,63 @@ export function Header() {
         }}
       />
     </header>
+  )
+}
+
+/** Phones: Export, Import and Clear everything behind one button, so the header row isn't a wall of icons. */
+function DataMenu({ backup, clear, onImport, onClear, btn }: { backup: boolean; clear: boolean; onImport: () => void; onClear: () => void; btn: string }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  const act = (fn: () => void) => () => {
+    setOpen(false)
+    fn()
+  }
+  const row = 'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition active:bg-white/[0.08]'
+  return (
+    <div ref={root} className="relative shrink-0">
+      <button
+        className={`${btn} h-10 w-10 px-0 ${open ? 'border-indigo-400/50 text-white' : ''}`}
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label="Backup and data"
+        title="Backup and data"
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+      {open && (
+        <div role="menu" className="animate-menu absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-white/10 bg-[#0e1016] p-1.5 shadow-2xl shadow-black/60">
+          {backup && (
+            <>
+              <button role="menuitem" className={`${row} text-zinc-200`} onClick={act(downloadBackup)}>
+                <Download className="h-4 w-4 text-zinc-400" /> Export backup
+              </button>
+              <button role="menuitem" className={`${row} text-zinc-200`} onClick={act(onImport)}>
+                <Upload className="h-4 w-4 text-zinc-400" /> Import backup
+              </button>
+            </>
+          )}
+          {clear && (
+            <>
+              {backup && <div className="mx-2 my-1 h-px bg-white/[0.06]" />}
+              <button role="menuitem" className={`${row} text-red-300`} onClick={act(onClear)}>
+                <RotateCcw className="h-4 w-4" /> Clear everything
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

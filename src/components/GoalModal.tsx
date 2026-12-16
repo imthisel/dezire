@@ -131,12 +131,12 @@ export function GoalModal({ year, editId, area: preset, lifeId: presetLife }: { 
                   type="button"
                   onClick={() => setArea(k)}
                   aria-pressed={on}
-                  className={`group relative flex flex-col items-center gap-2 overflow-hidden rounded-2xl border px-2 py-4 text-center transition ${
+                  className={`group relative flex flex-col items-center gap-1.5 overflow-hidden rounded-2xl border px-2 py-3 text-center transition sm:gap-2 sm:py-4 ${
                     on ? `${a.border} ${a.bg} ring-2 ${a.ring}` : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.05]'
                   }`}
                 >
                   <span
-                    className={`grid h-11 w-11 place-items-center rounded-xl transition ${on ? `${a.iconBg} ${a.text}` : 'bg-white/5 text-zinc-400 group-hover:text-zinc-200'}`}
+                    className={`grid h-9 w-9 place-items-center rounded-xl transition sm:h-11 sm:w-11 ${on ? `${a.iconBg} ${a.text}` : 'bg-white/5 text-zinc-400 group-hover:text-zinc-200'}`}
                   >
                     <Icon className="h-5 w-5" />
                   </span>

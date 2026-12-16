@@ -173,7 +173,7 @@ export function School() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">School</h2>
-            <p className="truncate text-sm text-zinc-400">Every class, every deadline, and what you got done this week.</p>
+            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">Every class, every deadline, and what you got done this week.</p>
           </div>
           <button
             onClick={() => setManaging(true)}

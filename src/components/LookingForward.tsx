@@ -90,7 +90,7 @@ export function LookingForward() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Looking forward</h2>
-            <p className="truncate text-sm text-zinc-400">The things you can't wait for, counting down.</p>
+            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">The things you can't wait for, counting down.</p>
           </div>
           <button
             onClick={() => addNew()}
