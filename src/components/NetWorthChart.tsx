@@ -4,7 +4,9 @@ import { useFmt, usePlan, useStore, useAlt } from '../store'
 import { FitText } from './FitText'
 import { END_YEAR, START_YEAR, TOTAL_MONTHS, YEARS, currentIndex, labelOf } from '../lib/time'
 
-const H = 260
+/** Chart height: shorter on phones (the scrolling version), so it doesn't take over the screen. */
+const H_WIDE = 260
+const H_PHONE = 200
 const PAD = { l: 60, r: 16, t: 16, b: 30 }
 /** Below this width the chart stops squeezing and scrolls sideways instead. */
 const SCROLL_BELOW = 560
@@ -44,6 +46,7 @@ export function NetWorthChart() {
   const scroll = box < SCROLL_BELOW
   const padL = scroll ? 10 : PAD.l
   const w = scroll ? Math.max(box - AXIS_W, YEARS.length * PX_PER_YEAR + padL + PAD.r) : box
+  const H = scroll ? H_PHONE : H_WIDE
 
   const g = useMemo(() => {
     const vals = plan.map((p) => p.netWorth)
@@ -62,7 +65,7 @@ export function NetWorthChart() {
     const line = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
     const area = `${line}L${x(TOTAL_MONTHS - 1)},${y(0)}L${x(0)},${y(0)}Z`
     return { vals, ticks, x, y, line, area, pw, empty: vals.every((v) => v === 0) }
-  }, [plan, w, padL])
+  }, [plan, w, padL, H])
 
   const today = currentIndex()
   const yearStart = (year - START_YEAR) * 12

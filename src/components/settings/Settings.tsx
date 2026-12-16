@@ -219,7 +219,7 @@ function Title() {
       </span>
       <div className="min-w-0">
         <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Settings</h2>
-        <p className="truncate text-sm text-zinc-400">Make Dizayr work the way you do. Changes apply right away.</p>
+        <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">Make Dizayr work the way you do. Changes apply right away.</p>
       </div>
     </div>
   )

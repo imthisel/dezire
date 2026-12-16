@@ -218,10 +218,11 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
         )}
       </span>
       <div aria-hidden={blurred || undefined} className={`min-w-0 flex-1 transition-[filter] duration-300 ${blurCls}`}>
-        <p className={`flex items-center gap-1 truncate text-sm font-medium ${over ? 'text-red-200' : 'text-zinc-100'}`}>
+        <p className={`flex min-w-0 items-center gap-1 text-sm font-medium sm:truncate ${over ? 'text-red-200' : 'text-zinc-100'}`}>
           {over && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />}
-          {/* Ticked: a line through the name in its trend's colour (green appreciating, blue stable, red depreciating) */}
-          <span className={`truncate ${spent ? `${STRIKE} ${t.strike}` : NOT_BOUGHT_TEXT}`}>{item.name}</span>
+          {/* Ticked: a line through the name in its trend's colour (green appreciating, blue stable, red depreciating).
+              Phones: up to two lines, so a long name reads in full instead of being cut off after a few letters. */}
+          <span className={`min-w-0 leading-snug max-sm:line-clamp-2 max-sm:break-words sm:truncate ${spent ? `${STRIKE} ${t.strike}` : NOT_BOUGHT_TEXT}`}>{item.name}</span>
           {!open && vehicles.length > 0 && (
             <span title={`${vehicles.length} vehicle${vehicles.length > 1 ? 's' : ''} kept here`} className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium tabular-nums text-teal-200/70">
               <Car className="h-3 w-3" />

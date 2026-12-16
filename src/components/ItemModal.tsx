@@ -197,7 +197,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
               const on = category === k.id
               return (
                 <Choice key={k.id} on={on} onClick={() => setCategory(k.id)} ringCls="ring-indigo-400/70" onCls="border-indigo-400/60 bg-indigo-500/15">
-                  <Icon className={`h-6 w-6 ${on ? kindColor(k).text : 'text-zinc-400'}`} />
+                  <Icon className={`h-5 w-5 sm:h-6 sm:w-6 ${on ? kindColor(k).text : 'text-zinc-400'}`} />
                   <span className="break-words text-sm font-semibold text-white">{k.label}</span>
                   {k.hint.trim() && <span className="text-[11px] leading-tight text-zinc-500">{k.hint}</span>}
                 </Choice>
@@ -213,7 +213,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
               const on = trend === k
               return (
                 <Choice key={k} on={on} onClick={() => pickTrend(k)} ringCls={t.ring} onCls={`${t.border} ${t.bg}`}>
-                  <span className={`grid h-8 w-8 place-items-center rounded-full ${t.iconBg} ${t.text}`}>
+                  <span className={`grid h-7 w-7 place-items-center rounded-full sm:h-8 sm:w-8 ${t.iconBg} ${t.text}`}>
                     <t.icon className="h-4 w-4" />
                   </span>
                   <span className={`text-sm font-semibold ${t.text}`}>{t.label}</span>
@@ -720,7 +720,7 @@ function Choice(props: { on: boolean; onClick: () => void; onCls: string; ringCl
       type="button"
       onClick={props.onClick}
       aria-pressed={props.on}
-      className={`flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3.5 text-center transition ${
+      className={`flex flex-col items-center gap-1 rounded-2xl border px-2 py-2.5 text-center transition sm:gap-1.5 sm:py-3.5 ${
         props.on ? `${props.onCls} ring-2 ${props.ringCls}` : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.05]'
       }`}
     >

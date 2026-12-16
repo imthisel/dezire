@@ -17,12 +17,12 @@ function ColsGlyph({ n, on }: { n: number; on: boolean }) {
 }
 
 /** Phones: pick 1, 2 or 3 columns (the tap version of pinching). */
-export function ZoomControl({ className = '' }: { className?: string }) {
+export function ZoomControl({ className = '', bare = false }: { className?: string; bare?: boolean }) {
   const cols = useStore((s) => s.phoneCols)
   const id = useId()
 
   return (
-    <div id={id} className={`flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.025] py-2 pl-3.5 pr-2 sm:hidden ${className}`}>
+    <div id={id} className={`flex items-center justify-between gap-3 py-2 pl-3.5 pr-2 sm:hidden ${bare ? '' : 'rounded-2xl border border-white/[0.07] bg-white/[0.025]'} ${className}`}>
       <span className="min-w-0">
         <span className="block text-sm font-medium text-zinc-100">{label(cols)}</span>
         <span className="block truncate text-xs text-zinc-500">{cols === 1 ? 'Pinch in to see more at once' : 'Pinch out or tap a card to zoom in'}</span>

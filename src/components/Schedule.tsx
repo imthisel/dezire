@@ -190,7 +190,7 @@ export function Schedule() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-xl font-bold tracking-tight text-white sm:text-2xl">Calendar</h2>
-            <p className="truncate text-sm text-zinc-400">Plan your time, and keep track of what's due.</p>
+            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">Plan your time, and keep track of what's due.</p>
           </div>
           {/* School tasks on this calendar: the same switch School's calendar has for Time tasks (on phones it sits by the views) */}
           <div className="hidden sm:block">

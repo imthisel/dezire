@@ -41,11 +41,12 @@ export function YearSection() {
       <YearTabs />
       <YearNote key={year} year={year} />
       <YearSummary />
-      <div className="sm:hidden">
-        <ZoomControl />
+      {/* Phones: columns and "Open all months" share one card, so they read as one set of view options */}
+      <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025] sm:hidden">
+        <ZoomControl bare />
         {/* "Open all months" only matters for full cards */}
         <div className={`grid transition-all duration-300 ease-out ${cols === 1 ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`} inert={cols !== 1}>
-          <div className="min-h-0 overflow-hidden pt-2.5">
+          <div className="min-h-0 overflow-hidden">
             <OpenAllToggle />
           </div>
         </div>
@@ -88,13 +89,11 @@ function OpenAllToggle() {
       role="switch"
       aria-checked={on}
       onClick={() => set(!on)}
-      className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition active:scale-[0.99] sm:hidden ${
-        on ? 'border-indigo-400/30 bg-indigo-500/[0.08]' : 'border-white/[0.07] bg-white/[0.025]'
+      className={`flex w-full items-center gap-3 border-t border-white/[0.06] py-2.5 pl-3.5 pr-3 text-left transition active:bg-white/[0.04] sm:hidden ${
+        on ? 'bg-indigo-500/[0.07]' : ''
       }`}
     >
-      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${on ? 'bg-indigo-500/20 text-indigo-200' : 'bg-white/5 text-zinc-400'}`}>
-        <Icon className="h-4 w-4" />
-      </span>
+      <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-indigo-200' : 'text-zinc-500'}`} />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-zinc-100">Open all months</span>
         <span className="block truncate text-xs text-zinc-500">

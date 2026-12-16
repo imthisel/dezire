@@ -85,7 +85,7 @@ export function Expenses() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Expenses</h2>
-            <p className="truncate text-sm text-zinc-400">Where your money goes.</p>
+            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">Where your money goes.</p>
           </div>
           <button
             onClick={() => setSettings('categories')}

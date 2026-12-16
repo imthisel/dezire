@@ -67,6 +67,9 @@ export function MonthCard({ index }: { index: number }) {
   const [expanded, setExpanded] = useState(openAll || isCurrent || openOnZoom === c.key)
   useEffect(() => setExpanded(openAll || isCurrent || openOnZoom === c.key), [openAll, isCurrent, c.key])
   const open = !phone || expanded
+  // Phones, folded: a slim summary row. A month with nothing in it skips the empty budget bar.
+  const collapsed = !open
+  const blank = c.budget === 0 && c.spent === 0 && items.length === 0
   const isPast = index < today
   const left = c.budget - c.spent
   const overBudget = c.budget > 0 && c.spent > c.budget
@@ -120,7 +123,7 @@ export function MonthCard({ index }: { index: number }) {
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropMode(null)}
       onDrop={onDrop}
       onClick={phone && !open ? () => setExpanded(true) : undefined}
-      className={`relative flex min-w-0 flex-col rounded-2xl border bg-white/[0.025] p-4 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] transition ${
+      className={`relative flex min-w-0 flex-col rounded-2xl border bg-white/[0.025] ${collapsed ? 'px-3.5 py-3' : 'p-4'} shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] transition ${
         dropMode
           ? 'border-indigo-400/60 bg-indigo-500/[0.07] ring-2 ring-indigo-400/30'
           : isCurrent
@@ -141,7 +144,7 @@ export function MonthCard({ index }: { index: number }) {
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className={`text-lg font-semibold tracking-tight ${isPast ? 'text-zinc-300' : 'text-white'}`}>{MONTHS[c.month]}</h3>
+            <h3 className={`${collapsed ? 'text-base' : 'text-lg'} font-semibold tracking-tight ${isPast ? 'text-zinc-300' : 'text-white'}`}>{MONTHS[c.month]}</h3>
             {hasNotes && !open && (
               <StickyNote aria-label="This month has notes" className="h-3.5 w-3.5 text-amber-200/60">
                 <title>This month has notes</title>
@@ -198,7 +201,7 @@ export function MonthCard({ index }: { index: number }) {
           <div>
           <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">Net worth</p>
           <p className={`text-sm font-semibold tabular-nums ${c.netWorth < 0 ? 'text-red-300' : 'text-indigo-200'}`}>{f(c.netWorth)}</p>
-          <p className="alt text-[11px] tabular-nums text-zinc-500">≈ {u(c.netWorth)}</p>
+          {!collapsed && <p className="alt text-[11px] tabular-nums text-zinc-500">≈ {u(c.netWorth)}</p>}
           </div>
           {phone && (
             <ChevronDown className={`mt-1 h-5 w-5 text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
@@ -298,7 +301,8 @@ export function MonthCard({ index }: { index: number }) {
       )}
 
       {/* Budget usage */}
-      <div className="mt-3">
+      {!(collapsed && blank) && (
+      <div className={collapsed ? 'mt-2' : 'mt-3'}>
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs">
           <span className="text-zinc-400">
             Spent <span className="font-medium tabular-nums text-zinc-200">{f(c.spent)}</span>
@@ -317,9 +321,10 @@ export function MonthCard({ index }: { index: number }) {
           <div className={`h-full rounded-full transition-all duration-500 ${barCls}`} style={{ width: `${Math.min(100, pct * 100)}%` }} />
         </div>
       </div>
+      )}
 
       {!open && items.length > 0 && (
-        <p className={`mt-2.5 flex items-center gap-1.5 text-xs ${over.size ? 'text-red-300' : 'text-zinc-400'}`}>
+        <p className={`mt-2 flex items-center gap-1.5 text-xs ${over.size ? 'text-red-300' : 'text-zinc-400'}`}>
           {over.size > 0 && <AlertTriangle className="h-3.5 w-3.5" />}
           {items.length} item{items.length > 1 ? 's' : ''}
           {spentOf.count > 0 && <span className="text-emerald-300/90"> · {spentOf.count === items.length ? 'all' : spentOf.count} spent</span>}

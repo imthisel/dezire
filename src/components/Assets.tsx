@@ -130,7 +130,7 @@ export function Assets() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-xl font-bold tracking-tight text-white sm:text-2xl">{title}</h2>
-            <p className="truncate text-sm text-zinc-400">
+            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">
               {ofKind.length} item{ofKind.length === 1 ? '' : 's'} · {periodLabel(period)}
             </p>
           </div>
@@ -1213,7 +1213,7 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
           : undefined
       }
       title={isVehicle ? 'Drag onto a property to keep it there' : undefined}
-      className={`relative min-w-0 overflow-hidden rounded-2xl border p-4 transition ${t.border} ${t.bg} ${
+      className={`relative min-w-0 overflow-hidden rounded-2xl border p-3.5 transition sm:p-4 ${t.border} ${t.bg} ${
         fav ? 'bg-gradient-to-br from-amber-300/[0.12] via-transparent to-transparent ring-1 ring-amber-300/30' : ''
       } ${isVehicle ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging === item.id ? 'opacity-50' : ''} ${
         target ? (over ? 'ring-2 ring-teal-300/80' : 'ring-1 ring-teal-300/40') : ''
@@ -1234,12 +1234,12 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
         {isVehicle ? (
           <VehicleIcon item={item} size="md" />
         ) : (
-          <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${t.iconBg} ${t.text}`}>
+          <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl sm:h-11 sm:w-11 ${t.iconBg} ${t.text}`}>
             <KindIcon className="h-5 w-5" />
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h4 className="truncate font-semibold text-white">{item.name}</h4>
+          <h4 className="font-semibold leading-snug text-white max-sm:line-clamp-2 max-sm:break-words sm:truncate">{item.name}</h4>
           <p className="truncate text-xs text-zinc-400">
             {isVehicle ? VEHICLE_TYPES[vehicleTypeOf(item)].label : kind.label} · {MONTHS_SHORT[month]} {year}
             {parking && key === parking.monthKey && <span className="ml-1.5 rounded-full bg-emerald-400/15 px-1.5 py-px text-[10px] font-semibold text-emerald-200">New</span>}
@@ -1259,9 +1259,9 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
         </button>
       </div>
 
-      <div className="mt-4 flex items-end justify-between gap-3">
+      <div className="mt-3 flex items-end justify-between gap-3 sm:mt-4">
         <div className="min-w-0">
-          <FitText className="text-xl font-bold tabular-nums text-white">{f(item.price)}</FitText>
+          <FitText className="text-lg font-bold sm:text-xl tabular-nums text-white">{f(item.price)}</FitText>
           <p className="alt truncate text-xs tabular-nums text-zinc-500">≈ {u(item.price)}</p>
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${t.border} ${t.bg} ${t.text}`}>
