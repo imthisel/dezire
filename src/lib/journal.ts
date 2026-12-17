@@ -127,7 +127,7 @@ export function parseTemplate(v: unknown): Template {
   const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
   const t = r.titles && typeof r.titles === 'object' ? (r.titles as Record<string, unknown>) : {}
   const titles = { ...DEFAULT_TITLES }
-  for (const k of Object.keys(titles) as (keyof Titles)[]) if (typeof t[k] === 'string') titles[k] = str(t[k], 300)
+  for (const k of Object.keys(titles) as (keyof Titles)[]) if (typeof t[k] === 'string') titles[k] = str(t[k], 3000)
   return { titles, habits: parseHabits(r.habits) }
 }
 
@@ -214,7 +214,7 @@ export function habitProgress(habits: Habit[], done: string[]) {
 export function hasWriting(html: string) {
   if (!html) return false
   const text = html
-    .replace(/<div[^>]*class="jr-stamp"[^>]*>.*?<\/div>/g, '')
+    .replace(/<(div|span)[^>]*class="jr-stamp"[^>]*>.*?<\/(div|span)>/g, '')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
     .trim()

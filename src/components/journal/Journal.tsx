@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   BedDouble,
@@ -28,7 +28,8 @@ import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, todayKey, weekOrder } from '../../lib/expenses'
 import { DEFAULT_TITLES, JOURNAL_LAST_YEAR, habitProgress, hoursLabel, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
 import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchMonth } from '../../journalCloud'
-import { RichText } from './RichText'
+import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
+import { FormatBubble } from './FormatBubble'
 import { Checklist } from './Checklist'
 
 /** Sent on `window` to open the journal on today (the side menu's "Today"). */
@@ -99,7 +100,8 @@ export function Journal() {
     )
 
   return (
-    <div data-journal className="mx-auto max-w-4xl space-y-4 sm:space-y-6">
+    <div data-journal className="w-full space-y-4 sm:space-y-6">
+      <FormatBubble />
       <Head day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} />
       {blocked && (
         <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-500/[0.07] px-4 py-2.5 text-[13px] text-amber-100/90">
@@ -107,8 +109,7 @@ export function Journal() {
           Your journal is saved on this device for now. It syncs to your account by itself as soon as it can, so keep writing.
         </p>
       )}
-      <CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />
-      <DayPages key={day} day={day} today={today} />
+      <DayPages day={day} today={today} calendar={<CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />} />
     </div>
   )
 }
@@ -395,13 +396,16 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
 
 // ---- The day's pages ----
 
-function DayPages({ day, today }: { day: string; today: string }) {
+function DayPages({ day, today, calendar }: { day: string; today: string; calendar: ReactNode }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
   if (!entry)
     return (
-      <div className={`${card} flex items-center justify-center gap-2 p-10 text-sm text-zinc-500`}>
-        <Loader2 className="h-4 w-4 animate-spin" /> Opening {dayLabel(day, today).toLowerCase() === 'today' ? 'today' : longDate(day)}…
+      <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
+        {calendar}
+        <div className={`${card} flex items-center justify-center gap-2 p-10 text-sm text-zinc-500`}>
+          <Loader2 className="h-4 w-4 animate-spin" /> Opening {day === today ? 'today' : longDate(day)}…
+        </div>
       </div>
     )
   const d = entry.day
@@ -419,41 +423,44 @@ function DayPages({ day, today }: { day: string; today: string }) {
         </p>
       )}
 
-      <SleepCard sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} />
+      <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-2">
+        {calendar}
+        <SleepCard sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} />
+      </div>
 
       <Card id="journal-write" icon={PenLine} tint="from-indigo-400 to-violet-500">
         <Title {...title('journal')} size="lg" />
         <Title {...title('journalSub')} size="sub" />
-        <div className="mt-3">
+        <div className="mt-4" data-write>
           <RichText
             key={`${day}-j`}
             label="Journal"
             value={d.journal}
             stamp={d.typedAt}
             onChange={(journal, typedAt) => edit({ journal, ...(typedAt ? { typedAt } : {}) })}
-            placeholder="Start writing… the time is added for you."
-            minHeight={200}
+            placeholder="Start writing… the time goes in for you. Type / for headings, lists and tables."
+            minHeight={260}
           />
         </div>
       </Card>
 
       <Card id="journal-goals" icon={Heart} tint="from-rose-400 to-pink-500">
         <Title {...title('goals')} size="lg" />
-        <div className="mt-4 space-y-6">
-          <div>
+        <div className="mt-4 grid gap-6 lg:grid-cols-3 lg:gap-8">
+          <div data-write>
             <Title {...title('grateful')} size="h3" />
             <div className="mt-2">
-              <RichText key={`${day}-g`} label="Grateful for" value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Three things you’re grateful for today…" minHeight={90} />
+              <RichText key={`${day}-g`} label="Grateful for" value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Three things you’re grateful for today…" minHeight={120} />
             </div>
           </div>
-          <div>
+          <div className="lg:border-l lg:border-white/[0.06] lg:pl-8">
             <Title {...title('todo')} size="h3" />
             <Progress items={d.todo} />
             <div className="mt-1">
               <Checklist label="Things to do for today" items={d.todo} onChange={(todo) => edit({ todo })} placeholder="Add something to do" />
             </div>
           </div>
-          <div>
+          <div className="lg:border-l lg:border-white/[0.06] lg:pl-8">
             <Title {...title('weekly')} size="h3" />
             <Progress items={d.weekly} />
             <div className="mt-1">
@@ -468,8 +475,8 @@ function DayPages({ day, today }: { day: string; today: string }) {
       <Card id="journal-extra" icon={Sparkles} tint="from-amber-400 to-orange-500">
         <Title {...title('extra')} size="lg" />
         <Title {...title('extraSub')} size="sub" />
-        <div className="mt-3">
-          <RichText key={`${day}-x`} label="Extras" value={d.extra} onChange={(extra) => edit({ extra })} placeholder="Anything you like: notes, lists, a table…" minHeight={160} />
+        <div className="mt-4" data-write>
+          <RichText key={`${day}-x`} label="Extras" value={d.extra} onChange={(extra) => edit({ extra })} placeholder="Anything you like: notes, lists… type / for a table." minHeight={200} />
         </div>
       </Card>
 
@@ -482,7 +489,18 @@ function DayPages({ day, today }: { day: string; today: string }) {
 
 function Card({ id, icon: Icon, tint, children }: { id: string; icon: LucideIcon; tint: string; children: ReactNode }) {
   return (
-    <section id={id} className={`${card} scroll-mt-20 p-4 sm:p-6`}>
+    <section
+      id={id}
+      // A click anywhere empty in a section puts you in its writing area (the nearest one), ready to write.
+      onClick={(e) => {
+        const t = e.target as HTMLElement
+        if (t.closest('input,button,select,label,a,[contenteditable],[role="toolbar"],[role="listbox"]')) return
+        if (window.getSelection()?.isCollapsed === false) return
+        const area = (t.closest('[data-write]') ?? e.currentTarget).querySelector<HTMLElement>('[data-rich="block"]')
+        if (area) focusEnd(area)
+      }}
+      className={`${card} scroll-mt-20 p-4 sm:p-6 lg:p-8`}
+    >
       <div className="flex gap-3">
         <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${tint} text-white shadow-sm`}>
           <Icon className="h-4 w-4" strokeWidth={2.4} />
@@ -493,33 +511,59 @@ function Card({ id, icon: Icon, tint, children }: { id: string; icon: LucideIcon
   )
 }
 
-/** A heading you can rename by clicking it. Left empty, it goes back to its usual name. */
+/**
+ * A heading you can rename by clicking it, and format like the writing (select text: size, bold, colour, highlight).
+ * Left empty, it goes back to its usual name.
+ */
 function Title({ value, onChange, fallback, size }: { value: string; onChange: (v: string) => void; fallback: string; size: 'lg' | 'h3' | 'sub' }) {
-  const [text, setText] = useState(value)
-  useEffect(() => setText(value), [value])
+  const ref = useRef<HTMLDivElement>(null)
+  const last = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || value === last.current || document.activeElement === el) return
+    el.innerHTML = titleHtml(value)
+    last.current = value
+  }, [value])
+  const emit = () => {
+    const el = ref.current
+    if (!el) return
+    const html = el.textContent?.trim() ? cleanHtml(el.innerHTML) : ''
+    if (!html || html === last.current) return
+    last.current = html
+    onChange(html)
+  }
   const cls = size === 'lg' ? 'text-lg font-bold tracking-tight text-white sm:text-xl' : size === 'h3' ? 'text-[15px] font-semibold text-zinc-100' : 'text-[13px] text-zinc-400'
   return (
-    <div className="group relative flex items-center">
-      <input
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value)
-          if (e.target.value.trim()) onChange(e.target.value)
-        }}
-        onBlur={() => {
-          if (!text.trim()) {
-            setText(fallback)
-            onChange(fallback)
-          }
-        }}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        maxLength={300}
-        aria-label={`Heading: ${value || fallback}`}
-        title="Click to rename"
-        className={`-mx-1.5 w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 outline-none transition hover:bg-white/[0.04] focus:bg-white/[0.06] ${cls}`}
-      />
-      <PenLine aria-hidden className="pointer-events-none absolute right-1 h-3.5 w-3.5 text-zinc-600 opacity-0 transition group-hover:opacity-100" />
-    </div>
+    <div
+      ref={ref}
+      role="textbox"
+      aria-label={`Heading: ${fallback}`}
+      title="Click to rename · select to format"
+      data-rich="inline"
+      contentEditable
+      suppressContentEditableWarning
+      spellCheck={false}
+      onInput={emit}
+      onBlur={() => {
+        const el = ref.current
+        if (el && !el.textContent?.trim()) {
+          el.innerHTML = titleHtml(fallback)
+          last.current = fallback
+          onChange(fallback)
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          ;(e.target as HTMLElement).blur()
+        }
+      }}
+      onPaste={(e) => {
+        e.preventDefault()
+        document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' '))
+      }}
+      className={`-mx-1.5 rounded-md px-1.5 py-0.5 outline-none transition hover:bg-white/[0.03] focus:bg-white/[0.05] ${cls}`}
+    />
   )
 }
 

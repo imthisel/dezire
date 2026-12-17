@@ -704,14 +704,14 @@ html[data-noglow] [class~="blur-[120px]"] { display: none; }
 .jr-editor tr:first-child td { background: rgb(255 255 255 / 0.03); }
 .jr-editor td:focus-within { background: rgb(91 140 255 / 0.07); }
 .jr-editor .jr-stamp {
-  display: inline-flex; align-items: center; gap: 0.35em;
-  margin: 0.7em 0 0.15em; padding: 0.05em 0.6em; border-radius: 999px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
-  color: var(--color-cyan-200, #a5f3fc); background: rgb(34 211 238 / 0.1); border: 1px solid rgb(34 211 238 / 0.2);
+  font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--color-cyan-300, #67e8f9);
   user-select: none; -webkit-user-select: none;
 }
-.jr-editor .jr-stamp::before { content: ''; width: 5px; height: 5px; border-radius: 999px; background: currentColor; opacity: 0.8; }
-.jr-editor > .jr-stamp:first-child { margin-top: 0; }
+/* Time stamps from the first version of the journal (a line of their own). */
+.jr-editor div.jr-stamp { display: block; margin-top: 0.6em; font-size: 12px; }
+.jr-editor > div.jr-stamp:first-child { margin-top: 0; }
+[data-rich="inline"]:empty::before { content: '\200b'; }
 @media (max-width: 639px) {
   .jr-editor table { table-layout: auto; }
 }

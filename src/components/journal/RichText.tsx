@@ -1,34 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  Baseline,
-  Bold,
-  ChevronDown,
-  Columns3,
-  Eraser,
-  Heading1,
-  Heading2,
-  Highlighter,
-  Italic,
-  List,
-  ListOrdered,
-  Minus,
-  Pilcrow,
-  Rows3,
-  Strikethrough,
-  Table,
-  Trash2,
-  Underline,
-  type LucideIcon,
-} from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Columns3, Heading1, Heading2, List, ListOrdered, Minus, Pilcrow, Rows3, Table, Trash2, type LucideIcon } from 'lucide-react'
 import { STAMP_GAP } from '../../lib/journal'
 import { live } from '../../lib/prefs'
 
 /**
- * A writing box with formatting: bold, italic, underline, colours, highlight, text size, headings, lists and tables.
- * It keeps HTML, always cleaned (see `cleanHtml`), so nothing pasted or saved can run code or bring in odd styling.
+ * A writing area of the journal: no box, it reads like part of the page. Select text and a formatting bar pops up
+ * (FormatBubble); type "/" on an empty line for headings, lists, tables and dividers. It keeps HTML, always cleaned
+ * (see `cleanHtml`), so nothing pasted or saved can run code.
  *
- * With `stamp`, it marks when writing happened: typing after 5 minutes or more without typing puts the time (from this
- * device's clock) above the new writing. Typing again within 5 minutes doesn't add another.
+ * With `stamp`, it marks when writing happened: writing after 5 minutes or more without typing starts with the time,
+ * like "11:03am, the things I want to say." Typing again within 5 minutes doesn't add another.
  */
 export function RichText({
   value,
@@ -41,7 +22,7 @@ export function RichText({
   value: string
   onChange: (html: string, typedAt?: number) => void
   placeholder?: string
-  /** When the box was last typed in (ms): turns on time stamps */
+  /** When the area was last typed in (ms): turns on time stamps */
   stamp?: number
   minHeight?: number
   label: string
@@ -50,9 +31,8 @@ export function RichText({
   const last = useRef<string>(value)
   const typedAt = useRef(stamp ?? 0)
   const [empty, setEmpty] = useState(!value)
-  const [focused, setFocused] = useState(false)
-  const [inTable, setInTable] = useState(false)
-  const [states, setStates] = useState({ bold: false, italic: false, underline: false, strike: false })
+  const [slash, setSlash] = useState<{ x: number; y: number; q: string; i: number } | null>(null)
+  const [tableAt, setTableAt] = useState<{ x: number; y: number } | null>(null)
   const stamping = stamp !== undefined
   // The newest onChange, for listeners set up once.
   const change = useRef(onChange)
@@ -76,7 +56,7 @@ export function RichText({
   const emit = () => {
     const el = ref.current
     if (!el) return
-    const html = isBlank(el) && !el.querySelector('table,.jr-stamp') ? '' : el.innerHTML
+    const html = isBlank(el) ? '' : el.innerHTML
     setEmpty(isBlank(el))
     if (html === last.current) return
     last.current = html
@@ -85,48 +65,71 @@ export function RichText({
       change.current(html, typedAt.current)
     } else change.current(html)
   }
+  const emitRef = useRef(emit)
+  emitRef.current = emit
 
   // Time stamps: before new writing goes in, after 5 minutes or more without typing.
   useEffect(() => {
     const el = ref.current
     if (!el || !stamping) return
     const before = (e: InputEvent) => {
-      if (!e.inputType.startsWith('insert') || e.inputType === 'insertFromPaste') return
+      if (e.inputType !== 'insertText' && e.inputType !== 'insertCompositionText' && e.inputType !== 'insertReplacementText') return
       if (Date.now() - typedAt.current < STAMP_GAP) return
+      if (e.data === '/') return // the "/" menu, not writing
       if (addStamp(el, e)) {
         e.preventDefault()
-        emit()
+        emitRef.current()
       }
     }
     el.addEventListener('beforeinput', before)
     return () => el.removeEventListener('beforeinput', before)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamping])
 
-  // Which buttons are on, and whether the caret is in a table (for its tools).
+  // Table tools, above the table the caret is in.
   useEffect(() => {
-    if (!focused) return
     const update = () => {
-      const sel = window.getSelection()
-      const node = sel?.anchorNode
-      if (!node || !ref.current?.contains(node)) return
-      setInTable(!!cellOf(node))
-      setStates({
-        bold: document.queryCommandState('bold'),
-        italic: document.queryCommandState('italic'),
-        underline: document.queryCommandState('underline'),
-        strike: document.queryCommandState('strikeThrough'),
-      })
+      const node = window.getSelection()?.anchorNode ?? null
+      const table = node && ref.current?.contains(node) ? cellOf(node)?.closest('table') : null
+      if (!table) return setTableAt(null)
+      const r = table.getBoundingClientRect()
+      setTableAt({ x: r.right, y: r.top })
     }
-    update()
     document.addEventListener('selectionchange', update)
-    return () => document.removeEventListener('selectionchange', update)
-  }, [focused])
+    window.addEventListener('scroll', update, true)
+    return () => {
+      document.removeEventListener('selectionchange', update)
+      window.removeEventListener('scroll', update, true)
+    }
+  }, [])
 
-  const run = (cmd: string, arg?: string) => {
-    ref.current?.focus()
+  /** The "/" menu: open while the line holds just "/" and what's typed after it. */
+  const checkSlash = () => {
+    const sel = window.getSelection()
+    const line = sel?.anchorNode && ref.current?.contains(sel.anchorNode) ? lineOf(ref.current, sel.anchorNode) : null
+    const m = line ? /^\/(\w{0,12})$/.exec(textOf(line)) : null
+    if (!m || !sel?.rangeCount) return setSlash(null)
+    const r = sel.getRangeAt(0).getBoundingClientRect()
+    const q = m[1].toLowerCase()
+    setSlash((s) => ({ x: r.left, y: r.bottom + 6, q, i: s && s.q === q ? s.i : 0 }))
+  }
+  const options = slash ? SLASH.filter((o) => o.label.toLowerCase().includes(slash.q) || o.keys.includes(slash.q)) : []
+
+  const choose = (o: SlashOption) => {
+    const el = ref.current
+    const sel = window.getSelection()
+    if (!el || !sel?.anchorNode) return
+    const line = lineOf(el, sel.anchorNode)
+    if (line !== el) {
+      line.replaceChildren(document.createElement('br'))
+      caretIn(line, true)
+    } else {
+      // The "/" typed straight in the area.
+      for (const n of [...el.childNodes]) if (n.nodeType === Node.TEXT_NODE && /^\/\w*$/.test((n.textContent ?? '').trim())) n.remove()
+      caretIn(el)
+    }
+    setSlash(null)
     document.execCommand('styleWithCSS', false, 'true')
-    document.execCommand(cmd, false, arg)
+    o.run()
     emit()
   }
 
@@ -138,358 +141,194 @@ export function RichText({
   }
 
   return (
-    <div
-      className={`jr-box overflow-hidden rounded-xl border bg-black/20 transition ${focused ? 'border-indigo-400/40 ring-2 ring-indigo-400/10' : 'border-white/[0.08] hover:border-white/[0.14]'}`}
-    >
-      <Toolbar
-        run={run}
-        states={states}
-        inTable={inTable}
-        insertTable={(rows, cols) => {
-          ref.current?.focus()
-          const r = '<tr>' + '<td><br></td>'.repeat(cols) + '</tr>'
-          document.execCommand('insertHTML', false, `<table><tbody>${r.repeat(rows)}</tbody></table><div><br></div>`)
+    <div className="relative">
+      {empty && placeholder && (
+        <p aria-hidden className="pointer-events-none absolute left-0 top-0 select-none text-[15px] leading-relaxed text-zinc-600">
+          {placeholder}
+        </p>
+      )}
+      <div
+        ref={ref}
+        role="textbox"
+        aria-multiline
+        aria-label={label}
+        data-rich="block"
+        contentEditable
+        suppressContentEditableWarning
+        spellCheck
+        onInput={() => {
+          emit()
+          checkSlash()
+        }}
+        onBlur={() => {
+          emit()
+          setTimeout(() => setSlash(null), 150)
+        }}
+        onPaste={(e) => {
+          const html = e.clipboardData.getData('text/html')
+          const text = e.clipboardData.getData('text/plain')
+          e.preventDefault()
+          const el = ref.current
+          if (el && stamping && Date.now() - typedAt.current >= STAMP_GAP) addStamp(el, null)
+          if (html) document.execCommand('insertHTML', false, cleanHtml(html, true))
+          else document.execCommand('insertText', false, text)
           emit()
         }}
-        table={table}
-      />
-      <div className="relative">
-        {empty && placeholder && (
-          <p aria-hidden className="pointer-events-none absolute left-4 top-3 select-none text-[15px] text-zinc-600">
-            {placeholder}
-          </p>
-        )}
-        <div
-          ref={ref}
-          role="textbox"
-          aria-multiline
-          aria-label={label}
-          contentEditable
-          suppressContentEditableWarning
-          spellCheck
-          onInput={emit}
-          onFocus={() => setFocused(true)}
-          onBlur={() => {
-            setFocused(false)
-            emit()
-          }}
-          onPaste={(e) => {
-            const html = e.clipboardData.getData('text/html')
-            const text = e.clipboardData.getData('text/plain')
-            e.preventDefault()
-            const el = ref.current
-            if (el && stamping && Date.now() - typedAt.current >= STAMP_GAP) addStamp(el, null)
-            if (html) document.execCommand('insertHTML', false, cleanHtml(html, true))
-            else document.execCommand('insertText', false, text)
-            emit()
-          }}
-          onKeyDown={(e) => {
-            // Tab moves between table cells (and adds a row after the last one).
-            if (e.key !== 'Tab') return
-            const cell = cellOf(window.getSelection()?.anchorNode ?? null)
-            if (!cell) return
-            e.preventDefault()
-            const cells = [...(cell.closest('table')?.querySelectorAll('td,th') ?? [])] as HTMLElement[]
-            const i = cells.indexOf(cell)
-            let next = cells[i + (e.shiftKey ? -1 : 1)]
-            if (!next && !e.shiftKey) {
-              addRow(cell)
-              next = cell.closest('tr')!.nextElementSibling!.firstElementChild as HTMLElement
-              emit()
+        onKeyDown={(e) => {
+          if (slash && options.length) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              const d = e.key === 'ArrowDown' ? 1 : -1
+              setSlash({ ...slash, i: (slash.i + d + options.length) % options.length })
+              return
             }
-            if (next) caretIn(next)
-          }}
-          style={{ minHeight }}
-          className="jr-editor px-4 py-3 text-[15px] leading-relaxed text-zinc-100 outline-none"
-        />
-      </div>
-    </div>
-  )
-}
+            if (e.key === 'Enter' || e.key === 'Tab') {
+              e.preventDefault()
+              choose(options[Math.min(slash.i, options.length - 1)])
+              return
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              setSlash(null)
+              return
+            }
+          }
+          // Tab moves between table cells (and adds a row after the last one).
+          if (e.key !== 'Tab') return
+          const cell = cellOf(window.getSelection()?.anchorNode ?? null)
+          if (!cell) return
+          e.preventDefault()
+          const cells = [...(cell.closest('table')?.querySelectorAll('td,th') ?? [])] as HTMLElement[]
+          const i = cells.indexOf(cell)
+          let next = cells[i + (e.shiftKey ? -1 : 1)]
+          if (!next && !e.shiftKey) {
+            addRow(cell)
+            next = cell.closest('tr')!.nextElementSibling!.firstElementChild as HTMLElement
+            emit()
+          }
+          if (next) caretIn(next)
+        }}
+        style={{ minHeight }}
+        className="jr-editor text-[15px] leading-relaxed text-zinc-100 outline-none"
+      />
 
-// ---- Toolbar ----
-
-const TEXT_COLORS = [
-  ['Default', ''],
-  ['White', '#ffffff'],
-  ['Grey', '#a1a1aa'],
-  ['Red', '#f87171'],
-  ['Orange', '#fb923c'],
-  ['Yellow', '#facc15'],
-  ['Green', '#4ade80'],
-  ['Teal', '#2dd4bf'],
-  ['Blue', '#60a5fa'],
-  ['Violet', '#a78bfa'],
-  ['Pink', '#f472b6'],
-] as const
-const HIGHLIGHTS = [
-  ['None', 'transparent'],
-  ['Yellow', 'rgba(250, 204, 21, 0.35)'],
-  ['Orange', 'rgba(251, 146, 60, 0.35)'],
-  ['Red', 'rgba(248, 113, 113, 0.35)'],
-  ['Green', 'rgba(74, 222, 128, 0.3)'],
-  ['Blue', 'rgba(96, 165, 250, 0.35)'],
-  ['Violet', 'rgba(167, 139, 250, 0.35)'],
-  ['Pink', 'rgba(244, 114, 182, 0.35)'],
-] as const
-const SIZES = [
-  ['Small', '2'],
-  ['Normal', '3'],
-  ['Large', '5'],
-  ['Huge', '6'],
-] as const
-
-function Toolbar({
-  run,
-  states,
-  inTable,
-  insertTable,
-  table,
-}: {
-  run: (cmd: string, arg?: string) => void
-  states: { bold: boolean; italic: boolean; underline: boolean; strike: boolean }
-  inTable: boolean
-  insertTable: (rows: number, cols: number) => void
-  table: (fn: (cell: HTMLTableCellElement) => void) => void
-}) {
-  return (
-    <div
-      role="toolbar"
-      aria-label="Formatting"
-      // Keeps the selection in the writing box while a button is pressed.
-      onMouseDown={(e) => {
-        if (!(e.target as HTMLElement).closest('input')) e.preventDefault()
-      }}
-      className="scrollbar-none flex items-center gap-0.5 overflow-x-auto border-b border-white/[0.06] bg-white/[0.02] px-1.5 py-1"
-    >
-      <Btn icon={Pilcrow} label="Normal text" onClick={() => run('formatBlock', '<div>')} />
-      <Btn icon={Heading1} label="Heading" onClick={() => run('formatBlock', '<h2>')} />
-      <Btn icon={Heading2} label="Subheading" onClick={() => run('formatBlock', '<h3>')} />
-      <Sep />
-      <Pop label="Text size" trigger={<span className="flex items-center gap-0.5 px-1 text-[12px] font-semibold">Aa<ChevronDown className="h-3 w-3" /></span>}>
-        {(close) =>
-          SIZES.map(([name, size]) => (
+      {slash && options.length > 0 && (
+        <div
+          role="listbox"
+          aria-label="Insert"
+          onMouseDown={(e) => e.preventDefault()}
+          style={{ left: Math.max(8, Math.min(slash.x, window.innerWidth - 232)), top: slash.y }}
+          className="animate-fade fixed z-[80] w-56 rounded-xl border border-white/10 bg-[#14161e]/95 p-1 shadow-2xl shadow-black/60 backdrop-blur-xl"
+        >
+          <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Insert</p>
+          {options.map((o, i) => (
             <button
-              key={size}
+              key={o.label}
               type="button"
-              onClick={() => {
-                run('fontSize', size)
-                close()
-              }}
-              className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-zinc-200 hover:bg-white/[0.07]"
-              style={{ fontSize: { '2': 13, '3': 15, '5': 20, '6': 26 }[size] }}
+              role="option"
+              aria-selected={i === slash.i}
+              onMouseEnter={() => setSlash({ ...slash, i })}
+              onClick={() => choose(o)}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition ${i === slash.i ? 'bg-white/[0.08] text-white' : 'text-zinc-300'}`}
             >
-              {name}
+              <o.icon className="h-4 w-4 text-zinc-400" />
+              {o.label}
             </button>
-          ))
-        }
-      </Pop>
-      <Btn icon={Bold} label="Bold (Ctrl+B)" on={states.bold} onClick={() => run('bold')} />
-      <Btn icon={Italic} label="Italic (Ctrl+I)" on={states.italic} onClick={() => run('italic')} />
-      <Btn icon={Underline} label="Underline (Ctrl+U)" on={states.underline} onClick={() => run('underline')} />
-      <Btn icon={Strikethrough} label="Strikethrough" on={states.strike} onClick={() => run('strikeThrough')} />
-      <Pop label="Text colour" trigger={<Baseline className="h-4 w-4" />}>
-        {(close) => (
-          <Swatches
-            list={TEXT_COLORS}
-            onPick={(c) => {
-              run('foreColor', c || '#e4e4e7')
-              close()
-            }}
-            text
-          />
-        )}
-      </Pop>
-      <Pop label="Highlight" trigger={<Highlighter className="h-4 w-4" />}>
-        {(close) => (
-          <Swatches
-            list={HIGHLIGHTS}
-            onPick={(c) => {
-              run('hiliteColor', c)
-              close()
-            }}
-          />
-        )}
-      </Pop>
-      <Sep />
-      <Btn icon={List} label="Bulleted list" onClick={() => run('insertUnorderedList')} />
-      <Btn icon={ListOrdered} label="Numbered list" onClick={() => run('insertOrderedList')} />
-      <Btn icon={Minus} label="Divider line" onClick={() => run('insertHorizontalRule')} />
-      <Pop label="Insert a table" trigger={<Table className="h-4 w-4" />}>
-        {(close) => (
-          <TablePicker
-            onPick={(r, c) => {
-              insertTable(r, c)
-              close()
-            }}
-          />
-        )}
-      </Pop>
-      {inTable && (
-        <>
-          <Sep />
-          <Btn icon={Rows3} label="Add a row below" onClick={() => table(addRow)} />
-          <Btn icon={Columns3} label="Add a column to the right" onClick={() => table(addColumn)} />
-          <TextBtn label="Remove this row" onClick={() => table(removeRow)}>
-            −Row
-          </TextBtn>
-          <TextBtn label="Remove this column" onClick={() => table(removeColumn)}>
-            −Col
-          </TextBtn>
-          <Btn icon={Trash2} label="Delete the table" onClick={() => table((c) => c.closest('table')?.remove())} danger />
-        </>
+          ))}
+        </div>
       )}
-      <Sep />
-      <Btn icon={Eraser} label="Clear formatting" onClick={() => run('removeFormat')} />
+
+      {tableAt && (
+        <div
+          role="toolbar"
+          aria-label="Table"
+          onMouseDown={(e) => e.preventDefault()}
+          style={{ left: Math.max(8, Math.min(tableAt.x - 220, window.innerWidth - 228)), top: Math.max(8, tableAt.y - 42) }}
+          className="animate-fade fixed z-[70] flex items-center gap-0.5 rounded-xl border border-white/10 bg-[#14161e]/95 p-1 shadow-xl shadow-black/50 backdrop-blur-xl"
+        >
+          <TBtn icon={Rows3} label="Add a row below" onClick={() => table(addRow)} />
+          <TBtn icon={Columns3} label="Add a column to the right" onClick={() => table(addColumn)} />
+          <button type="button" title="Remove this row" onClick={() => table(removeRow)} className="h-8 rounded-lg px-1.5 text-[11px] font-semibold text-zinc-300 hover:bg-white/[0.08] hover:text-white">
+            −Row
+          </button>
+          <button type="button" title="Remove this column" onClick={() => table(removeColumn)} className="h-8 rounded-lg px-1.5 text-[11px] font-semibold text-zinc-300 hover:bg-white/[0.08] hover:text-white">
+            −Col
+          </button>
+          <TBtn icon={Trash2} label="Delete the table" onClick={() => table((c) => c.closest('table')?.remove())} />
+        </div>
+      )}
     </div>
   )
 }
 
-const Sep = () => <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-white/[0.08]" />
-
-function Btn({ icon: Icon, label, onClick, on, danger }: { icon: LucideIcon; label: string; onClick: () => void; on?: boolean; danger?: boolean }) {
+function TBtn({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-pressed={on}
-      onClick={onClick}
-      className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition ${
-        on ? 'bg-indigo-500/20 text-indigo-200' : danger ? 'text-zinc-400 hover:bg-rose-500/15 hover:text-rose-300' : 'text-zinc-400 hover:bg-white/[0.07] hover:text-white'
-      }`}
-    >
+    <button type="button" title={label} aria-label={label} onClick={onClick} className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition hover:bg-white/[0.08] hover:text-white">
       <Icon className="h-4 w-4" />
     </button>
   )
 }
 
-function TextBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" title={label} aria-label={label} onClick={onClick} className="h-8 shrink-0 rounded-lg px-1.5 text-[11px] font-semibold text-zinc-400 transition hover:bg-white/[0.07] hover:text-white">
-      {children}
-    </button>
-  )
+/** Focuses a writing area with the caret at its end (a click on empty space in a section). */
+export function focusEnd(el: HTMLElement) {
+  el.focus()
+  caretIn(el)
 }
 
-/** A toolbar button that opens a small panel under it. */
-function Pop({ label, trigger, children }: { label: string; trigger: ReactNode; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
-  const btn = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
-      // Its own button toggles it (on click); inside the panel stays open.
-      if (e.type !== 'keydown' && (panel.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node))) return
-      setOpen(false)
+// ---- The "/" menu ----
+
+type SlashOption = { label: string; icon: LucideIcon; keys: string; run: () => void }
+const exec = (cmd: string, arg?: string) => document.execCommand(cmd, false, arg)
+const SLASH: SlashOption[] = [
+  { label: 'Heading', icon: Heading1, keys: 'h1 title', run: () => exec('formatBlock', '<h2>') },
+  { label: 'Subheading', icon: Heading2, keys: 'h2 h3 sub', run: () => exec('formatBlock', '<h3>') },
+  { label: 'Normal text', icon: Pilcrow, keys: 'text p', run: () => exec('formatBlock', '<div>') },
+  { label: 'Bulleted list', icon: List, keys: 'ul bullet', run: () => exec('insertUnorderedList') },
+  { label: 'Numbered list', icon: ListOrdered, keys: 'ol number', run: () => exec('insertOrderedList') },
+  {
+    label: 'Table',
+    icon: Table,
+    keys: 'grid',
+    run: () => {
+      const r = '<tr>' + '<td><br></td>'.repeat(3) + '</tr>'
+      exec('insertHTML', `<table><tbody>${r.repeat(3)}</tbody></table><div><br></div>`)
+    },
+  },
+  { label: 'Divider', icon: Minus, keys: 'hr line', run: () => exec('insertHorizontalRule') },
+]
+
+// ---- Lines, tables and the caret ----
+
+const LINE_TAGS = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'LI', 'TD', 'TH', 'BLOCKQUOTE'])
+
+/** The line the caret is on: the nearest block inside the area (or the area itself). */
+function lineOf(root: HTMLElement, node: Node): HTMLElement {
+  let el: HTMLElement | null = node instanceof HTMLElement ? node : node.parentElement
+  while (el && el !== root && !LINE_TAGS.has(el.tagName)) el = el.parentElement
+  return el ?? root
+}
+/** Text, without time stamps. */
+function textOf(el: HTMLElement) {
+  let t = ''
+  const walk = (n: Node) => {
+    for (const c of n.childNodes) {
+      if (c instanceof HTMLElement && c.classList.contains('jr-stamp')) continue
+      if (c.nodeType === Node.TEXT_NODE) t += c.textContent
+      else walk(c)
     }
-    window.addEventListener('pointerdown', close)
-    window.addEventListener('keydown', close)
-    window.addEventListener('scroll', close, true)
-    return () => {
-      window.removeEventListener('pointerdown', close)
-      window.removeEventListener('keydown', close)
-      window.removeEventListener('scroll', close, true)
-    }
-  }, [open])
-  return (
-    <>
-      <button
-        ref={btn}
-        type="button"
-        title={label}
-        aria-label={label}
-        aria-expanded={open}
-        onClick={() => {
-          const r = btn.current!.getBoundingClientRect()
-          setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 228)), top: r.bottom + 6 })
-          setOpen((o) => !o)
-        }}
-        className={`grid h-8 min-w-8 shrink-0 place-items-center rounded-lg transition ${open ? 'bg-white/[0.08] text-white' : 'text-zinc-400 hover:bg-white/[0.07] hover:text-white'}`}
-      >
-        {trigger}
-      </button>
-      {open && pos && (
-        <div
-          ref={panel}
-          style={{ left: pos.left, top: pos.top }}
-          className="animate-fade fixed z-[70] w-[220px] rounded-xl border border-white/10 bg-[#12141b] p-1.5 shadow-2xl shadow-black/60"
-        >
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </>
-  )
+  }
+  walk(el)
+  return t.replace(/ /g, ' ').trim()
 }
-
-function Swatches({ list, onPick, text }: { list: readonly (readonly [string, string])[]; onPick: (c: string) => void; text?: boolean }) {
-  return (
-    <div className="grid grid-cols-4 gap-1.5 p-1">
-      {list.map(([name, c]) => (
-        <button
-          key={name}
-          type="button"
-          title={name}
-          aria-label={name}
-          onClick={() => onPick(c)}
-          className="grid h-10 place-items-center rounded-lg border border-white/10 transition hover:scale-105 hover:border-white/30"
-          style={text ? undefined : { background: c === 'transparent' ? undefined : c }}
-        >
-          {text ? (
-            <span className="text-base font-bold" style={{ color: c || '#e4e4e7' }}>
-              A
-            </span>
-          ) : c === 'transparent' ? (
-            <span className="text-[10px] text-zinc-400">None</span>
-          ) : null}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void }) {
-  const [hover, setHover] = useState<[number, number]>([3, 3])
-  return (
-    <div className="p-1">
-      <div className="grid grid-cols-6 gap-1" onMouseLeave={() => setHover([3, 3])}>
-        {Array.from({ length: 36 }, (_, i) => {
-          const r = Math.floor(i / 6) + 1
-          const c = (i % 6) + 1
-          const on = r <= hover[0] && c <= hover[1]
-          return (
-            <button
-              key={i}
-              type="button"
-              aria-label={`${r} by ${c}`}
-              onMouseEnter={() => setHover([r, c])}
-              onFocus={() => setHover([r, c])}
-              onClick={() => onPick(r, c)}
-              className={`h-7 rounded-md border transition ${on ? 'border-indigo-400/60 bg-indigo-500/25' : 'border-white/10 bg-white/[0.03]'}`}
-            />
-          )
-        })}
-      </div>
-      <p className="mt-1.5 text-center text-[12px] text-zinc-400">
-        {hover[0]} × {hover[1]} table
-      </p>
-    </div>
-  )
-}
-
-// ---- Tables ----
 
 function cellOf(node: Node | null): HTMLTableCellElement | null {
   const el = node instanceof Element ? node : node?.parentElement
   return (el?.closest('td,th') as HTMLTableCellElement | null) ?? null
 }
-function caretIn(el: HTMLElement) {
+function caretIn(el: HTMLElement, start = false) {
   const r = document.createRange()
   r.selectNodeContents(el)
-  r.collapse(false)
+  r.collapse(start)
   const sel = window.getSelection()
   sel?.removeAllRanges()
   sel?.addRange(r)
@@ -526,93 +365,70 @@ function removeColumn(cell: HTMLTableCellElement) {
 
 // ---- Time stamps ----
 
+/** "11:03am" (or "23:03" on a 24-hour clock). */
+function timeLabel(at: number) {
+  const d = new Date(at)
+  const m = String(d.getMinutes()).padStart(2, '0')
+  if (live.clock === '24') return `${String(d.getHours()).padStart(2, '0')}:${m}`
+  return `${d.getHours() % 12 || 12}:${m}${d.getHours() < 12 ? 'am' : 'pm'}`
+}
+
+/** The time at the start of a line, "11:03am," (it can't be typed into; Backspace removes it whole). */
 function stampEl(at: number) {
-  const el = document.createElement('div')
+  const el = document.createElement('span')
   el.className = 'jr-stamp'
   el.contentEditable = 'false'
   el.dataset.t = new Date(at).toISOString()
-  el.textContent = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: live.clock === '12' })
+  el.textContent = `${timeLabel(at)},`
   return el
-}
-const newLine = () => {
-  const d = document.createElement('div')
-  d.appendChild(document.createElement('br'))
-  return d
 }
 
 /**
- * Puts the time above the writing about to be typed. Returns true when it also put that writing in itself (the caret was
- * at the end of earlier writing: the new writing starts on its own line, under the time), so the browser shouldn't.
+ * Starts the writing about to be typed with the time. Returns true when it also put the typed text in itself (so the
+ * browser shouldn't): on an empty line the line becomes "11:03am, " + the text; at the end of earlier writing, the new
+ * writing starts a line of its own. In the middle of earlier writing (an edit), in a heading or a table: no time.
  */
 function addStamp(root: HTMLElement, e: InputEvent | null): boolean {
   const sel = window.getSelection()
-  if (!sel?.rangeCount || !root.contains(sel.anchorNode)) return false
+  if (!sel?.rangeCount || !sel.anchorNode || !root.contains(sel.anchorNode)) return false
   const now = Date.now()
-  let block: Node | null = sel.anchorNode
-  while (block && block.parentNode !== root) block = block.parentNode
-  // Caret right in the box (it's empty, or between blocks).
-  if ((!block || block === root) && !(e && !e.cancelable)) {
-    const line = newLine()
-    const at = root.childNodes[sel.anchorOffset] ?? null
-    root.insertBefore(stampEl(now), at)
-    root.insertBefore(line, at)
-    caretIn(line)
-    return finish(line, e)
-  }
-  if (!block || block === root) {
-    root.insertBefore(stampEl(now), root.childNodes[sel.anchorOffset] ?? null)
-    return false
-  }
-  if (block.nodeType === Node.TEXT_NODE) {
+  let line = lineOf(root, sel.anchorNode)
+  // Writing straight in the area (no line yet): it gets one.
+  if (line === root) {
     const wrap = document.createElement('div')
-    const offset = sel.anchorOffset
-    root.replaceChild(wrap, block)
-    wrap.appendChild(block)
-    const r = document.createRange()
-    r.setStart(block, offset)
-    r.collapse(true)
-    sel.removeAllRanges()
-    sel.addRange(r)
-    block = wrap
+    const at = sel.anchorNode === root ? (root.childNodes[sel.anchorOffset] ?? null) : sel.anchorNode
+    if (at && at.nodeType === Node.TEXT_NODE && at.parentNode === root) {
+      const offset = sel.anchorOffset
+      root.replaceChild(wrap, at)
+      wrap.appendChild(at)
+      const r = document.createRange()
+      r.setStart(at, offset)
+      r.collapse(true)
+      sel.removeAllRanges()
+      sel.addRange(r)
+    } else {
+      wrap.appendChild(document.createElement('br'))
+      root.insertBefore(wrap, at && at.parentNode === root ? at : null)
+      caretIn(wrap, true)
+    }
+    line = wrap
   }
-  const el = block as HTMLElement
-  if (el.classList?.contains('jr-stamp')) return false
-  // Writing in a table or list: the time goes above it once, not inside it.
-  if (el.tagName === 'TABLE' || el.tagName === 'UL' || el.tagName === 'OL') {
-    if (!(el.previousElementSibling as HTMLElement | null)?.classList.contains('jr-stamp')) root.insertBefore(stampEl(now), el)
-    return false
-  }
-  if (!(el.textContent ?? '').trim()) {
-    const prev = el.previousElementSibling as HTMLElement | null
-    if (prev?.classList.contains('jr-stamp')) prev.replaceWith(stampEl(now))
-    else root.insertBefore(stampEl(now), el)
-    return false
-  }
-  if (e && !e.cancelable) {
-    // Typing a word on a phone keyboard can't be taken over: the time goes above, without moving the caret.
-    if (!(el.previousElementSibling as HTMLElement | null)?.classList.contains('jr-stamp')) root.insertBefore(stampEl(now), el)
-    return false
-  }
-  if (atEnd(el, sel)) {
-    const line = newLine()
-    el.after(stampEl(now), line)
-    caretIn(line)
-    return finish(line, e)
-  }
-  // In the middle of earlier writing: that's an edit, so no time.
-  return false
-}
+  if (/^H\d$/.test(line.tagName) || line.tagName === 'TD' || line.tagName === 'TH') return false
+  if (line.querySelector('.jr-stamp')) return false
+  const typed = e && e.cancelable && e.inputType === 'insertText' && e.data ? e.data : null
 
-/** After a new line was made for the writing: puts the typed text in it, when the browser allows taking it over. */
-function finish(line: HTMLElement, e: InputEvent | null): boolean {
-  if (!e || !e.cancelable) return false
-  if (e.inputType === 'insertText' && e.data) {
-    line.textContent = e.data
+  if (!textOf(line)) {
+    line.replaceChildren(stampEl(now), document.createTextNode(` ${typed ?? ''}`))
     caretIn(line)
-    return true
+    return !!typed
   }
-  // Enter: the new line is already there.
-  return e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak'
+  if (!typed || !atEnd(line, sel)) return false
+  // At the end of earlier writing: the new writing starts a line of its own.
+  const next = document.createElement(line.tagName === 'LI' ? 'li' : 'div')
+  next.append(stampEl(now), document.createTextNode(` ${typed}`))
+  line.after(next)
+  caretIn(next)
+  return true
 }
 
 function atEnd(el: HTMLElement, sel: Selection) {
@@ -622,7 +438,7 @@ function atEnd(el: HTMLElement, sel: Selection) {
   return !r.toString().trim()
 }
 
-const isBlank = (el: HTMLElement) => !(el.textContent ?? '').trim() && !el.querySelector('table,hr')
+const isBlank = (el: HTMLElement) => !textOf(el) && !el.querySelector('table,hr')
 
 // ---- Cleaning ----
 
@@ -631,7 +447,7 @@ const DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'M
 const STYLES = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'text-align']
 const SAFE_VALUE = /^[#\w\s(),.%-]+$/
 
-/** HTML cut down to what the writing boxes use. `pasted`: colours and sizes from elsewhere are dropped too (they'd clash with the page). */
+/** HTML cut down to what the journal uses. `pasted`: colours and sizes from elsewhere are dropped too (they'd clash with the page). */
 export function cleanHtml(html: string, pasted = false): string {
   if (!html) return ''
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
@@ -652,7 +468,7 @@ export function cleanHtml(html: string, pasted = false): string {
         node.replaceWith(...node.childNodes)
         continue
       }
-      const stamp = tag === 'DIV' && node.classList.contains('jr-stamp') && !pasted
+      const stamp = (tag === 'DIV' || tag === 'SPAN') && node.classList.contains('jr-stamp') && !pasted
       const style = (node as HTMLElement).style
       const keptStyle: string[] = []
       if (!pasted)
@@ -684,3 +500,6 @@ export function cleanHtml(html: string, pasted = false): string {
   walk(doc.body)
   return doc.body.innerHTML
 }
+
+/** A heading's text as HTML: headings saved before they could be formatted are plain text. */
+export const titleHtml = (v: string) => (/<[a-z][^>]*>/i.test(v) ? cleanHtml(v) : v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'))
