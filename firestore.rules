@@ -67,6 +67,25 @@ service cloud.firestore {
         || (id.matches('^m-[0-9]{4}-[0-9]{2}$') && request.resource.data.keys().hasOnly(['days', 'updatedAt']))
       );
     }
+    // Earlier versions of a part of a day, replaced by a newer edit from another device (or that lost to one): kept for
+    // good. They can be added, never changed or deleted from the browser. The same version sent twice (a save tried
+    // again) is let through only if nothing but the time it was kept differs.
+    function validHistory(d) {
+      return d.keys().hasOnly(['day', 'field', 'value', 'edited', 'device', 'reason', 'keptAt'])
+        && d.keys().hasAll(['day', 'field', 'edited', 'reason', 'keptAt'])
+        && d.day is string && d.day.size() <= 10
+        && d.field is string && d.field.size() <= 20
+        && d.edited is number
+        && (!('device' in d) || (d.device is string && d.device.size() <= 40))
+        && d.reason in ['older', 'replaced']
+        && d.keptAt == request.time;
+    }
+    match /users/{uid}/journalHistory/{id} {
+      allow read: if isOwner(uid) && hasAccess(uid);
+      allow create: if isOwner(uid) && hasAccess(uid) && id.size() <= 80 && validHistory(request.resource.data);
+      allow update: if isOwner(uid) && hasAccess(uid) && validHistory(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['keptAt']);
+    }
 
     // Access record for each account. Users can read their own, and create it once to start the free trial,
     // with the start time set to "now" and nothing else. Only the payment webhook (server) changes it after that,

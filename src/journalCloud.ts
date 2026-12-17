@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   where,
   writeBatch,
@@ -26,6 +27,7 @@ import {
   DAY_FIELDS,
   DEFAULT_TEMPLATE,
   carryFrom,
+  emptyDay,
   parseDay,
   parseField,
   parseSummaries,
@@ -49,8 +51,13 @@ import {
  * - The format (headings and daily habits) is for today and the days after it. The first time it's changed on a day, the
  *   format from before is kept (journalMeta/f-YYYY-MM-DD: the format of the days before that one), so every past day
  *   keeps the headings and habits it had. A past day saved on its own day also keeps its own copy.
- * - Only the parts of a day that changed are written (merged), each with the time it was edited (`edited`), so two
- *   devices editing different parts never overwrite each other; for the same part, the newest edit wins.
+ * - Only the parts of a day that changed are written (merged), each with the time it was typed (`edited`), so two
+ *   devices editing different parts never overwrite each other. For the same part, the newest edit wins: every save is a
+ *   transaction that reads the cloud's copy first, so an edit made offline yesterday and sent today can't write over a
+ *   newer one from another device, and a day this device hasn't seen yet never gets its other parts overwritten.
+ * - Nothing is ever lost: when two devices changed the same part, the version that isn't kept (older, or overwritten by
+ *   a newer edit made without seeing it) is saved for good in users/{uid}/journalHistory (create-only in the rules: it
+ *   can't be changed or deleted from the browser), kept on this device first, and included in the backup download.
  * - Each part edited here is marked on this device until the cloud confirms it. Closing the tab, going offline, or the
  *   cloud turning the save down (no access, rules not published yet) loses nothing: the journal keeps working here, and
  *   everything marked is sent once the cloud takes it again (checked now and then, and when back online).
@@ -129,8 +136,82 @@ let warned = false
 const waiting = new Set<() => void>()
 
 const SAVE_DELAY = 700
-/** Days written in one go (a batch allows 500 writes: each day is one, plus its month). */
-const BATCH_DAYS = 200
+/** Days written in one go (a transaction allows 500 writes: each day is one, plus its month). */
+const BATCH_DAYS = 30
+/** Roughly how much text goes in one save (a request to the cloud can be at most 10 MiB). */
+const BATCH_BYTES = 4_000_000
+
+// ---- Earlier versions, never thrown away ----
+
+/** A version of a part of a day that a newer edit replaced (or that lost to one): kept for good. */
+type Archive = { day: string; field: string; value: unknown; edited: number; device: string; reason: 'older' | 'replaced' }
+/** This device, so the history says where each version came from. */
+const DEVICE = (() => {
+  try {
+    let d = localStorage.getItem('dz-device')
+    if (!d) localStorage.setItem('dz-device', (d = `${navigator.platform || 'web'}-${Math.random().toString(36).slice(2, 8)}`.slice(0, 40)))
+    return d
+  } catch {
+    return 'web'
+  }
+})()
+/** Earlier versions kept here and not in the cloud yet: id → version. */
+const archives = new Map<string, Archive>()
+const archivesSending = new Set<string>()
+/** The cloud turned the history down (rules not published yet): tried again after this time. */
+let historyWait = 0
+const historyRef = (id: string) => doc(db!, ...base(), 'journalHistory', id)
+
+const norm = (f: DayField, v: unknown) => JSON.stringify(parseField(f, v) ?? null)
+const blank = (f: DayField, v: unknown) => norm(f, v) === norm(f, emptyDay()[f])
+/** Parts worth keeping an earlier version of (not the time stamp or the format copy). */
+const KEEP = new Set<string>(['sleep', 'journal', 'grateful', 'todo', 'weekly', 'habitsDone', 'extra'])
+
+/**
+ * Keeps an earlier version for good: on this device at once, and in the cloud with the next save. The id comes from the
+ * version itself, so keeping the same one twice (a save tried again) makes no copy.
+ */
+function archive(day: string, field: string, value: unknown, edited: number, reason: Archive['reason']) {
+  if (!uid) return
+  if (field !== 'template' && (!KEEP.has(field) || blank(field as DayField, value))) return
+  const id = `${String(Math.max(0, Math.round(edited))).padStart(13, '0')}-${day}-${field}-${reason}`
+  if (archives.has(id)) return
+  const a: Archive = { day, field, value: value ?? null, edited, device: DEVICE, reason }
+  archives.set(id, a)
+  localPut(`${uid}:h:${id}`, { ...a, sent: 0 })
+}
+
+/** Sends the earlier versions kept here to the cloud (on their own, so a refusal never holds up the journal). */
+function sendHistory() {
+  if (!uid || !db || blocked || Date.now() < historyWait) return
+  const ids = [...archives.keys()].filter((id) => !archivesSending.has(id)).slice(0, 20)
+  if (!ids.length) return
+  const batch = writeBatch(db)
+  for (const id of ids) {
+    batch.set(historyRef(id), { ...archives.get(id)!, keptAt: serverTimestamp() })
+    archivesSending.add(id)
+  }
+  const me = uid
+  batch
+    .commit()
+    .then(() => {
+      if (uid !== me) return
+      for (const id of ids) {
+        const a = archives.get(id)
+        archivesSending.delete(id)
+        archives.delete(id)
+        if (a) localPut(`${me}:h:${id}`, { ...a, sent: 1 })
+      }
+      if (archives.size) setTimeout(sendHistory, 50)
+    })
+    .catch((e) => {
+      if (uid !== me) return
+      for (const id of ids) archivesSending.delete(id)
+      // Still kept on this device: tried again later.
+      historyWait = Date.now() + (denied(e) ? 10 * 60_000 : 30_000)
+      if (denied(e)) console.warn('Journal history: the cloud turned it down (publish firestore.rules). Kept on this device.')
+    })
+}
 
 const base = () => ['users', uid!] as const
 const dayRef = (key: string) => doc(db!, ...base(), 'journal', key)
@@ -262,6 +343,11 @@ async function boot(u: string) {
     formats.set(day, parseTemplate(r.t))
     formatsDirty.set(day, r.dirty)
   }
+  // Earlier versions the cloud never got: sent again.
+  for (const [id, r] of await localScan<Archive & { sent?: number }>(u, 'h')) {
+    if (uid !== u) return
+    if (!r.sent && !archives.has(id)) archives.set(id, { day: r.day, field: r.field, value: r.value, edited: r.edited, device: r.device, reason: r.reason })
+  }
   attachTemplate()
   void loadDay(todayKey())
   const ym = todayKey().slice(0, 7)
@@ -303,6 +389,9 @@ function stopJournal() {
   formatsDirty.clear()
   formatsSending.clear()
   formatChecked.clear()
+  archives.clear()
+  archivesSending.clear()
+  historyWait = 0
   blocked = false
   probeWait = 20_000
   clearTimeout(saveTimer)
@@ -512,7 +601,15 @@ function take(key: string, data: DocumentData, confirmed: boolean) {
   const cur = get().days[key]
   const p = pending.get(key)
   if (p) {
-    for (const [f, at] of p) if (!sent.has(`${key}|${f}`) && (edited[f] ?? 0) > at) p.delete(f)
+    for (const [f, at] of p)
+      if (!sent.has(`${key}|${f}`) && (edited[f] ?? 0) > at) {
+        // Another device edited this part later: theirs is shown, and the one typed here is kept in the history.
+        if (cur && norm(f, cur.day[f]) !== norm(f, data[f])) {
+          archive(key, f, cur.day[f], at, 'older')
+          lostHere(f)
+        }
+        p.delete(f)
+      }
     if (!p.size) pending.delete(key)
   }
   const day = { ...remote }
@@ -520,6 +617,17 @@ function take(key: string, data: DocumentData, confirmed: boolean) {
   if (!('template' in data) && !(cur && held(key, 'template'))) delete day.template
   set((s) => ({ days: { ...s.days, [key]: { day, exists: confirmed || !!cur?.exists, edited } } }))
   keepDay(key)
+}
+
+let lostWarned = 0
+/** An edit typed here lost to a newer one from another device: said once in a while (it's kept in the history). */
+function lostHere(f: string) {
+  if (Date.now() - lostWarned < 60_000) return
+  lostWarned = Date.now()
+  toast.notice(
+    `A newer edit from another device replaced the ${f === 'template' ? 'journal format' : `“${f}” part`} you changed here. Your version isn’t lost: it’s kept in the journal’s history (in the backup download).`,
+  )
+  void localFlush()
 }
 
 const parseEdited = (v: unknown): Record<string, number> =>
@@ -675,47 +783,31 @@ function save() {
     if (e) summarize(key, summaryOf(e.day, templateFor(key, s), touchedOf(key, e)))
   }
   if (blocked) return settle()
+  sendHistory()
   if (!unsent()) return settle()
 
-  const now = Date.now()
-  const batch = writeBatch(db)
-  const carried: [string, [DayField, number][]][] = []
-  const monthUpdates: Record<string, Record<string, Summary>> = {}
-
-  for (const [key, fields] of [...pending].slice(0, BATCH_DAYS)) {
+  // What goes in this save: the days waiting (up to a size the cloud takes in one go), the format, formats from before.
+  const jobs: { key: string; e: Entry; fields: [DayField, number][] }[] = []
+  let bytes = 0
+  for (const [key, fields] of pending) {
     const e = s.days[key]
     if (!e) {
       pending.delete(key)
       continue
     }
-    // A day's first save writes all of it, so it doesn't depend on the day it was made from.
-    const write = new Set<DayField>(e.exists ? fields.keys() : DAY_FIELDS)
-    const data: Record<string, unknown> = { updatedAt: serverTimestamp() }
-    if (key === today && templateKnown) {
-      data.template = s.template
-      write.delete('template')
-    }
-    for (const f of write) if (e.day[f] !== undefined) data[f] = e.day[f]
-    data.edited = Object.fromEntries([...fields.keys()].map((f) => [f, now]))
-    batch.set(dayRef(key), data, { merge: true })
-    ;(monthUpdates[key.slice(0, 7)] ??= {})[key.slice(8)] = summaryOf(e.day, templateFor(key, s), touchedOf(key, e))
-    carried.push([key, [...fields]])
+    const size = JSON.stringify(e.day).length * 2
+    if (jobs.length && (jobs.length >= BATCH_DAYS || bytes + size > BATCH_BYTES)) break
+    bytes += size
+    jobs.push({ key, e, fields: [...fields] })
   }
-  for (const [ym, days] of Object.entries(monthUpdates)) batch.set(monthRef(ym), { days, updatedAt: serverTimestamp() }, { merge: true })
-
   const tAt = templateAt
-  if (tAt) batch.set(templateRef(), { titles: s.template.titles, habits: s.template.habits, editedAt: tAt, since, updatedAt: serverTimestamp() })
-  // Formats from before a change (those not on their way already; at most 50 at a time).
-  const kept = [...formatsDirty].filter(([day]) => !formatsSending.has(day) && formats.has(day)).slice(0, 50)
-  for (const [day] of kept) {
-    const t = formats.get(day)!
-    batch.set(formatRef(day), { titles: t.titles, habits: t.habits, updatedAt: serverTimestamp() })
-    formatsSending.add(day)
-  }
-  if (!carried.length && !tAt && !kept.length) return settle()
+  const tpl = s.template
+  const tplKnown = templateKnown
+  const kept = [...formatsDirty].filter(([day]) => !formatsSending.has(day) && formats.has(day)).slice(0, 20)
+  if (!jobs.length && !tAt && !kept.length) return settle()
 
   // Sent: from "not sent" to "not confirmed".
-  for (const [key, fields] of carried) {
+  for (const { key, fields } of jobs) {
     pending.delete(key)
     for (const [f, at] of fields) {
       const k = `${key}|${f}`
@@ -727,12 +819,13 @@ function save() {
     templateAt = 0
     templateSent++
   }
+  for (const [day] of kept) formatsSending.add(day)
   const more = pending.size > 0 || [...formatsDirty.keys()].some((d) => !formatsSending.has(d) && formats.has(d))
   set({ status: navigator.onLine ? 'saving' : 'offline' })
 
   const me = uid
   const unsend = () => {
-    for (const [key, fields] of carried)
+    for (const { key, fields } of jobs)
       for (const [f] of fields) {
         const k = `${key}|${f}`
         const x = sent.get(k)
@@ -743,27 +836,97 @@ function save() {
     if (tAt) templateSent--
     for (const [day] of kept) formatsSending.delete(day)
   }
+
+  type Done = { key: string; merged: Record<string, unknown> }
   inflight++
-  batch
-    .commit()
-    .then(() => {
+  runTransaction(db, async (tx) => {
+    // Reads first (the cloud's copy of each day, and of the format), then the writes, all in one go.
+    const snaps = await Promise.all(jobs.map((j) => tx.get(dayRef(j.key))))
+    const tSnap = tAt ? await tx.get(templateRef()) : null
+    const done: Done[] = []
+    const lost: string[] = []
+    const months: Record<string, Record<string, Summary>> = {}
+
+    jobs.forEach(({ key, e, fields }, i) => {
+      const cloud = snaps[i].exists() ? snaps[i].data() : null
+      const cloudEdited = parseEdited(cloud?.edited)
+      const data: Record<string, unknown> = {}
+      const edited: Record<string, number> = {}
+      if (!cloud) {
+        // A day's first save writes all of it, so it doesn't depend on the day it was made from.
+        for (const f of DAY_FIELDS) if (e.day[f] !== undefined) data[f] = e.day[f]
+        for (const [f, at] of fields) edited[f] = at
+      } else {
+        // The day is in the cloud already: only the parts changed here, and only where this edit is the newest.
+        for (const [f, at] of fields) {
+          const theirs = cloudEdited[f] ?? 0
+          const differs = f in cloud && norm(f, cloud[f]) !== norm(f, e.day[f])
+          if (theirs > at) {
+            // Another device edited this part later: theirs stays, the one typed here goes in the history.
+            if (differs) {
+              archive(key, f, e.day[f], at, 'older')
+              lost.push(f)
+            }
+            continue
+          }
+          // This edit is newer, but another device changed this part since this one last saw it: theirs is kept too.
+          if (differs && theirs > (e.edited[f] ?? 0)) archive(key, f, cloud[f], theirs, 'replaced')
+          if (e.day[f] !== undefined) data[f] = e.day[f]
+          edited[f] = at
+        }
+      }
+      if (key === today && tplKnown) data.template = tpl
+      tx.set(dayRef(key), { ...data, edited, updatedAt: serverTimestamp() }, { merge: true })
+      const merged: Record<string, unknown> = { ...(cloud ?? {}), ...data, edited: { ...cloudEdited, ...edited } }
+      delete merged.updatedAt
+      done.push({ key, merged })
+      const touched = new Set([...Object.keys(merged.edited as object), ...(pending.get(key)?.keys() ?? [])])
+      ;(months[key.slice(0, 7)] ??= {})[key.slice(8)] = summaryOf(parseDay(merged), templateFor(key, s), touched)
+    })
+    for (const [ym, days] of Object.entries(months)) tx.set(monthRef(ym), { days, updatedAt: serverTimestamp() }, { merge: true })
+
+    // The format: the newest change wins too (the other is kept in the history).
+    let cloudTemplate: DocumentData | null = null
+    if (tAt) {
+      const cloudAt = tSnap?.exists() ? Number(tSnap.data().editedAt) || 0 : 0
+      if (cloudAt > tAt) {
+        cloudTemplate = tSnap!.data()!
+        archive('format', 'template', tpl, tAt, 'older')
+        lost.push('template')
+      } else tx.set(templateRef(), { titles: tpl.titles, habits: tpl.habits, editedAt: tAt, since, updatedAt: serverTimestamp() })
+    }
+    // Formats from before a change.
+    for (const [day] of kept) {
+      const t = formats.get(day)!
+      tx.set(formatRef(day), { titles: t.titles, habits: t.habits, updatedAt: serverTimestamp() })
+    }
+    // Earlier versions are on this device before anything in the cloud is replaced.
+    await localFlush()
+    return { done, lost, cloudTemplate }
+  })
+    .then(({ done, lost, cloudTemplate }) => {
       inflight--
       failures = 0
       if (uid !== me) return
       unsend()
-      set((st) => {
-        const days = { ...st.days }
-        for (const [key] of carried) if (days[key] && !days[key].exists) days[key] = { ...days[key], exists: true }
-        return { days }
-      })
-      for (const [key] of carried) keepDay(key)
-      if (tAt) keepTemplate(tAt)
+      // This device now matches the cloud (parts edited here since stay, as they're still waiting).
+      for (const { key, merged } of done) {
+        take(key, merged, true)
+        const e = get().days[key]
+        if (e) summarize(key, summaryOf(e.day, templateFor(key), touchedOf(key, e)))
+      }
+      if (cloudTemplate && !templateAt && !templateSent) {
+        set({ template: parseTemplate(cloudTemplate) })
+        keepTemplate(Number(cloudTemplate.editedAt) || 0)
+      } else if (tAt) keepTemplate(tAt)
       for (const [day, at] of kept) {
         const t = formats.get(day)
         if (formatsDirty.get(day) !== at || !t) continue
         formatsDirty.delete(day)
         localPut(`${me}:f:${day}`, { t, dirty: 0 } satisfies FormatRec)
       }
+      if (lost.length) lostHere(lost[0])
+      sendHistory()
       settle()
     })
     .catch((e) => {
@@ -772,7 +935,7 @@ function save() {
       if (uid !== me) return
       unsend()
       // Nothing is lost: the parts go back to "not sent" (still marked on this device), and are sent again later.
-      for (const [key, fields] of carried) {
+      for (const { key, fields } of jobs) {
         const p = pending.get(key) ?? new Map<DayField, number>()
         for (const [f, at] of fields) if (!p.has(f)) p.set(f, at)
         pending.set(key, p)
@@ -889,8 +1052,16 @@ export async function downloadJournal() {
   }
   for (const [day, r] of await localScan<FormatRec>(uid, 'f')) kept[day] ??= parseTemplate(r.t)
   for (const [day, t] of formats) kept[day] = t
+  // Every earlier version kept (replaced by a newer edit, on any device), from the cloud and this device.
+  const history: Record<string, Archive> = {}
+  try {
+    if (!blocked) for (const d of (await getDocs(collection(db, ...base(), 'journalHistory'))).docs) history[d.id] = d.data() as Archive
+  } catch (e) {
+    console.error(e)
+  }
+  for (const [id, r] of await localScan<Archive & { sent?: number }>(uid, 'h')) history[id] ??= { day: r.day, field: r.field, value: r.value, edited: r.edited, device: r.device, reason: r.reason }
   const n = Object.keys(days).length
-  const data = { app: 'dizayr-journal', version: 1, exportedAt: new Date().toISOString(), template: get().template, since, formats: kept, days }
+  const data = { app: 'dizayr-journal', version: 1, exportedAt: new Date().toISOString(), template: get().template, since, formats: kept, days, history }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
   a.download = `dizayr-journal-${todayKey()}.json`
