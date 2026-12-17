@@ -20,6 +20,7 @@ export function RichText({
   stamp,
   minHeight = 120,
   label,
+  day,
 }: {
   value: string
   onChange: (html: string, typedAt?: number) => void
@@ -28,6 +29,8 @@ export function RichText({
   stamp?: number
   minHeight?: number
   label: string
+  /** The journal day this area belongs to ("YYYY-MM-DD"): a time from any other day shows its date too, "Dec 18, 11:03am," */
+  day?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const last = useRef<string>(value)
@@ -184,6 +187,7 @@ export function RichText({
         aria-multiline
         aria-label={label}
         data-rich="block"
+        data-day={day}
         contentEditable
         suppressContentEditableWarning
         spellCheck
@@ -415,17 +419,31 @@ function timeLabel(at: number) {
 }
 
 /** A time at the start of a row: "11:03am,". Locked unless `locked` is false. It can't be typed into. */
-function stampEl(at: number, locked = true) {
+function stampEl(at: number, day: string | undefined, locked = true) {
   const el = document.createElement('span')
   el.className = 'jr-stamp'
   el.contentEditable = 'false'
   el.dataset.lock = locked ? '1' : '0'
-  setStampTime(el, at)
+  setStampTime(el, at, day)
   return el
 }
-function setStampTime(el: HTMLElement, at: number) {
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/**
+ * "11:03am," on its own day's page. Written on another day's page (catching up on yesterday, say), the date goes first:
+ * "Dec 18, 11:03am," (and the year, when that's different too).
+ */
+function stampLabel(at: number, day: string | undefined) {
+  const d = new Date(at)
+  const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  if (!day || key === day) return `${timeLabel(at)},`
+  const date = `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}${key.slice(0, 4) !== day.slice(0, 4) ? ` ${d.getFullYear()}` : ''}`
+  return `${date}, ${timeLabel(at)},`
+}
+/** Sets a time (its page's day is taken from the writing area it's in, unless given). */
+function setStampTime(el: HTMLElement, at: number, day?: string) {
   el.dataset.t = new Date(at).toISOString()
-  el.textContent = `${timeLabel(at)},`
+  el.textContent = stampLabel(at, day ?? el.closest<HTMLElement>('[data-day]')?.dataset.day)
 }
 const stampTime = (el: HTMLElement) => Date.parse(el.dataset.t ?? '') || 0
 const isLocked = (el: HTMLElement) => el.dataset.lock !== '0'
@@ -477,7 +495,7 @@ function stampRow(root: HTMLElement, row: HTMLElement) {
   if (!text || text.startsWith('/') || line.querySelector('.jr-stamp')) return
   const now = Date.now()
   if (now - latestStamp(root) < STAMP_GAP) return
-  line.prepend(stampEl(now))
+  line.prepend(stampEl(now, root.dataset.day))
 }
 
 /** An unlocked time on the row being typed on moves to now. */
@@ -511,7 +529,7 @@ function StampMenu({ at, change, close }: { at: { el: HTMLElement; x: number; y:
     >
       <p className="flex items-center gap-1.5 px-2.5 pb-1 pt-1.5 text-[11px] text-zinc-500">
         {locked ? <Lock className="h-3 w-3" /> : <LockOpen className="h-3 w-3 text-amber-300" />}
-        {locked ? `Locked at ${timeLabel(t.getTime())}` : 'Unlocked: follows your typing on this row'}
+        {locked ? `Locked at ${stampLabel(t.getTime(), st.closest<HTMLElement>('[data-day]')?.dataset.day).slice(0, -1)}` : 'Unlocked: follows your typing on this row'}
       </p>
       {locked ? (
         <button type="button" role="menuitem" className={item} onClick={() => act((x) => (x.dataset.lock = '0'))}>

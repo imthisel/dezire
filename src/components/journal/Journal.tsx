@@ -755,6 +755,7 @@ function DayPages({ day, today, calendar, go }: { day: string; today: string; ca
           <RichText
             key={`${day}-j`}
             label="Journal"
+            day={day}
             value={d.journal}
             stamp={d.typedAt}
             onChange={(journal, typedAt) => edit({ journal, ...(typedAt ? { typedAt } : {}) })}
