@@ -760,3 +760,32 @@ html[data-noglow] [class~="blur-[120px]"] { display: none; }
 @media (max-width: 639px) {
   .jr-editor table { table-layout: auto; }
 }
+
+/* Numbered writing (Grateful for): every line with something on it gets the next number, 1. 2. 3. */
+.jr-numbered { counter-reset: jr-n; }
+.jr-numbered > div:not(.jr-stamp),
+.jr-numbered > p {
+  position: relative;
+  padding-left: 1.9em;
+  counter-increment: jr-n;
+}
+.jr-numbered > div:not(.jr-stamp)::before,
+.jr-numbered > p::before {
+  content: counter(jr-n) ".";
+  position: absolute;
+  left: 0;
+  width: 1.4em;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-rose-300, #fda4af);
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* A blank line gets no number (and doesn't count), so the list stays 1, 2, 3 */
+.jr-numbered > div:has(> br:only-child)::before,
+.jr-numbered > p:has(> br:only-child)::before { content: none; }
+.jr-numbered > div:has(> br:only-child),
+.jr-numbered > p:has(> br:only-child) { counter-increment: none; }
+/* The line being started shows the number it will get */
+.jr-numbered:focus-within > div:has(> br:only-child):last-child::before { content: counter(jr-n, decimal) "."; opacity: 0; }

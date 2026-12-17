@@ -21,6 +21,7 @@ export function RichText({
   minHeight = 120,
   label,
   day,
+  numbered,
 }: {
   value: string
   onChange: (html: string, typedAt?: number) => void
@@ -31,6 +32,8 @@ export function RichText({
   label: string
   /** The journal day this area belongs to ("YYYY-MM-DD"): a time from any other day shows its date too, "Dec 18, 11:03am," */
   day?: string
+  /** Each line is numbered by itself: 1, 2, 3… (blank lines are skipped) */
+  numbered?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const last = useRef<string>(value)
@@ -177,7 +180,8 @@ export function RichText({
   return (
     <div className="relative">
       {empty && placeholder && (
-        <p aria-hidden className="pointer-events-none absolute left-0 top-0 select-none text-[15px] leading-relaxed text-zinc-600">
+        <p aria-hidden className={`pointer-events-none absolute top-0 select-none text-[15px] leading-relaxed text-zinc-600 ${numbered ? 'left-[1.9em]' : 'left-0'}`}>
+          {numbered && <span className="absolute -left-[1.9em] w-[1.4em] text-right font-semibold text-rose-300/50">1.</span>}
           {placeholder}
         </p>
       )}
@@ -191,7 +195,17 @@ export function RichText({
         contentEditable
         suppressContentEditableWarning
         spellCheck
+        onFocus={() => {
+          // A numbered list starts with its first row, so the first line gets its number too.
+          const el = ref.current
+          if (!numbered || !el || el.firstElementChild || textOf(el)) return
+          el.innerHTML = '<div><br></div>'
+          const row = el.querySelector(":scope > div")
+          if (row instanceof HTMLElement) caretIn(row, true)
+        }}
         onInput={() => {
+          // Writing typed straight in the area goes in a row, so it gets its number.
+          if (numbered && ref.current && [...ref.current.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) wrapLoose(ref.current)
           afterTyping()
           emit()
           checkSlash()
@@ -252,7 +266,7 @@ export function RichText({
           if (next) caretIn(next)
         }}
         style={{ minHeight }}
-        className="jr-editor text-[15px] leading-relaxed text-zinc-100 outline-none"
+        className={`jr-editor text-[15px] leading-relaxed text-zinc-100 outline-none ${numbered ? 'jr-numbered' : ''}`}
       />
 
       {slash && options.length > 0 && (
@@ -317,7 +331,9 @@ function TBtn({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string;
 /** Focuses a writing area with the caret at its end (a click on empty space in a section). */
 export function focusEnd(el: HTMLElement) {
   el.focus()
-  caretIn(el)
+  // Into the last line (not after it), so the typing joins it.
+  const last = el.lastElementChild as HTMLElement | null
+  caretIn(last && /^(DIV|P|H\d)$/.test(last.tagName) && !last.classList.contains('jr-stamp') ? last : el)
 }
 
 // ---- The "/" menu ----

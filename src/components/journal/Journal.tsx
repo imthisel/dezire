@@ -771,7 +771,7 @@ function DayPages({ day, today, calendar, go }: { day: string; today: string; ca
           <div data-write>
             <Title {...title('grateful')} size="h3" />
             <div className="mt-2">
-              <RichText key={`${day}-g`} label="Grateful for" value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Three things you’re grateful for today…" minHeight={120} />
+              <RichText key={`${day}-g`} label="Grateful for" numbered value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Something you’re grateful for today…" minHeight={120} />
             </div>
           </div>
           <div className="lg:border-l lg:border-white/[0.06] lg:pl-8">
