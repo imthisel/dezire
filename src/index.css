@@ -687,3 +687,31 @@ html[data-noglow] [class~="blur-[120px]"] { display: none; }
     padding-block: clamp(1.25rem, 4.5svh, 3.5rem);
   }
 }
+
+/* ---- Journal writing boxes (components/journal/RichText.tsx) ---- */
+.jr-editor { word-break: break-word; caret-color: var(--color-indigo-300); }
+.jr-editor h1, .jr-editor h2 { margin: 0.6em 0 0.25em; font-size: 1.35em; font-weight: 700; line-height: 1.3; color: #fff; }
+.jr-editor h3, .jr-editor h4 { margin: 0.5em 0 0.2em; font-size: 1.1em; font-weight: 600; line-height: 1.35; color: #f4f4f5; }
+.jr-editor > :first-child { margin-top: 0; }
+.jr-editor ul { list-style: disc; padding-left: 1.4em; margin: 0.25em 0; }
+.jr-editor ol { list-style: decimal; padding-left: 1.4em; margin: 0.25em 0; }
+.jr-editor li { margin: 0.1em 0; }
+.jr-editor blockquote { border-left: 3px solid rgb(255 255 255 / 0.15); padding-left: 0.8em; color: #a1a1aa; }
+.jr-editor hr { border: 0; border-top: 1px solid rgb(255 255 255 / 0.12); margin: 0.8em 0; }
+.jr-editor b, .jr-editor strong { font-weight: 700; color: #fff; }
+.jr-editor table { width: 100%; border-collapse: collapse; margin: 0.5em 0; table-layout: fixed; font-size: 0.95em; }
+.jr-editor td, .jr-editor th { border: 1px solid rgb(255 255 255 / 0.14); padding: 0.4em 0.6em; vertical-align: top; min-width: 3em; }
+.jr-editor tr:first-child td { background: rgb(255 255 255 / 0.03); }
+.jr-editor td:focus-within { background: rgb(91 140 255 / 0.07); }
+.jr-editor .jr-stamp {
+  display: inline-flex; align-items: center; gap: 0.35em;
+  margin: 0.7em 0 0.15em; padding: 0.05em 0.6em; border-radius: 999px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
+  color: var(--color-cyan-200, #a5f3fc); background: rgb(34 211 238 / 0.1); border: 1px solid rgb(34 211 238 / 0.2);
+  user-select: none; -webkit-user-select: none;
+}
+.jr-editor .jr-stamp::before { content: ''; width: 5px; height: 5px; border-radius: 999px; background: currentColor; opacity: 0.8; }
+.jr-editor > .jr-stamp:first-child { margin-top: 0; }
+@media (max-width: 639px) {
+  .jr-editor table { table-layout: auto; }
+}

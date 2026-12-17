@@ -42,6 +42,7 @@ import { useBackgroundJobs } from './reminders'
 import { startSettingsNav } from './settingsNav'
 import { Settings } from './components/settings/Settings'
 import { Help } from './components/Help'
+import { Journal } from './components/journal/Journal'
 
 export default function App() {
   return (
@@ -115,6 +116,7 @@ function page(view: View, needs: boolean) {
   if (view === 'forward') return <LookingForward />
   if (view === 'school') return <School />
   if (view === 'grades') return <Grades />
+  if (view === 'journal') return <Journal />
   if (view === 'help') return <Help />
   if (view === 'settings') return <Settings />
   if (needs) return <NeedsPage />

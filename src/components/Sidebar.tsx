@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Award, CalendarCheck, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Award, BedDouble, CalendarCheck, Heart, NotebookPen, PenLine, Repeat, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
 import { modeKind } from '../lib/needs'
 import { CopyModeModal, ModesModal, enterKind, lastMode, modeFor } from './Modes'
 import type { ModeKind } from '../lib/types'
@@ -27,6 +27,9 @@ import { useSchoolView } from '../lib/schoolView'
 import type { IncomeSource } from '../lib/types'
 import { BrandLogo } from './BrandLogo'
 import { ICON_LOOKS, type IconLook } from '../lib/sideColors'
+import { JOURNAL_TODAY_EVENT } from './journal/Journal'
+import { useJournal } from '../journalCloud'
+import { hoursLabel } from '../lib/journal'
 
 /** Wide screens keep the sidebar docked on the left; smaller ones slide it over the page. */
 export const useDocked = () => useMedia('(min-width: 1024px)')
@@ -67,6 +70,8 @@ export function Sidebar() {
   const today = todayKey()
   const dueToday = useStore((s) => s.tasks.filter((t) => !isEvent(t) && happensOn(t, today) && !isDoneOn(t, today)).length)
   const nextForward = useNextForward()
+  // Journal: today's habits and sleep, once the journal has them.
+  const journalToday = useJournal((s) => s.months[today.slice(0, 7)]?.[today.slice(8)])
   // School: tasks that are late, else due in the next three days (a "late,soon" string, so it only redraws on a real change).
   const [schoolLate, schoolSoon] = useStore((s) => {
     const open = new Set(s.school.columns.filter((c) => c.role === 'open').map((c) => c.id))
@@ -276,6 +281,52 @@ export function Sidebar() {
             </button>
           </KindSection>
         ),
+    journal: !hiddenNav.includes('journal') && (
+          <KindSection
+            kind="journal"
+            on={active === 'journal'}
+            mode={
+              journalToday && journalToday.ht > 0
+                ? `${journalToday.hd}/${journalToday.ht} habits done today`
+                : journalToday && journalToday.s >= 0
+                  ? `Slept ${hoursLabel(journalToday.s)}`
+                  : 'Sleep, writing and habits'
+            }
+          >
+            <Link
+              icon={NotebookPen}
+              label="Today’s page"
+              on={active === 'journal'}
+              onClick={() => {
+                window.dispatchEvent(new Event(JOURNAL_TODAY_EVENT))
+                goTo('journal')
+              }}
+            />
+            <ul className="ml-[1.4rem] mt-1 space-y-0.5 border-l border-white/[0.07] pl-2">
+              {(
+                [
+                  ['journal-calendar', CalendarDays, 'Calendar', undefined],
+                  ['journal-sleep', BedDouble, 'Sleep tracker', journalToday && journalToday.s >= 0 ? hoursLabel(journalToday.s) : undefined],
+                  ['journal-write', PenLine, 'Journal', undefined],
+                  ['journal-goals', Heart, 'Grateful + goals', undefined],
+                  ['journal-habits', Repeat, 'Daily habits', journalToday && journalToday.ht > 0 ? `${journalToday.hd}/${journalToday.ht}` : undefined],
+                  ['journal-extra', Sparkles, 'Extras', undefined],
+                ] as const
+              ).map(([id, Icon, label, note]) => (
+                <li key={id}>
+                  <button
+                    onClick={() => goTo(id)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-zinc-400 transition hover:bg-white/5 hover:text-white"
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{label}</span>
+                    {note && <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">{note}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </KindSection>
+        ),
     school: !hiddenNav.includes('school') && (
           <KindSection
             kind="school"
@@ -476,13 +527,14 @@ export function Sidebar() {
 
 
 /** The sidebar's fold-open blocks: Wants and Needs, the Income plan (which serves both), Time, School, and Spending. */
-type FoldKind = ModeKind | 'plan' | 'time' | 'school' | 'money'
+type FoldKind = ModeKind | 'plan' | 'time' | 'journal' | 'school' | 'money'
 
 const KIND_LOOK: Record<FoldKind, { title: string; icon: typeof Flag; block: SideBlock }> = {
   wants: { title: 'Wants', icon: Sparkles, block: 'wants' },
   needs: { title: 'Needs', icon: ShoppingBasket, block: 'needs' },
   plan: { title: 'Income plan', icon: Rocket, block: 'plan' },
   time: { title: 'Time', icon: CalendarCheck, block: 'calendar' },
+  journal: { title: 'Journal', icon: NotebookPen, block: 'journal' },
   school: { title: 'School', icon: GraduationCap, block: 'school' },
   money: { title: 'Spending', icon: Receipt, block: 'expenses' },
 }
@@ -551,7 +603,7 @@ function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: 
               {on && <span aria-label="In use" title="In use" className={`h-1.5 w-1.5 rounded-full ${look.dot}`} />}
             </span>
             {mode && (
-              <span title={kind === 'plan' || kind === 'time' || kind === 'school' || kind === 'money' ? mode : on ? `In use: ${mode}` : `Opens ${mode}`} className="block truncate text-[11px] leading-tight text-zinc-500">
+              <span title={kind === 'plan' || kind === 'time' || kind === 'journal' || kind === 'school' || kind === 'money' ? mode : on ? `In use: ${mode}` : `Opens ${mode}`} className="block truncate text-[11px] leading-tight text-zinc-500">
                 {mode}
               </span>
             )}
@@ -662,6 +714,7 @@ export const BLOCK_LOOK: Record<SideBlock, { label: string; icon: typeof Flag }>
   needs: { label: 'Needs', icon: ShoppingBasket },
   plan: { label: 'Income plan', icon: Rocket },
   calendar: { label: 'Time', icon: CalendarCheck },
+  journal: { label: 'Journal', icon: NotebookPen },
   school: { label: 'School', icon: GraduationCap },
   expenses: { label: 'Spending', icon: Receipt },
 }
@@ -694,7 +747,7 @@ function Block({ id, index, dragId, setDragId, children }: { id: SideBlock; inde
 }
 
 /** Blocks that can be taken out of the menu, and the setting each uses (Wants and Needs always stay). */
-const HIDEABLE: Partial<Record<SideBlock, NavId>> = { plan: 'plan', calendar: 'calendar', school: 'school', expenses: 'expenses' }
+const HIDEABLE: Partial<Record<SideBlock, NavId>> = { plan: 'plan', calendar: 'calendar', journal: 'journal', school: 'school', expenses: 'expenses' }
 /** Parts inside Wants that can be taken out too. */
 const WANTS_PARTS: { id: NavId; label: string; icon: typeof Flag; tint: string }[] = [
   { id: 'life', label: 'Life goals', icon: Mountain, tint: 'bg-violet-400/15 text-violet-200' },
