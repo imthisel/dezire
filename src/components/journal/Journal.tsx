@@ -32,8 +32,8 @@ import { toast } from '../../toast'
 import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
-import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, JOURNAL_LAST_YEAR, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, startOfWeek, todayKey, weekOrder } from '../../lib/expenses'
+import { DEFAULT_TITLES, GOOD_SLEEP, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
 import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
@@ -111,7 +111,7 @@ export function Journal() {
       <FormatBubble />
       <Head day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} />
       {blocked && <SyncNotice today={today} />}
-      <DayPages day={day} today={today} calendar={<CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />} />
+      <DayPages day={day} today={today} go={go} calendar={<CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />} />
     </div>
   )
 }
@@ -715,7 +715,7 @@ function Stat({ label, value, sub, bar, icon: Icon }: { label: string; value: st
 
 // ---- The day's pages ----
 
-function DayPages({ day, today, calendar }: { day: string; today: string; calendar: ReactNode }) {
+function DayPages({ day, today, calendar, go }: { day: string; today: string; calendar: ReactNode; go: (k: string) => void }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
   if (!entry)
@@ -742,9 +742,10 @@ function DayPages({ day, today, calendar }: { day: string; today: string; calend
         </p>
       )}
 
-      <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-2">
+      {/* The calendar and sleep side by side, always the same height */}
+      <div className="grid items-stretch gap-4 sm:gap-6 xl:grid-cols-2">
         {calendar}
-        <SleepCard sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} />
+        <SleepCard day={day} today={today} go={go} sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} />
       </div>
 
       <Card id="journal-write" icon={PenLine} tint="from-indigo-400 to-violet-500">
@@ -806,7 +807,7 @@ function DayPages({ day, today, calendar }: { day: string; today: string; calend
   )
 }
 
-function Card({ id, icon: Icon, tint, children }: { id: string; icon: LucideIcon; tint: string; children: ReactNode }) {
+function Card({ id, icon: Icon, tint, fill, children }: { id: string; icon: LucideIcon; tint: string; fill?: boolean; children: ReactNode }) {
   return (
     <section
       id={id}
@@ -818,13 +819,13 @@ function Card({ id, icon: Icon, tint, children }: { id: string; icon: LucideIcon
         const area = (t.closest('[data-write]') ?? e.currentTarget).querySelector<HTMLElement>('[data-rich="block"]')
         if (area) focusEnd(area)
       }}
-      className={`${card} scroll-mt-20 p-4 sm:p-6 lg:p-8`}
+      className={`${card} scroll-mt-20 p-4 sm:p-6 lg:p-8 ${fill ? 'flex flex-col' : ''}`}
     >
-      <div className="flex gap-3">
+      <div className={`flex gap-3 ${fill ? 'flex-1' : ''}`}>
         <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${tint} text-white shadow-sm`}>
           <Icon className="h-4 w-4" strokeWidth={2.4} />
         </span>
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className={`min-w-0 flex-1 ${fill ? 'flex flex-col' : ''}`}>{children}</div>
       </div>
     </section>
   )
@@ -903,13 +904,15 @@ function Progress({ items }: { items: CheckItem[] }) {
 
 // ---- Sleep ----
 
-function SleepCard({ sleep, onChange, title }: { sleep: Sleep; onChange: (s: Sleep) => void; title: { value: string; onChange: (v: string) => void; fallback: string } }) {
+type TitleProps = { value: string; onChange: (v: string) => void; fallback: string }
+
+function SleepCard({ day, today, go, sleep, onChange, title }: { day: string; today: string; go: (k: string) => void; sleep: Sleep; onChange: (s: Sleep) => void; title: TitleProps }) {
   const night = nightMinutes(sleep)
   const naps = napMinutes(sleep)
   const total = totalSleep(sleep)
   const setNap = (id: string, patch: Partial<Sleep['naps'][number]>) => onChange({ ...sleep, naps: sleep.naps.map((n) => (n.id === id ? { ...n, ...patch } : n)) })
   return (
-    <Card id="journal-sleep" icon={BedDouble} tint="from-sky-400 to-indigo-500">
+    <Card id="journal-sleep" icon={BedDouble} tint="from-sky-400 to-indigo-500" fill>
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <Title {...title} size="lg" />
@@ -931,15 +934,14 @@ function SleepCard({ sleep, onChange, title }: { sleep: Sleep; onChange: (s: Sle
         <TimeField icon={Sun} label="Woke up" value={sleep.wake} onChange={(wake) => onChange({ ...sleep, wake })} />
       </div>
       {night !== null && (night < 60 || night > 16 * 60) && (
-        <p className="mt-2 text-[12px] text-amber-300/90">That’s {hoursLabel(night)} of sleep. Check AM / PM on the times.</p>
+        <p className="mt-2 text-[12px] text-amber-300/90">That’s {hoursLabel(night)} of sleep. Check am / pm on the times.</p>
       )}
 
       {sleep.naps.length > 0 && (
-        <div className="mt-4 space-y-2">
-          <p className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">Naps</p>
+        <div className="mt-3 space-y-2">
           {sleep.naps.map((n, i) => (
-            <div key={n.id} className="flex flex-wrap items-end gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5 sm:flex-nowrap">
-              <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+            <div key={n.id} className="flex items-end gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5">
+              <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                 <TimeField compact label={`Nap ${i + 1} started`} value={n.start} onChange={(start) => setNap(n.id, { start })} />
                 <TimeField compact label="Woke up" value={n.end} onChange={(end) => setNap(n.id, { end })} />
               </div>
@@ -959,35 +961,194 @@ function SleepCard({ sleep, onChange, title }: { sleep: Sleep; onChange: (s: Sle
       <button
         type="button"
         onClick={() => onChange({ ...sleep, naps: [...sleep.naps, { id: newId(), start: '', end: '' }] })}
-        className="mt-3 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-400 transition hover:bg-white/[0.05] hover:text-white"
+        className="mt-2 inline-flex items-center gap-2 self-start rounded-xl px-3 py-2 text-sm text-zinc-400 transition hover:bg-white/[0.05] hover:text-white"
       >
         <Plus className="h-4 w-4" /> Add a nap
       </button>
+
+      <SleepWeek day={day} today={today} go={go} />
     </Card>
   )
 }
 
-const nowTime = () => {
-  const d = new Date()
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+const QUALITY: Record<string, string> = {
+  Great: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200',
+  Good: 'border-sky-400/30 bg-sky-500/10 text-sky-200',
+  Fair: 'border-amber-400/30 bg-amber-500/10 text-amber-200',
+  Poor: 'border-rose-400/30 bg-rose-500/10 text-rose-200',
+}
+/** A night's bar colour: in the healthy range, a little off, or far off. */
+const barTone = (m: number) => (m >= GOOD_SLEEP[0] && m <= GOOD_SLEEP[1] ? 'from-emerald-500/70 to-emerald-300' : m >= 6 * 60 && m <= 10 * 60 ? 'from-sky-500/70 to-sky-300' : 'from-amber-500/70 to-amber-300')
+
+/** The week the day is in (the same row as on the calendar): a bar per night, and how the week's sleep went. */
+function SleepWeek({ day, today, go }: { day: string; today: string; go: (k: string) => void }) {
+  const start = startOfWeek(day)
+  const keys = Array.from({ length: 7 }, (_, i) => addDays(start, i))
+  const months = useJournal((s) => s.months)
+  const uid = useJournal((s) => s.uid)
+  // A week can reach into another year: that year's calendar is loaded too.
+  const otherYear = [keys[0], keys[6]].map((k) => Number(k.slice(0, 4))).find((y) => y !== Number(day.slice(0, 4)))
+  useEffect(() => (uid && otherYear ? watchYear(otherYear) : undefined), [uid, otherYear])
+
+  const nights = keys.map((k) => {
+    const s = months[k.slice(0, 7)]?.[k.slice(8)]
+    return s && s.s > 0 ? s.s : null
+  })
+  const beds = keys.map((k) => months[k.slice(0, 7)]?.[k.slice(8)]?.b ?? -1)
+  const week = sleepWeek(nights, beds)
+  const top = Math.max(10 * 60, ...nights.map((n) => n ?? 0))
+  const label = `${fromKey(keys[0]).getDate()} ${MONTHS_SHORT[fromKey(keys[0]).getMonth()]} – ${fromKey(keys[6]).getDate()} ${MONTHS_SHORT[fromKey(keys[6]).getMonth()]}`
+
+  return (
+    <div className="mt-auto pt-4">
+      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-zinc-100">This week’s sleep</p>
+            <p className="text-[11px] text-zinc-500">{label}</p>
+          </div>
+          {week && (
+            <span title={`Sleep score ${week.score} of 100`} className={`rounded-full border px-2.5 py-1 text-[12px] font-semibold ${QUALITY[week.label]}`}>
+              {week.label} · {week.score}
+            </span>
+          )}
+        </div>
+
+        {/* A bar per night: the band behind them is 7–9 hours */}
+        <div className="relative mt-3 h-28">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 rounded-md border-y border-dashed border-emerald-400/20 bg-emerald-400/[0.04]"
+            style={{ bottom: `calc(1.25rem + (100% - 2.25rem) * ${GOOD_SLEEP[0] / top})`, height: `calc((100% - 2.25rem) * ${(GOOD_SLEEP[1] - GOOD_SLEEP[0]) / top})` }}
+          />
+          <div className="relative grid h-full grid-cols-7 gap-1.5 sm:gap-2">
+            {keys.map((k, i) => {
+              const n = nights[i]
+              const on = k === day
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => go(k)}
+                  title={`${longDate(k)}${n ? ` · ${hoursLabel(n)}` : ' · not filled in'}`}
+                  aria-label={`${longDate(k)}${n ? `, slept ${hoursLabel(n)}` : ', no sleep filled in'}`}
+                  className="group flex min-w-0 flex-col items-center justify-end gap-1"
+                >
+                  <span className="h-3.5 text-[10px] leading-[14px] tabular-nums text-zinc-400 opacity-0 transition group-hover:opacity-100 sm:opacity-100">{n ? (n / 60).toFixed(n % 60 ? 1 : 0) : ''}</span>
+                  <span className="flex w-full flex-1 items-end justify-center">
+                    {n ? (
+                      <span className={`w-full max-w-7 rounded-md bg-gradient-to-t ${barTone(n)} transition group-hover:brightness-125 ${on ? 'ring-2 ring-white/70' : ''}`} style={{ height: `${Math.max(6, (n / top) * 100)}%` }} />
+                    ) : (
+                      <span className={`h-1.5 w-full max-w-7 rounded-full ${k > today ? 'bg-white/[0.04]' : 'bg-white/[0.1]'} ${on ? 'ring-2 ring-white/50' : ''}`} />
+                    )}
+                  </span>
+                  <span className={`h-4 text-[11px] font-semibold ${on ? 'text-white' : k === today ? 'text-cyan-200' : 'text-zinc-500'}`}>{WEEKDAYS[fromKey(k).getDay()].slice(0, 2)}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {week ? (
+          <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3 text-center">
+            <div>
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Average</dt>
+              <dd className="text-sm font-bold tabular-nums text-white">{hoursLabel(week.avg)}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">7–9h nights</dt>
+              <dd className="text-sm font-bold tabular-nums text-white">
+                {week.inRange} <span className="font-medium text-zinc-500">of {week.logged}</span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Bedtime</dt>
+              <dd className="text-sm font-bold text-white" title={week.spread !== null ? `Bedtimes vary by about ${hoursLabel(Math.max(5, week.spread))}` : undefined}>
+                {week.spread === null ? '—' : week.spread <= 30 ? 'Steady' : `±${hoursLabel(week.spread)}`}
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="mt-3 border-t border-white/[0.06] pt-3 text-center text-[12px] text-zinc-500">Fill in when you slept and woke up to see how your week went.</p>
+        )}
+      </div>
+    </div>
+  )
 }
 
+const HOURS_12 = Array.from({ length: 12 }, (_, i) => i + 1)
+const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5)
+/** The time now, to the nearest 5 minutes. */
+const nowTime = () => {
+  const d = new Date()
+  const t = Math.round((d.getHours() * 60 + d.getMinutes()) / 5) * 5 % 1440
+  return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`
+}
+
+/** A time picked in 5-minute steps: hour, minute (00, 05 … 55) and am / pm (or a 24-hour clock, as set in Settings). */
 function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: LucideIcon; label: string; value: string; onChange: (v: string) => void; compact?: boolean }) {
+  const clock = useStore((s) => s.prefs.clock)
+  const h = value ? Number(value.slice(0, 2)) : null
+  const m = value ? Number(value.slice(3, 5)) : null
+  // An empty time starts from a sensible one when any part is picked: 11pm for going to sleep, 7am otherwise.
+  const base = { h: h ?? (/sleep|nap/i.test(label) && !/woke/i.test(label) ? (/nap/i.test(label) ? 13 : 23) : 7), m: m ?? 0 }
+  const set = (hh: number, mm: number) => onChange(`${pad(((hh % 24) + 24) % 24)}:${pad(mm)}`)
+  const minutes = m !== null && m % 5 ? [...MINUTES, m].sort((a, b) => a - b) : MINUTES
+  const sel = 'h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-2 text-[15px] font-medium tabular-nums text-white outline-none transition hover:border-white/20 focus:border-indigo-400/50'
+
   return (
-    <label className={`block rounded-xl ${compact ? '' : 'border border-white/[0.07] bg-white/[0.02] p-3'}`}>
-      <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
+    <div className={`rounded-xl ${compact ? '' : 'border border-white/[0.07] bg-white/[0.02] p-3'}`}>
+      <p className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
         {Icon && <Icon className="h-3.5 w-3.5" />}
         {label}
-      </span>
-      <span className="mt-1.5 flex items-center gap-1.5">
-        <input
-          type="time"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-2.5 text-[15px] tabular-nums text-white outline-none [color-scheme:dark] focus:border-indigo-400/50"
-        />
+      </p>
+      <div role="group" aria-label={label} className="mt-1.5 flex items-center gap-1.5">
+        {clock === '12' ? (
+          <>
+            <select aria-label={`${label}: hour`} value={h === null ? '' : h % 12 || 12} onChange={(e) => set((Number(e.target.value) % 12) + (base.h >= 12 ? 12 : 0), base.m)} className={sel}>
+              {h === null && <option value="">--</option>}
+              {HOURS_12.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+            </select>
+            <select aria-label={`${label}: minutes`} value={m === null ? '' : m} onChange={(e) => set(base.h, Number(e.target.value))} className={sel}>
+              {m === null && <option value="">--</option>}
+              {minutes.map((x) => (
+                <option key={x} value={x}>
+                  {pad(x)}
+                </option>
+              ))}
+            </select>
+            <select aria-label={`${label}: am or pm`} value={h === null ? '' : h >= 12 ? 'pm' : 'am'} onChange={(e) => set((base.h % 12) + (e.target.value === 'pm' ? 12 : 0), base.m)} className={sel}>
+              {h === null && <option value="">--</option>}
+              <option value="am">am</option>
+              <option value="pm">pm</option>
+            </select>
+          </>
+        ) : (
+          <>
+            <select aria-label={`${label}: hour`} value={h === null ? '' : h} onChange={(e) => set(Number(e.target.value), base.m)} className={sel}>
+              {h === null && <option value="">--</option>}
+              {Array.from({ length: 24 }, (_, x) => (
+                <option key={x} value={x}>
+                  {pad(x)}
+                </option>
+              ))}
+            </select>
+            <select aria-label={`${label}: minutes`} value={m === null ? '' : m} onChange={(e) => set(base.h, Number(e.target.value))} className={sel}>
+              {m === null && <option value="">--</option>}
+              {minutes.map((x) => (
+                <option key={x} value={x}>
+                  {pad(x)}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         {!compact && (
-          <button type="button" onClick={() => onChange(nowTime())} title="Use the time now" className="h-10 shrink-0 rounded-lg border border-white/10 px-2.5 text-[12px] font-medium text-zinc-300 transition hover:bg-white/[0.06]">
+          <button type="button" onClick={() => onChange(nowTime())} title="Use the time now (to the nearest 5 minutes)" className="h-10 shrink-0 rounded-lg border border-white/10 px-2.5 text-[12px] font-medium text-zinc-300 transition hover:bg-white/[0.06]">
             Now
           </button>
         )}
@@ -996,8 +1157,8 @@ function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: Luc
             <X className="h-3.5 w-3.5" />
           </button>
         )}
-      </span>
-    </label>
+      </div>
+    </div>
   )
 }
 
