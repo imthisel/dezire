@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Columns3, Heading1, Heading2, List, ListOrdered, Minus, Pilcrow, Rows3, Table, Trash2, type LucideIcon } from 'lucide-react'
+import { Clock, Columns3, Heading1, Heading2, List, ListOrdered, Lock, LockOpen, Minus, PenLine, Pilcrow, Rows3, Table, Trash2, type LucideIcon } from 'lucide-react'
 import { STAMP_GAP } from '../../lib/journal'
 import { live } from '../../lib/prefs'
 
@@ -8,8 +8,10 @@ import { live } from '../../lib/prefs'
  * (FormatBubble); type "/" on an empty line for headings, lists, tables and dividers. It keeps HTML, always cleaned
  * (see `cleanHtml`), so nothing pasted or saved can run code.
  *
- * With `stamp`, it marks when writing happened: writing after 5 minutes or more without typing starts with the time,
- * like "11:03am, the things I want to say." Typing again within 5 minutes doesn't add another.
+ * With `stamp`, rows get the time they were written, like "11:03am, the things I want to say.": typing on a new row puts
+ * the time at its start when it's been 5 minutes or more since the last time in the area (within 5 minutes, the row
+ * belongs to the time above it). A time is locked once it's there; click it to unlock it (it then follows the latest
+ * typing on its row), set it to now, change it or remove it.
  */
 export function RichText({
   value,
@@ -68,22 +70,51 @@ export function RichText({
   const emitRef = useRef(emit)
   emitRef.current = emit
 
-  // Time stamps: before new writing goes in, after 5 minutes or more without typing.
+  /** The empty row typing is about to start on: once the typing is in, it may get the time. */
+  const fresh = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const el = ref.current
     if (!el || !stamping) return
     const before = (e: InputEvent) => {
-      if (e.inputType !== 'insertText' && e.inputType !== 'insertCompositionText' && e.inputType !== 'insertReplacementText') return
-      if (Date.now() - typedAt.current < STAMP_GAP) return
-      if (e.data === '/') return // the "/" menu, not writing
-      if (addStamp(el, e)) {
-        e.preventDefault()
-        emitRef.current()
-      }
+      if (e.inputType.startsWith('insert')) fresh.current = emptyRowAtCaret(el)
     }
     el.addEventListener('beforeinput', before)
     return () => el.removeEventListener('beforeinput', before)
   }, [stamping])
+
+  /** After typing: a new row gets the time (5 minutes or more since the last one), and an unlocked time follows the typing. */
+  const afterTyping = () => {
+    const el = ref.current
+    if (!el || !stamping) return
+    const row = fresh.current
+    fresh.current = null
+    if (row) stampRow(el, row)
+    refreshUnlocked(el)
+  }
+
+  // The menu of a time that was clicked.
+  const [stampMenu, setStampMenu] = useState<{ el: HTMLElement; x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!stampMenu) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
+      if (e.type === 'pointerdown' && (e.target as HTMLElement).closest('[data-stamp-menu]')) return
+      setStampMenu(null)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [stampMenu])
+  const changeStamp = (fn: (st: HTMLElement) => void) => {
+    if (!stampMenu) return
+    fn(stampMenu.el)
+    emitRef.current()
+  }
 
   // Table tools, above the table the caret is in.
   useEffect(() => {
@@ -157,8 +188,15 @@ export function RichText({
         suppressContentEditableWarning
         spellCheck
         onInput={() => {
+          afterTyping()
           emit()
           checkSlash()
+        }}
+        onClick={(e) => {
+          const st = (e.target as HTMLElement).closest<HTMLElement>('.jr-stamp')
+          if (!st || !stamping) return
+          const r = st.getBoundingClientRect()
+          setStampMenu({ el: st, x: r.left, y: r.bottom + 6 })
         }}
         onBlur={() => {
           emit()
@@ -169,9 +207,10 @@ export function RichText({
           const text = e.clipboardData.getData('text/plain')
           e.preventDefault()
           const el = ref.current
-          if (el && stamping && Date.now() - typedAt.current >= STAMP_GAP) addStamp(el, null)
+          if (el && stamping) fresh.current = emptyRowAtCaret(el)
           if (html) document.execCommand('insertHTML', false, cleanHtml(html, true))
           else document.execCommand('insertText', false, text)
+          afterTyping()
           emit()
         }}
         onKeyDown={(e) => {
@@ -237,6 +276,8 @@ export function RichText({
           ))}
         </div>
       )}
+
+      {stampMenu && <StampMenu at={stampMenu} change={changeStamp} close={() => setStampMenu(null)} />}
 
       {tableAt && (
         <div
@@ -373,69 +414,141 @@ function timeLabel(at: number) {
   return `${d.getHours() % 12 || 12}:${m}${d.getHours() < 12 ? 'am' : 'pm'}`
 }
 
-/** The time at the start of a line, "11:03am," (it can't be typed into; Backspace removes it whole). */
-function stampEl(at: number) {
+/** A time at the start of a row: "11:03am,". Locked unless `locked` is false. It can't be typed into. */
+function stampEl(at: number, locked = true) {
   const el = document.createElement('span')
   el.className = 'jr-stamp'
   el.contentEditable = 'false'
-  el.dataset.t = new Date(at).toISOString()
-  el.textContent = `${timeLabel(at)},`
+  el.dataset.lock = locked ? '1' : '0'
+  setStampTime(el, at)
   return el
 }
+function setStampTime(el: HTMLElement, at: number) {
+  el.dataset.t = new Date(at).toISOString()
+  el.textContent = `${timeLabel(at)},`
+}
+const stampTime = (el: HTMLElement) => Date.parse(el.dataset.t ?? '') || 0
+const isLocked = (el: HTMLElement) => el.dataset.lock !== '0'
 
-/**
- * Starts the writing about to be typed with the time. Returns true when it also put the typed text in itself (so the
- * browser shouldn't): on an empty line the line becomes "11:03am, " + the text; at the end of earlier writing, the new
- * writing starts a line of its own. In the middle of earlier writing (an edit), in a heading or a table: no time.
- */
-function addStamp(root: HTMLElement, e: InputEvent | null): boolean {
-  const sel = window.getSelection()
-  if (!sel?.rangeCount || !sel.anchorNode || !root.contains(sel.anchorNode)) return false
-  const now = Date.now()
-  let line = lineOf(root, sel.anchorNode)
-  // Writing straight in the area (no line yet): it gets one.
-  if (line === root) {
-    const wrap = document.createElement('div')
-    const at = sel.anchorNode === root ? (root.childNodes[sel.anchorOffset] ?? null) : sel.anchorNode
-    if (at && at.nodeType === Node.TEXT_NODE && at.parentNode === root) {
-      const offset = sel.anchorOffset
-      root.replaceChild(wrap, at)
-      wrap.appendChild(at)
-      const r = document.createRange()
-      r.setStart(at, offset)
-      r.collapse(true)
-      sel.removeAllRanges()
-      sel.addRange(r)
-    } else {
-      wrap.appendChild(document.createElement('br'))
-      root.insertBefore(wrap, at && at.parentNode === root ? at : null)
-      caretIn(wrap, true)
-    }
-    line = wrap
-  }
-  if (/^H\d$/.test(line.tagName) || line.tagName === 'TD' || line.tagName === 'TH') return false
-  if (line.querySelector('.jr-stamp')) return false
-  const typed = e && e.cancelable && e.inputType === 'insertText' && e.data ? e.data : null
-
-  if (!textOf(line)) {
-    line.replaceChildren(stampEl(now), document.createTextNode(` ${typed ?? ''}`))
-    caretIn(line)
-    return !!typed
-  }
-  if (!typed || !atEnd(line, sel)) return false
-  // At the end of earlier writing: the new writing starts a line of its own.
-  const next = document.createElement(line.tagName === 'LI' ? 'li' : 'div')
-  next.append(stampEl(now), document.createTextNode(` ${typed}`))
-  line.after(next)
-  caretIn(next)
-  return true
+/** The newest time in the area (0: none yet). */
+function latestStamp(root: HTMLElement) {
+  let t = 0
+  for (const el of root.querySelectorAll<HTMLElement>('.jr-stamp')) t = Math.max(t, stampTime(el))
+  return t
 }
 
-function atEnd(el: HTMLElement, sel: Selection) {
-  const r = document.createRange()
-  r.selectNodeContents(el)
-  r.setStart(sel.anchorNode!, sel.anchorOffset)
-  return !r.toString().trim()
+/** The row the caret is on, when it's empty and has no time yet (a heading or table cell never gets one). */
+function emptyRowAtCaret(root: HTMLElement): HTMLElement | null {
+  const sel = window.getSelection()
+  if (!sel?.anchorNode || !root.contains(sel.anchorNode)) return null
+  const line = lineOf(root, sel.anchorNode)
+  if (/^H\d$/.test(line.tagName) || line.tagName === 'TD' || line.tagName === 'TH') return null
+  if (line === root ? textOf(root) : textOf(line) || line.querySelector('.jr-stamp')) return null
+  return line
+}
+
+/** Writing typed straight in the area (not in a row yet) is put in a row of its own, keeping the caret where it was. */
+function wrapLoose(root: HTMLElement): HTMLElement | null {
+  const loose = [...root.childNodes].filter((n) => !(n instanceof HTMLElement && /^(DIV|P|H\d|UL|OL|TABLE|BLOCKQUOTE|HR)$/.test(n.tagName)))
+  if (!loose.length) return null
+  const sel = window.getSelection()
+  const node = sel?.anchorNode ?? null
+  const offset = sel?.anchorOffset ?? 0
+  const row = document.createElement('div')
+  root.insertBefore(row, loose[0])
+  for (const n of loose) row.appendChild(n)
+  if (node?.isConnected && sel) {
+    const r = document.createRange()
+    r.setStart(node, Math.min(offset, node.nodeType === Node.TEXT_NODE ? (node.textContent?.length ?? 0) : node.childNodes.length))
+    r.collapse(true)
+    sel.removeAllRanges()
+    sel.addRange(r)
+  }
+  return row
+}
+
+/** A row that typing just started on gets the time, if it's been 5 minutes or more since the last time in the area. */
+function stampRow(root: HTMLElement, row: HTMLElement) {
+  if (!row.isConnected) return
+  const line = row === root ? wrapLoose(root) : row
+  if (!line) return
+  const text = textOf(line)
+  // Still empty (Enter), or the "/" menu.
+  if (!text || text.startsWith('/') || line.querySelector('.jr-stamp')) return
+  const now = Date.now()
+  if (now - latestStamp(root) < STAMP_GAP) return
+  line.prepend(stampEl(now))
+}
+
+/** An unlocked time on the row being typed on moves to now. */
+function refreshUnlocked(root: HTMLElement) {
+  const node = window.getSelection()?.anchorNode
+  if (!node || !root.contains(node)) return
+  const st = lineOf(root, node).querySelector<HTMLElement>('.jr-stamp[data-lock="0"]')
+  if (st) setStampTime(st, Date.now())
+}
+
+/** What can be done with a time: lock or unlock it, set it to now, change it, remove it. */
+function StampMenu({ at, change, close }: { at: { el: HTMLElement; x: number; y: number }; change: (fn: (st: HTMLElement) => void) => void; close: () => void }) {
+  const [, redraw] = useState(0)
+  const st = at.el
+  const locked = isLocked(st)
+  const t = new Date(stampTime(st) || Date.now())
+  const value = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
+  const act = (fn: (st: HTMLElement) => void, done = true) => {
+    change(fn)
+    if (done) close()
+    else redraw((n) => n + 1)
+  }
+  const item = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-zinc-200 transition hover:bg-white/[0.07]'
+  return (
+    <div
+      data-stamp-menu
+      role="menu"
+      onMouseDown={(e) => !(e.target as HTMLElement).closest('input') && e.preventDefault()}
+      style={{ left: Math.max(8, Math.min(at.x, window.innerWidth - 248)), top: at.y }}
+      className="animate-fade fixed z-[80] w-60 rounded-xl border border-white/10 bg-[#14161e]/95 p-1 shadow-2xl shadow-black/60 backdrop-blur-xl"
+    >
+      <p className="flex items-center gap-1.5 px-2.5 pb-1 pt-1.5 text-[11px] text-zinc-500">
+        {locked ? <Lock className="h-3 w-3" /> : <LockOpen className="h-3 w-3 text-amber-300" />}
+        {locked ? `Locked at ${timeLabel(t.getTime())}` : 'Unlocked: follows your typing on this row'}
+      </p>
+      {locked ? (
+        <button type="button" role="menuitem" className={item} onClick={() => act((x) => (x.dataset.lock = '0'))}>
+          <LockOpen className="h-4 w-4 text-zinc-400" /> Unlock time
+        </button>
+      ) : (
+        <button type="button" role="menuitem" className={item} onClick={() => act((x) => (x.dataset.lock = '1'))}>
+          <Lock className="h-4 w-4 text-zinc-400" /> Lock at {timeLabel(t.getTime())}
+        </button>
+      )}
+      <button type="button" role="menuitem" className={item} onClick={() => act((x) => setStampTime(x, Date.now()))}>
+        <Clock className="h-4 w-4 text-zinc-400" /> Set to now
+      </button>
+      <label className={`${item} cursor-default`}>
+        <PenLine className="h-4 w-4 text-zinc-400" />
+        <span className="flex-1">Change to</span>
+        <input
+          type="time"
+          step={300}
+          value={value}
+          onChange={(e) => {
+            const [h, m] = e.target.value.split(':').map(Number)
+            if (Number.isNaN(h) || Number.isNaN(m)) return
+            act((x) => {
+              const d = new Date(stampTime(x) || Date.now())
+              d.setHours(h, m, 0, 0)
+              setStampTime(x, d.getTime())
+            }, false)
+          }}
+          className="h-8 w-[6.5rem] rounded-md border border-white/10 bg-black/30 px-1.5 text-[13px] tabular-nums text-white outline-none [color-scheme:dark] focus:border-indigo-400/50"
+        />
+      </label>
+      <button type="button" role="menuitem" className={`${item} hover:bg-rose-500/15 hover:text-rose-200`} onClick={() => act((x) => x.remove())}>
+        <Trash2 className="h-4 w-4 text-zinc-400" /> Remove time
+      </button>
+    </div>
+  )
 }
 
 const isBlank = (el: HTMLElement) => !textOf(el) && !el.querySelector('table,hr')
@@ -480,6 +593,7 @@ export function cleanHtml(html: string, pasted = false): string {
       const color = node.getAttribute('color')
       const span = [node.getAttribute('colspan'), node.getAttribute('rowspan')]
       const t = node.getAttribute('data-t')
+      const lock = node.getAttribute('data-lock')
       for (const a of [...node.attributes]) node.removeAttribute(a.name)
       if (keptStyle.length) node.setAttribute('style', keptStyle.join('; '))
       if (tag === 'FONT' && !pasted) {
@@ -494,6 +608,7 @@ export function cleanHtml(html: string, pasted = false): string {
         node.setAttribute('class', 'jr-stamp')
         node.setAttribute('contenteditable', 'false')
         if (t && /^[\d\-:.TZ]+$/.test(t)) node.setAttribute('data-t', t)
+        if (lock === '0' || lock === '1') node.setAttribute('data-lock', lock)
       }
     }
   }
