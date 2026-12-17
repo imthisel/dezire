@@ -1,0 +1,239 @@
+/**
+ * The Journal: one page per day, kept in the cloud as one document per day (users/{uid}/journal/{YYYY-MM-DD}), plus one
+ * document for the page's format (headings and the daily habits), so it never outgrows a single document, however many
+ * years are written. See journalCloud.ts for how it's saved.
+ *
+ * What a new day starts with:
+ * - cleared: sleep, the journal, grateful for, and the daily habits' ticks
+ * - carried over from the last day written: things to do, weekly goals and Extras (as they were)
+ * - the format (headings, subheadings, the list of daily habits) is shared, so every day from today on follows the newest one.
+ *   A past day keeps the format it had (a copy is saved with it while it's today).
+ */
+
+/** The last year the journal goes to. */
+export const JOURNAL_LAST_YEAR = 2070
+
+export type Check = { id: string; text: string; done: boolean; sub: Check[] }
+export type Habit = { id: string; text: string; sub: { id: string; text: string }[] }
+export type Nap = { id: string; start: string; end: string }
+/** Times are "HH:MM" (24-hour), '' when not set. */
+export type Sleep = { bed: string; wake: string; naps: Nap[] }
+
+export type Titles = {
+  sleep: string
+  journal: string
+  journalSub: string
+  goals: string
+  grateful: string
+  todo: string
+  weekly: string
+  habits: string
+  extra: string
+  extraSub: string
+}
+export type Template = { titles: Titles; habits: Habit[] }
+
+export type Day = {
+  sleep: Sleep
+  /** Rich text (sanitized HTML) */
+  journal: string
+  /** When the journal was last typed in (ms): a new time stamp goes in after 5 minutes without typing. 0 = never. */
+  typedAt: number
+  grateful: string
+  todo: Check[]
+  weekly: Check[]
+  /** Ids of the daily habits (and their sub-tasks) ticked this day */
+  habitsDone: string[]
+  extra: string
+  /** The format this day had, kept once it's in the past. Missing: it follows the current one. */
+  template?: Template
+}
+export type DayField = keyof Day
+
+/** What the calendar shows for a day, without loading it. */
+export type Summary = { s: number; w: 0 | 1; hd: number; ht: number }
+
+export const STAMP_GAP = 5 * 60_000
+
+export const DEFAULT_TITLES: Titles = {
+  sleep: 'Sleep',
+  journal: 'Journal',
+  journalSub: 'How was your day? Write down whatever is on your mind.',
+  goals: 'Grateful For + Goals:',
+  grateful: 'Grateful for',
+  todo: 'Things to do for today',
+  weekly: 'Weekly goals',
+  habits: 'Daily habits',
+  extra: 'Extras',
+  extraSub: 'Notes, lists and tables that stay with you from day to day.',
+}
+
+export const DEFAULT_TEMPLATE: Template = { titles: DEFAULT_TITLES, habits: [] }
+
+export const emptyDay = (): Day => ({
+  sleep: { bed: '', wake: '', naps: [] },
+  journal: '',
+  typedAt: 0,
+  grateful: '',
+  todo: [],
+  weekly: [],
+  habitsDone: [],
+  extra: '',
+})
+
+export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+
+/** A new day, carrying over what stays from the day before it (things to do, weekly goals, Extras). */
+export function carryFrom(prev: Day | null): Day {
+  const d = emptyDay()
+  if (!prev) return d
+  return { ...d, todo: structuredClone(prev.todo), weekly: structuredClone(prev.weekly), extra: prev.extra }
+}
+
+// ---- Reading saved data (from the cloud, a draft or a backup): anything odd is cleaned up, never trusted ----
+
+const str = (v: unknown, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '')
+const time = (v: unknown) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '')
+const HTML_MAX = 900_000
+
+function parseChecks(v: unknown, depth = 0): Check[] {
+  if (!Array.isArray(v)) return []
+  return v
+    .filter((c) => c && typeof c === 'object')
+    .slice(0, 500)
+    .map((c) => {
+      const r = c as Record<string, unknown>
+      return { id: str(r.id, 40) || newId(), text: str(r.text), done: r.done === true, sub: depth === 0 ? parseChecks(r.sub, 1) : [] }
+    })
+}
+
+function parseHabits(v: unknown): Habit[] {
+  if (!Array.isArray(v)) return []
+  return v
+    .filter((h) => h && typeof h === 'object')
+    .slice(0, 300)
+    .map((h) => {
+      const r = h as Record<string, unknown>
+      const sub = Array.isArray(r.sub) ? r.sub.filter((s) => s && typeof s === 'object').slice(0, 100) : []
+      return {
+        id: str(r.id, 40) || newId(),
+        text: str(r.text),
+        sub: sub.map((s) => ({ id: str((s as Record<string, unknown>).id, 40) || newId(), text: str((s as Record<string, unknown>).text) })),
+      }
+    })
+}
+
+export function parseTemplate(v: unknown): Template {
+  const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+  const t = r.titles && typeof r.titles === 'object' ? (r.titles as Record<string, unknown>) : {}
+  const titles = { ...DEFAULT_TITLES }
+  for (const k of Object.keys(titles) as (keyof Titles)[]) if (typeof t[k] === 'string') titles[k] = str(t[k], 300)
+  return { titles, habits: parseHabits(r.habits) }
+}
+
+export function parseSleep(v: unknown): Sleep {
+  const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+  const naps = Array.isArray(r.naps) ? r.naps.filter((n) => n && typeof n === 'object').slice(0, 20) : []
+  return {
+    bed: time(r.bed),
+    wake: time(r.wake),
+    naps: naps.map((n) => {
+      const x = n as Record<string, unknown>
+      return { id: str(x.id, 40) || newId(), start: time(x.start), end: time(x.end) }
+    }),
+  }
+}
+
+/** One field of a day, cleaned up. */
+export function parseField<K extends DayField>(k: K, v: unknown): Day[K] {
+  const out: Record<DayField, () => unknown> = {
+    sleep: () => parseSleep(v),
+    journal: () => str(v, HTML_MAX),
+    typedAt: () => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0),
+    grateful: () => str(v, HTML_MAX),
+    todo: () => parseChecks(v),
+    weekly: () => parseChecks(v),
+    habitsDone: () => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 1000) : []),
+    extra: () => str(v, HTML_MAX),
+    template: () => (v && typeof v === 'object' ? parseTemplate(v) : undefined),
+  }
+  return out[k]() as Day[K]
+}
+
+export const DAY_FIELDS: DayField[] = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'habitsDone', 'extra', 'template']
+
+export function parseDay(v: unknown): Day {
+  const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+  const d = emptyDay()
+  for (const k of DAY_FIELDS) {
+    if (!(k in r)) continue
+    const val = parseField(k, r[k])
+    if (val !== undefined) (d as Record<string, unknown>)[k] = val
+  }
+  return d
+}
+
+// ---- Sleep ----
+
+const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+/** Minutes from `a` to `b`, going past midnight if `b` is earlier. null unless both are set. */
+export function span(a: string, b: string): number | null {
+  if (!a || !b) return null
+  return (minutesOf(b) - minutesOf(a) + 1440) % 1440
+}
+export const nightMinutes = (s: Sleep) => span(s.bed, s.wake)
+export const napMinutes = (s: Sleep) => s.naps.reduce((n, x) => n + (span(x.start, x.end) ?? 0), 0)
+/** All sleep that day, night and naps. null when nothing is filled in. */
+export function totalSleep(s: Sleep): number | null {
+  const night = nightMinutes(s)
+  const naps = s.naps.some((n) => span(n.start, n.end) !== null)
+  if (night === null && !naps) return null
+  return (night ?? 0) + napMinutes(s)
+}
+export const hoursLabel = (m: number) => {
+  const h = Math.floor(m / 60)
+  const r = m % 60
+  return h && r ? `${h}h ${r}m` : h ? `${h}h` : `${r}m`
+}
+
+// ---- Habits ----
+
+/** Every id that can be ticked, and how many are ticked this day. */
+export function habitProgress(habits: Habit[], done: string[]) {
+  const set = new Set(done)
+  let total = 0
+  let ticked = 0
+  for (const h of habits) {
+    total++
+    if (set.has(h.id)) ticked++
+  }
+  return { total, ticked }
+}
+
+/** True when rich text holds any writing (not just empty lines or a time stamp). */
+export function hasWriting(html: string) {
+  if (!html) return false
+  const text = html
+    .replace(/<div[^>]*class="jr-stamp"[^>]*>.*?<\/div>/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .trim()
+  return text.length > 0 || /<table/i.test(html)
+}
+
+export function summaryOf(day: Day, template: Template): Summary {
+  const p = habitProgress(template.habits, day.habitsDone)
+  return { s: totalSleep(day.sleep) ?? -1, w: hasWriting(day.journal) || hasWriting(day.grateful) ? 1 : 0, hd: p.ticked, ht: p.total }
+}
+
+export function parseSummaries(v: unknown): Record<string, Summary> {
+  const out: Record<string, Summary> = {}
+  if (!v || typeof v !== 'object') return out
+  for (const [k, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (!/^\d{2}$/.test(k) || !raw || typeof raw !== 'object') continue
+    const r = raw as Record<string, unknown>
+    const n = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d)
+    out[k] = { s: n(r.s, -1), w: r.w === 1 ? 1 : 0, hd: n(r.hd, 0), ht: n(r.ht, 0) }
+  }
+  return out
+}

@@ -62,10 +62,12 @@ let touched = false
 let hiddenAt = 0
 
 /** Saves what's left before an update reloads (set by cloud.ts, which can't be imported here). */
-let beforeUpdate: () => Promise<void> = () => Promise.resolve()
+/** Saves to finish before an update reloads the app (the plan, the journal). */
+const beforeUpdates: (() => Promise<void>)[] = []
 export const setBeforeUpdate = (fn: () => Promise<void>) => {
-  beforeUpdate = fn
+  beforeUpdates.push(fn)
 }
+const beforeUpdate = () => Promise.all(beforeUpdates.map((fn) => fn().catch(() => {}))).then(() => undefined)
 
 export const platform = (): Platform => {
   const ua = navigator.userAgent

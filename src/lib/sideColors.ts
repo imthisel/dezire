@@ -37,10 +37,10 @@ export const ICON_COLORS = Object.keys(ICON_LOOKS) as IconColor[]
 export type SideColors = Record<SideBlock, IconColor>
 
 export const ICON_PRESETS: { id: string; label: string; colors: SideColors }[] = [
-  { id: 'colourful', label: 'Colourful', colors: { wants: 'accent', needs: 'emerald', plan: 'amber', calendar: 'sky', school: 'violet', expenses: 'rose' } },
-  { id: 'blue', label: 'All blue', colors: { wants: 'blue', needs: 'blue', plan: 'blue', calendar: 'blue', school: 'blue', expenses: 'blue' } },
-  { id: 'tones', label: 'Blue tones', colors: { wants: 'blue', needs: 'cyan', plan: 'navy', calendar: 'sky', school: 'blue', expenses: 'navy' } },
-  { id: 'grey', label: 'Quiet grey', colors: { wants: 'grey', needs: 'grey', plan: 'grey', calendar: 'grey', school: 'grey', expenses: 'grey' } },
+  { id: 'colourful', label: 'Colourful', colors: { wants: 'accent', needs: 'emerald', plan: 'amber', calendar: 'sky', journal: 'cyan', school: 'violet', expenses: 'rose' } },
+  { id: 'blue', label: 'All blue', colors: { wants: 'blue', needs: 'blue', plan: 'blue', calendar: 'blue', journal: 'blue', school: 'blue', expenses: 'blue' } },
+  { id: 'tones', label: 'Blue tones', colors: { wants: 'blue', needs: 'cyan', plan: 'navy', calendar: 'sky', journal: 'cyan', school: 'blue', expenses: 'navy' } },
+  { id: 'grey', label: 'Quiet grey', colors: { wants: 'grey', needs: 'grey', plan: 'grey', calendar: 'grey', journal: 'grey', school: 'grey', expenses: 'grey' } },
 ]
 
 export const DEFAULT_SIDE_COLORS: SideColors = ICON_PRESETS[0].colors

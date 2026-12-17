@@ -1,0 +1,674 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  AlertTriangle,
+  BedDouble,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CloudOff,
+  Download,
+  Heart,
+  Loader2,
+  Moon,
+  MoreHorizontal,
+  NotebookPen,
+  PenLine,
+  Plus,
+  Repeat,
+  Sparkles,
+  Sun,
+  Upload,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import { card } from '../Dashboard'
+import { useCloud } from '../../cloud'
+import { useStore } from '../../store'
+import { MONTHS, MONTHS_SHORT } from '../../lib/time'
+import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, todayKey, weekOrder } from '../../lib/expenses'
+import { DEFAULT_TITLES, JOURNAL_LAST_YEAR, habitProgress, hoursLabel, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchMonth } from '../../journalCloud'
+import { RichText } from './RichText'
+import { Checklist } from './Checklist'
+
+/** Sent on `window` to open the journal on today (the side menu's "Today"). */
+export const JOURNAL_TODAY_EVENT = 'dz-journal-today'
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const firstYear = (yearStart: number) => Math.min(yearStart, new Date().getFullYear())
+
+export function Journal() {
+  const user = useCloud((s) => s.user)
+  const uid = useJournal((s) => s.uid)
+  const error = useJournal((s) => s.error)
+  const yearStart = useStore((s) => s.prefs.yearStart)
+  const [today, setToday] = useState(todayKey)
+  const [day, setDay] = useState(today)
+  const minKey = `${firstYear(yearStart)}-01-01`
+  const maxKey = `${JOURNAL_LAST_YEAR}-12-31`
+  const go = (k: string) => setDay(k < minKey ? minKey : k > maxKey ? maxKey : k)
+
+  // A new day at midnight: the page moves on to it (unless you're in the middle of writing).
+  const dayRef = useRef(day)
+  dayRef.current = day
+  const todayRef = useRef(today)
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = todayKey()
+      const old = todayRef.current
+      if (old === now) return
+      todayRef.current = now
+      setToday(now)
+      const el = document.activeElement as HTMLElement | null
+      const typing = !!el?.closest('[data-journal]') && (el.isContentEditable || el.tagName === 'INPUT')
+      if (dayRef.current === old && !typing) setDay(now)
+    }, 20_000)
+    const toToday = () => setDay(todayKey())
+    window.addEventListener(JOURNAL_TODAY_EVENT, toToday)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener(JOURNAL_TODAY_EVENT, toToday)
+    }
+  }, [])
+
+  // ← → move a day, T goes to today (when not typing).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || useStore.getState().modal) return
+      const el = document.activeElement as HTMLElement | null
+      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
+      if (e.key === 'ArrowLeft') go(addDays(dayRef.current, -1))
+      else if (e.key === 'ArrowRight') go(addDays(dayRef.current, 1))
+      else if (e.key === 't' || e.key === 'T') setDay(todayKey())
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [minKey])
+
+  useEffect(() => (uid ? watchDay(day) : undefined), [uid, day])
+
+  if (!user)
+    return (
+      <section className={`${card} p-8 text-center`}>
+        <NotebookPen className="mx-auto h-8 w-8 text-zinc-500" />
+        <p className="mt-3 text-sm text-zinc-400">The journal is private, and only opens when you’re signed in to your own account.</p>
+      </section>
+    )
+
+  return (
+    <div data-journal className="mx-auto max-w-4xl space-y-4 sm:space-y-6">
+      <Head day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} />
+      {error && (
+        <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          <AlertTriangle className="h-4 w-4 shrink-0" /> {error}
+        </p>
+      )}
+      <CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />
+      <DayPages key={day} day={day} today={today} />
+    </div>
+  )
+}
+
+// ---- Top: the day, moving between days, and how saving is going ----
+
+function Head({ day, today, go, minKey, maxKey }: { day: string; today: string; go: (k: string) => void; minKey: string; maxKey: string }) {
+  const label = dayLabel(day, today)
+  return (
+    <section className={`${card} relative overflow-hidden p-4 sm:p-6`}>
+      <div aria-hidden className="pointer-events-none absolute -top-24 left-1/3 h-48 w-[60%] rounded-full bg-cyan-500/10 blur-3xl" />
+      <div className="relative flex flex-wrap items-center gap-3">
+        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan-400 to-sky-600 shadow-lg shadow-cyan-500/20">
+          <NotebookPen className="h-5 w-5 text-white" strokeWidth={2.4} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-cyan-300/80">{label === 'Today' || label === 'Yesterday' || label === 'Tomorrow' ? label : 'Journal'}</p>
+          <h2 className="truncate text-xl font-bold tracking-tight text-white sm:text-2xl">{longDate(day)}</h2>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <SaveState />
+          <Menu />
+        </div>
+      </div>
+      <div className="relative mt-4 flex items-center gap-2">
+        <NavBtn label="Previous day (←)" disabled={day <= minKey} onClick={() => go(addDays(day, -1))}>
+          <ChevronLeft className="h-4 w-4" />
+        </NavBtn>
+        <NavBtn label="Next day (→)" disabled={day >= maxKey} onClick={() => go(addDays(day, 1))}>
+          <ChevronRight className="h-4 w-4" />
+        </NavBtn>
+        <button
+          type="button"
+          onClick={() => go(today)}
+          disabled={day === today}
+          title="Go to today (T)"
+          className="h-9 rounded-xl border border-white/10 px-3 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.06] disabled:opacity-40"
+        >
+          Today
+        </button>
+        <label className="ml-auto flex items-center gap-2 text-[13px] text-zinc-500">
+          <span className="hidden sm:inline">Go to</span>
+          <input
+            type="date"
+            value={day}
+            min={minKey}
+            max={maxKey}
+            onChange={(e) => e.target.value && go(e.target.value)}
+            aria-label="Go to a date"
+            className="h-9 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 text-sm text-zinc-100 outline-none [color-scheme:dark] focus:border-indigo-400/50"
+          />
+        </label>
+      </div>
+    </section>
+  )
+}
+
+function NavBtn({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled} className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-30">
+      {children}
+    </button>
+  )
+}
+
+function SaveState() {
+  const status = useJournal((s) => s.status)
+  const look: Record<typeof status, { icon: LucideIcon; text: string; cls: string; title: string }> = {
+    saved: { icon: Check, text: 'Saved', cls: 'text-emerald-300/90', title: 'Everything is saved to your account' },
+    saving: { icon: Loader2, text: 'Saving…', cls: 'text-zinc-400', title: 'Saving to your account' },
+    offline: { icon: CloudOff, text: 'On this device', cls: 'text-amber-300', title: 'You’re offline. Your writing is kept on this device and saves to your account once you’re back online.' },
+    error: { icon: AlertTriangle, text: 'Retrying…', cls: 'text-rose-300', title: 'Couldn’t reach the cloud. Your writing is kept on this device and saving keeps trying.' },
+  }
+  const l = look[status]
+  return (
+    <span title={l.title} className={`flex items-center gap-1.5 rounded-full border border-white/[0.07] px-2.5 py-1 text-[12px] font-medium ${l.cls}`}>
+      <l.icon className={`h-3.5 w-3.5 ${status === 'saving' ? 'animate-spin' : ''}`} />
+      {l.text}
+    </span>
+  )
+}
+
+function Menu() {
+  const [open, setOpen] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement).closest('[data-jr-menu]')) setOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', close)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', close)
+    }
+  }, [open])
+  return (
+    <div data-jr-menu className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Backup" aria-label="Journal backup" className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/[0.07] hover:text-white">
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+      {open && (
+        <div className="animate-fade absolute right-0 top-10 z-30 w-60 rounded-xl border border-white/10 bg-[#12141b] p-1.5 shadow-2xl shadow-black/60">
+          <MenuItem
+            icon={Download}
+            onClick={() => {
+              setOpen(false)
+              void downloadJournal()
+            }}
+          >
+            Download journal backup
+          </MenuItem>
+          <MenuItem icon={Upload} onClick={() => file.current?.click()}>
+            Restore from a backup file
+          </MenuItem>
+          <input
+            ref={file}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              setOpen(false)
+              if (f && confirm('Restore this journal backup? The days in the file replace those same days here. Other days stay as they are.')) void restoreJournal(f)
+            }}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MenuItem({ icon: Icon, onClick, children }: { icon: LucideIcon; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-zinc-200 transition hover:bg-white/[0.07]">
+      <Icon className="h-4 w-4 text-zinc-400" /> {children}
+    </button>
+  )
+}
+
+// ---- Calendar: a year, its months, and the days of the month ----
+
+function CalendarCard({ day, today, onPick, first }: { day: string; today: string; onPick: (k: string) => void; first: number }) {
+  const [view, setView] = useState({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)) - 1 })
+  // Moving to another day (arrows, Today) brings its month into view.
+  useEffect(() => setView({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)) - 1 }), [day])
+  const ym = `${view.y}-${pad(view.m + 1)}`
+  const uid = useJournal((s) => s.uid)
+  useEffect(() => (uid ? watchMonth(ym) : undefined), [uid, ym])
+  const sums = useJournal((s) => s.months[ym])
+  const years = useMemo(() => Array.from({ length: JOURNAL_LAST_YEAR - first + 1 }, (_, i) => first + i), [first])
+
+  const order = weekOrder()
+  const n = daysInMonth(view.y, view.m)
+  const lead = (fromKey(`${ym}-01`).getDay() - order[0] + 7) % 7
+  const shiftMonth = (d: number) => {
+    const t = view.y * 12 + view.m + d
+    const y = Math.floor(t / 12)
+    if (y < first || y > JOURNAL_LAST_YEAR) return
+    setView({ y, m: t % 12 })
+  }
+  const written = sums ? Object.values(sums).filter((s) => s.w).length : 0
+
+  return (
+    <section id="journal-calendar" aria-label="Calendar" className={`${card} p-4 sm:p-5`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1">
+          <NavBtn label="Previous year" disabled={view.y <= first} onClick={() => setView((v) => ({ ...v, y: v.y - 1 }))}>
+            <ChevronLeft className="h-4 w-4" />
+          </NavBtn>
+          <select
+            value={view.y}
+            onChange={(e) => setView((v) => ({ ...v, y: Number(e.target.value) }))}
+            aria-label="Year"
+            className="h-9 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-sm font-semibold text-white outline-none focus:border-indigo-400/50"
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+          <NavBtn label="Next year" disabled={view.y >= JOURNAL_LAST_YEAR} onClick={() => setView((v) => ({ ...v, y: v.y + 1 }))}>
+            <ChevronRight className="h-4 w-4" />
+          </NavBtn>
+        </div>
+        <p className="ml-auto text-[13px] text-zinc-500">
+          {written > 0 ? `${written} ${written === 1 ? 'day' : 'days'} written in ${MONTHS[view.m]}` : MONTHS[view.m]}
+        </p>
+      </div>
+
+      {/* Months */}
+      <div role="tablist" aria-label="Month" className="mt-3 grid grid-cols-6 gap-1 sm:grid-cols-12">
+        {MONTHS_SHORT.map((name, m) => {
+          const on = m === view.m
+          const now = `${view.y}-${pad(m + 1)}` === today.slice(0, 7)
+          return (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setView((v) => ({ ...v, m }))}
+              className={`relative h-9 rounded-lg text-[13px] font-medium transition ${on ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'}`}
+            >
+              {name}
+              {now && <span aria-label="This month" className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-cyan-300" />}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Days */}
+      <div className="mt-4 flex items-center justify-between">
+        <NavBtn label="Previous month" onClick={() => shiftMonth(-1)}>
+          <ChevronLeft className="h-4 w-4" />
+        </NavBtn>
+        <h3 className="text-base font-semibold text-white">
+          {MONTHS[view.m]} {view.y}
+        </h3>
+        <NavBtn label="Next month" onClick={() => shiftMonth(1)}>
+          <ChevronRight className="h-4 w-4" />
+        </NavBtn>
+      </div>
+      <div className="mt-3 grid grid-cols-7 gap-1 sm:gap-1.5">
+        {order.map((d) => (
+          <p key={d} className="pb-1 text-center text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+            {WEEKDAYS[d]}
+          </p>
+        ))}
+        {Array.from({ length: lead }, (_, i) => (
+          <span key={`x${i}`} />
+        ))}
+        {Array.from({ length: n }, (_, i) => {
+          const dd = pad(i + 1)
+          const k = `${ym}-${dd}`
+          const s = sums?.[dd]
+          const on = k === day
+          const isToday = k === today
+          const allHabits = s && s.ht > 0 && s.hd >= s.ht
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => onPick(k)}
+              aria-current={on ? 'date' : undefined}
+              aria-label={`${longDate(k)}${s?.w ? ', written' : ''}${s && s.s >= 0 ? `, slept ${hoursLabel(s.s)}` : ''}`}
+              className={`group relative flex aspect-square flex-col items-center justify-center rounded-xl border text-center transition sm:aspect-[5/4] ${
+                on
+                  ? 'border-cyan-300/60 bg-gradient-to-br from-cyan-500/30 to-sky-600/25 text-white shadow-lg shadow-cyan-500/10'
+                  : isToday
+                    ? 'border-cyan-300/40 bg-white/[0.04] text-white'
+                    : k > today
+                      ? 'border-white/[0.04] text-zinc-500 hover:border-white/15 hover:text-zinc-200'
+                      : 'border-white/[0.06] bg-white/[0.02] text-zinc-200 hover:border-white/15 hover:bg-white/[0.05]'
+              }`}
+            >
+              <span className={`text-sm font-semibold tabular-nums sm:text-base ${isToday && !on ? 'text-cyan-200' : ''}`}>{i + 1}</span>
+              <span className="mt-0.5 flex h-3 items-center gap-1">
+                {s?.w ? <span title="Written" className="h-1.5 w-1.5 rounded-full bg-cyan-300" /> : null}
+                {allHabits ? <span title="Every habit done" className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> : null}
+                {s && s.s >= 0 && <span className="hidden text-[10px] tabular-nums text-zinc-400 sm:inline">{(s.s / 60).toFixed(s.s % 60 ? 1 : 0)}h</span>}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
+        <span className="flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" /> Written
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> All habits done
+        </span>
+        <span className="hidden sm:inline">7.5h = hours slept</span>
+        <span className="ml-auto hidden sm:inline">← → to move a day · T for today</span>
+      </p>
+    </section>
+  )
+}
+
+// ---- The day's pages ----
+
+function DayPages({ day, today }: { day: string; today: string }) {
+  const entry = useJournal((s) => s.days[day])
+  const tpl = useJournal((s) => templateFor(day, s))
+  const loaded = useJournal((s) => s.templateLoaded)
+  if (!entry || !loaded)
+    return (
+      <div className={`${card} flex items-center justify-center gap-2 p-10 text-sm text-zinc-500`}>
+        <Loader2 className="h-4 w-4 animate-spin" /> Opening {dayLabel(day, today).toLowerCase() === 'today' ? 'today' : longDate(day)}…
+      </div>
+    )
+  const d = entry.day
+  const past = day < today
+  const edit = (patch: Partial<Day>) => editDay(day, patch)
+  const setTpl = (next: Template) => editTemplate(day, next)
+  const title = (k: keyof Titles) => ({ value: tpl.titles[k], onChange: (v: string) => setTpl({ ...tpl, titles: { ...tpl.titles, [k]: v } }), fallback: DEFAULT_TITLES[k] })
+
+  return (
+    <>
+      {past && (
+        <p className="flex items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-2.5 text-[13px] text-zinc-400">
+          <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          A past day. Changes to its headings or habits stay with this day only: today and later days follow the newest format.
+        </p>
+      )}
+
+      <SleepCard sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} />
+
+      <Card id="journal-write" icon={PenLine} tint="from-indigo-400 to-violet-500">
+        <Title {...title('journal')} size="lg" />
+        <Title {...title('journalSub')} size="sub" />
+        <div className="mt-3">
+          <RichText
+            key={`${day}-j`}
+            label="Journal"
+            value={d.journal}
+            stamp={d.typedAt}
+            onChange={(journal, typedAt) => edit({ journal, ...(typedAt ? { typedAt } : {}) })}
+            placeholder="Start writing… the time is added for you."
+            minHeight={200}
+          />
+        </div>
+      </Card>
+
+      <Card id="journal-goals" icon={Heart} tint="from-rose-400 to-pink-500">
+        <Title {...title('goals')} size="lg" />
+        <div className="mt-4 space-y-6">
+          <div>
+            <Title {...title('grateful')} size="h3" />
+            <div className="mt-2">
+              <RichText key={`${day}-g`} label="Grateful for" value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Three things you’re grateful for today…" minHeight={90} />
+            </div>
+          </div>
+          <div>
+            <Title {...title('todo')} size="h3" />
+            <Progress items={d.todo} />
+            <div className="mt-1">
+              <Checklist label="Things to do for today" items={d.todo} onChange={(todo) => edit({ todo })} placeholder="Add something to do" />
+            </div>
+          </div>
+          <div>
+            <Title {...title('weekly')} size="h3" />
+            <Progress items={d.weekly} />
+            <div className="mt-1">
+              <Checklist label="Weekly goals" items={d.weekly} onChange={(weekly) => edit({ weekly })} placeholder="Add a weekly goal" />
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <HabitsCard day={day} d={d} tpl={tpl} setTpl={setTpl} title={title('habits')} />
+
+      <Card id="journal-extra" icon={Sparkles} tint="from-amber-400 to-orange-500">
+        <Title {...title('extra')} size="lg" />
+        <Title {...title('extraSub')} size="sub" />
+        <div className="mt-3">
+          <RichText key={`${day}-x`} label="Extras" value={d.extra} onChange={(extra) => edit({ extra })} placeholder="Anything you like: notes, lists, a table…" minHeight={160} />
+        </div>
+      </Card>
+
+      <p className="pb-2 text-center text-[12px] text-zinc-600">
+        Each new day starts with sleep, the journal, grateful for and habit ticks cleared. Things to do, weekly goals and Extras carry over.
+      </p>
+    </>
+  )
+}
+
+function Card({ id, icon: Icon, tint, children }: { id: string; icon: LucideIcon; tint: string; children: ReactNode }) {
+  return (
+    <section id={id} className={`${card} scroll-mt-20 p-4 sm:p-6`}>
+      <div className="flex gap-3">
+        <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${tint} text-white shadow-sm`}>
+          <Icon className="h-4 w-4" strokeWidth={2.4} />
+        </span>
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
+    </section>
+  )
+}
+
+/** A heading you can rename by clicking it. Left empty, it goes back to its usual name. */
+function Title({ value, onChange, fallback, size }: { value: string; onChange: (v: string) => void; fallback: string; size: 'lg' | 'h3' | 'sub' }) {
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  const cls = size === 'lg' ? 'text-lg font-bold tracking-tight text-white sm:text-xl' : size === 'h3' ? 'text-[15px] font-semibold text-zinc-100' : 'text-[13px] text-zinc-400'
+  return (
+    <div className="group relative flex items-center">
+      <input
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          if (e.target.value.trim()) onChange(e.target.value)
+        }}
+        onBlur={() => {
+          if (!text.trim()) {
+            setText(fallback)
+            onChange(fallback)
+          }
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        maxLength={300}
+        aria-label={`Heading: ${value || fallback}`}
+        title="Click to rename"
+        className={`-mx-1.5 w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 outline-none transition hover:bg-white/[0.04] focus:bg-white/[0.06] ${cls}`}
+      />
+      <PenLine aria-hidden className="pointer-events-none absolute right-1 h-3.5 w-3.5 text-zinc-600 opacity-0 transition group-hover:opacity-100" />
+    </div>
+  )
+}
+
+function Progress({ items }: { items: CheckItem[] }) {
+  if (!items.length) return null
+  const done = items.filter((c) => c.done).length
+  return (
+    <div className="mt-1.5 flex items-center gap-2">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+        <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-400 transition-[width] duration-300" style={{ width: `${(done / items.length) * 100}%` }} />
+      </div>
+      <span className="text-[12px] tabular-nums text-zinc-500">
+        {done}/{items.length}
+      </span>
+    </div>
+  )
+}
+
+// ---- Sleep ----
+
+function SleepCard({ sleep, onChange, title }: { sleep: Sleep; onChange: (s: Sleep) => void; title: { value: string; onChange: (v: string) => void; fallback: string } }) {
+  const night = nightMinutes(sleep)
+  const naps = napMinutes(sleep)
+  const total = totalSleep(sleep)
+  const setNap = (id: string, patch: Partial<Sleep['naps'][number]>) => onChange({ ...sleep, naps: sleep.naps.map((n) => (n.id === id ? { ...n, ...patch } : n)) })
+  return (
+    <Card id="journal-sleep" icon={BedDouble} tint="from-sky-400 to-indigo-500">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <Title {...title} size="lg" />
+          <p className="text-[13px] text-zinc-500">Last night’s sleep and any naps today.</p>
+        </div>
+        <div className="rounded-2xl border border-sky-400/20 bg-sky-500/[0.07] px-4 py-2 text-right">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-300/80">Total sleep</p>
+          <p className="text-2xl font-bold tabular-nums text-white">{total === null ? '—' : hoursLabel(total)}</p>
+          {total !== null && naps > 0 && night !== null && (
+            <p className="text-[11px] tabular-nums text-zinc-400">
+              {hoursLabel(night)} night + {hoursLabel(naps)} naps
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <TimeField icon={Moon} label="Went to sleep" value={sleep.bed} onChange={(bed) => onChange({ ...sleep, bed })} />
+        <TimeField icon={Sun} label="Woke up" value={sleep.wake} onChange={(wake) => onChange({ ...sleep, wake })} />
+      </div>
+      {night !== null && (night < 60 || night > 16 * 60) && (
+        <p className="mt-2 text-[12px] text-amber-300/90">That’s {hoursLabel(night)} of sleep. Check AM / PM on the times.</p>
+      )}
+
+      {sleep.naps.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <p className="text-[12px] font-semibold uppercase tracking-wider text-zinc-500">Naps</p>
+          {sleep.naps.map((n, i) => (
+            <div key={n.id} className="flex flex-wrap items-end gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5 sm:flex-nowrap">
+              <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+                <TimeField compact label={`Nap ${i + 1} started`} value={n.start} onChange={(start) => setNap(n.id, { start })} />
+                <TimeField compact label="Woke up" value={n.end} onChange={(end) => setNap(n.id, { end })} />
+              </div>
+              <button
+                type="button"
+                onClick={() => onChange({ ...sleep, naps: sleep.naps.filter((x) => x.id !== n.id) })}
+                title="Remove this nap"
+                aria-label={`Remove nap ${i + 1}`}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => onChange({ ...sleep, naps: [...sleep.naps, { id: newId(), start: '', end: '' }] })}
+        className="mt-3 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-400 transition hover:bg-white/[0.05] hover:text-white"
+      >
+        <Plus className="h-4 w-4" /> Add a nap
+      </button>
+    </Card>
+  )
+}
+
+const nowTime = () => {
+  const d = new Date()
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: LucideIcon; label: string; value: string; onChange: (v: string) => void; compact?: boolean }) {
+  return (
+    <label className={`block rounded-xl ${compact ? '' : 'border border-white/[0.07] bg-white/[0.02] p-3'}`}>
+      <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
+        {Icon && <Icon className="h-3.5 w-3.5" />}
+        {label}
+      </span>
+      <span className="mt-1.5 flex items-center gap-1.5">
+        <input
+          type="time"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-2.5 text-[15px] tabular-nums text-white outline-none [color-scheme:dark] focus:border-indigo-400/50"
+        />
+        {!compact && (
+          <button type="button" onClick={() => onChange(nowTime())} title="Use the time now" className="h-10 shrink-0 rounded-lg border border-white/10 px-2.5 text-[12px] font-medium text-zinc-300 transition hover:bg-white/[0.06]">
+            Now
+          </button>
+        )}
+        {value && (
+          <button type="button" onClick={() => onChange('')} title="Clear" aria-label={`Clear ${label}`} className="grid h-10 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </span>
+    </label>
+  )
+}
+
+// ---- Daily habits ----
+
+function HabitsCard({ day, d, tpl, setTpl, title }: { day: string; d: Day; tpl: Template; setTpl: (t: Template) => void; title: { value: string; onChange: (v: string) => void; fallback: string } }) {
+  const done = new Set(d.habitsDone)
+  const items: CheckItem[] = tpl.habits.map((h) => ({ id: h.id, text: h.text, done: done.has(h.id), sub: h.sub.map((s) => ({ id: s.id, text: s.text, done: done.has(s.id), sub: [] })) }))
+  const p = habitProgress(tpl.habits, d.habitsDone)
+  return (
+    <Card id="journal-habits" icon={Repeat} tint="from-emerald-400 to-teal-500">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <Title {...title} size="lg" />
+        </div>
+        {p.total > 0 && (
+          <span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${p.ticked === p.total ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/[0.06] text-zinc-300'}`}>
+            {p.ticked}/{p.total} done
+          </span>
+        )}
+      </div>
+      <p className="text-[13px] text-zinc-500">The same list every day. Ticks clear each new day.</p>
+      <div className="mt-3">
+        <Checklist
+          label="Daily habits"
+          items={items}
+          placeholder="Add a daily habit"
+          onChange={(next) => {
+            const habits = next.map((c) => ({ id: c.id, text: c.text, sub: c.sub.map((s) => ({ id: s.id, text: s.text })) }))
+            const ids = next.flatMap((c) => [...(c.done ? [c.id] : []), ...c.sub.filter((s) => s.done).map((s) => s.id)])
+            if (JSON.stringify(habits) !== JSON.stringify(tpl.habits)) setTpl({ ...tpl, habits })
+            if (ids.join() !== d.habitsDone.join()) editDay(day, { habitsDone: ids })
+          }}
+        />
+      </div>
+    </Card>
+  )
+}

@@ -44,6 +44,28 @@ service cloud.firestore {
       allow create, update: if isOwner(uid) && hasAccess(uid) && validSave();
     }
 
+    // ---- Journal (see src/journalCloud.ts) ----
+    // One document per day, so the journal never outgrows a single document, however many years are written.
+    // Days are only ever added to or changed (merged), never deleted from the browser, so nothing written can be wiped.
+    function stamped(d) {
+      return !('updatedAt' in d) || d.updatedAt == request.time;
+    }
+    match /users/{uid}/journal/{day} {
+      allow read: if isOwner(uid) && hasAccess(uid);
+      allow create, update: if isOwner(uid) && hasAccess(uid)
+        && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'habitsDone', 'extra', 'template', 'edited', 'updatedAt'])
+        && stamped(request.resource.data);
+    }
+    // The journal's format (`template`: headings and daily habits) and a small summary per month for the calendar (`m-YYYY-MM`).
+    match /users/{uid}/journalMeta/{id} {
+      allow read: if isOwner(uid) && hasAccess(uid);
+      allow create, update: if isOwner(uid) && hasAccess(uid) && stamped(request.resource.data) && (
+        (id == 'template' && request.resource.data.keys().hasOnly(['titles', 'habits', 'editedAt', 'updatedAt']))
+        || (id.matches('^m-[0-9]{4}-[0-9]{2}$') && request.resource.data.keys().hasOnly(['days', 'updatedAt']))
+      );
+    }
+
     // Access record for each account. Users can read their own, and create it once to start the free trial,
     // with the start time set to "now" and nothing else. Only the payment webhook (server) changes it after that,
     // so a trial can't be restarted or extended from the browser.

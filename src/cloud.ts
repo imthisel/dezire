@@ -545,9 +545,16 @@ export async function switchAccount() {
   await signIn()
 }
 
+/** Saves that must finish before signing out (the journal, which is saved on its own: see journalCloud.ts). */
+const beforeSignOut: (() => Promise<void>)[] = []
+export const onBeforeSignOut = (fn: () => Promise<void>) => {
+  beforeSignOut.push(fn)
+}
+
 /** Signs out and clears this browser, so the next person to sign in here never sees this account's data. */
 export async function signOut() {
   if (!auth) return
+  await Promise.all(beforeSignOut.map((fn) => fn().catch(() => {})))
   const saved = (await stopSync?.()) ?? true
   stopSync = null
   // Not lost: they're kept on this device and merged in the next time this account signs in here.
