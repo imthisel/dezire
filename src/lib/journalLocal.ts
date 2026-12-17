@@ -5,6 +5,9 @@
  * - `{uid}:t` the format
  * - `{uid}:m:{YYYY-MM}` a month's calendar summary
  * - `{uid}:f:{YYYY-MM-DD}` the format the days before that day had (kept when the format was changed that day)
+ * - `{uid}:h:{ms}-{…}` an earlier version of a part of a day, replaced by a newer edit (kept for good, see journalCloud.ts)
+ * If IndexedDB refuses a write (storage full, private mode, a browser bug), it's kept in memory and tried again, and a
+ * copy goes to localStorage (`dz-jfb:{key}`) so it outlives the tab; it's moved back into IndexedDB once that works.
  * Keys sort by date, so the last day written before another is one quick look-up.
  */
 
@@ -27,7 +30,48 @@ function open(): Promise<IDBDatabase> {
   return opening
 }
 
+// ---- Fallback copy (localStorage), for when IndexedDB won't take a write ----
+
+const FB = 'dz-jfb:'
+
+function fbPut(key: string, value: unknown) {
+  try {
+    localStorage.setItem(FB + key, JSON.stringify(value))
+  } catch {
+    // localStorage full too: it's still kept in memory and tried again.
+  }
+}
+
+function fbGet<T>(key: string): T | undefined {
+  try {
+    const raw = localStorage.getItem(FB + key)
+    return raw == null ? undefined : (JSON.parse(raw) as T)
+  } catch {
+    return undefined
+  }
+}
+
+function fbKeys(prefix = ''): string[] {
+  try {
+    return Object.keys(localStorage)
+      .filter((k) => k.startsWith(FB + prefix))
+      .map((k) => k.slice(FB.length))
+  } catch {
+    return []
+  }
+}
+
+function fbDrop(key: string) {
+  try {
+    localStorage.removeItem(FB + key)
+  } catch {
+    // Nothing to do.
+  }
+}
+
 export async function localGet<T>(key: string): Promise<T | undefined> {
+  const fb = fbGet<T>(key)
+  if (fb !== undefined) return fb
   try {
     const db = await open()
     return await new Promise<T | undefined>((resolve, reject) => {
@@ -50,8 +94,12 @@ export function localPut(key: string, value: unknown) {
   timer = setTimeout(() => void localFlush(), 120)
 }
 
+let retry: ReturnType<typeof setTimeout> | undefined
+
 export async function localFlush(): Promise<void> {
   clearTimeout(timer)
+  // Copies left in localStorage by a write that failed before: back into IndexedDB with this one.
+  for (const k of fbKeys()) if (!queue.has(k)) queue.set(k, fbGet(k))
   if (!queue.size) return
   const items = [...queue]
   queue.clear()
@@ -65,8 +113,17 @@ export async function localFlush(): Promise<void> {
       tx.onerror = () => reject(tx.error)
       tx.onabort = () => reject(tx.error)
     })
+    for (const [k] of items) fbDrop(k)
   } catch (e) {
     console.error('Journal: could not keep a copy on this device', e)
+    // Never dropped: kept in memory (newer writes to the same key win), copied to localStorage, and tried again.
+    for (const [k, v] of items)
+      if (!queue.has(k)) {
+        queue.set(k, v)
+        fbPut(k, v)
+      }
+    clearTimeout(retry)
+    retry = setTimeout(() => void localFlush(), 5000)
   }
 }
 
@@ -117,9 +174,17 @@ export async function localNextFormat<T>(uid: string, day: string): Promise<[str
 /** Every day kept on this device for this account, as [day, record]. */
 export const localDays = <T,>(uid: string) => localScan<T>(uid, 'd')
 
-/** Every record of one kind (`d` days, `f` formats) kept on this device for this account, as [day, record]. */
-export async function localScan<T>(uid: string, kind: 'd' | 'f'): Promise<[string, T][]> {
+/** Every record of one kind (`d` days, `f` formats, `h` earlier versions) kept on this device for this account, as [day, record]. */
+export async function localScan<T>(uid: string, kind: 'd' | 'f' | 'h'): Promise<[string, T][]> {
   const prefix = `${uid}:${kind}:`
+  const found = new Map<string, T>(await idbScan<T>(prefix))
+  // Newer copies waiting to be written (in memory or in the fallback) win over what IndexedDB has.
+  for (const k of fbKeys(prefix)) found.set(k.slice(prefix.length), fbGet<T>(k) as T)
+  for (const [k, v] of queue) if (k.startsWith(prefix)) found.set(k.slice(prefix.length), v as T)
+  return [...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
+async function idbScan<T>(prefix: string): Promise<[string, T][]> {
   try {
     const db = await open()
     return await new Promise<[string, T][]>((resolve, reject) => {
