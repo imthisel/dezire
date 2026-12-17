@@ -803,6 +803,8 @@ function DayPages({ day, today, calendar, go }: { day: string; today: string; ca
 
       <p className="pb-2 text-center text-[12px] text-zinc-600">
         Each new day starts with sleep, the journal, grateful for and habit ticks cleared. Things to do, weekly goals and Extras carry over.
+        <br />
+        Changes to headings and daily habits apply from today on; earlier days keep the ones they had.
       </p>
     </>
   )
