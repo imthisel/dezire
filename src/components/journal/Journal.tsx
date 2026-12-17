@@ -40,7 +40,7 @@ const firstYear = (yearStart: number) => Math.min(yearStart, new Date().getFullY
 export function Journal() {
   const user = useCloud((s) => s.user)
   const uid = useJournal((s) => s.uid)
-  const error = useJournal((s) => s.error)
+  const blocked = useJournal((s) => s.blocked)
   const yearStart = useStore((s) => s.prefs.yearStart)
   const [today, setToday] = useState(todayKey)
   const [day, setDay] = useState(today)
@@ -101,9 +101,10 @@ export function Journal() {
   return (
     <div data-journal className="mx-auto max-w-4xl space-y-4 sm:space-y-6">
       <Head day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} />
-      {error && (
-        <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-          <AlertTriangle className="h-4 w-4 shrink-0" /> {error}
+      {blocked && (
+        <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-500/[0.07] px-4 py-2.5 text-[13px] text-amber-100/90">
+          <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+          Your journal is saved on this device for now. It syncs to your account by itself as soon as it can, so keep writing.
         </p>
       )}
       <CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />
@@ -179,6 +180,7 @@ function SaveState() {
     saved: { icon: Check, text: 'Saved', cls: 'text-emerald-300/90', title: 'Everything is saved to your account' },
     saving: { icon: Loader2, text: 'Saving…', cls: 'text-zinc-400', title: 'Saving to your account' },
     offline: { icon: CloudOff, text: 'On this device', cls: 'text-amber-300', title: 'You’re offline. Your writing is kept on this device and saves to your account once you’re back online.' },
+    local: { icon: CloudOff, text: 'On this device', cls: 'text-amber-300', title: 'Saved on this device. It syncs to your account by itself as soon as it can.' },
     error: { icon: AlertTriangle, text: 'Retrying…', cls: 'text-rose-300', title: 'Couldn’t reach the cloud. Your writing is kept on this device and saving keeps trying.' },
   }
   const l = look[status]
@@ -396,8 +398,7 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
 function DayPages({ day, today }: { day: string; today: string }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
-  const loaded = useJournal((s) => s.templateLoaded)
-  if (!entry || !loaded)
+  if (!entry)
     return (
       <div className={`${card} flex items-center justify-center gap-2 p-10 text-sm text-zinc-500`}>
         <Loader2 className="h-4 w-4 animate-spin" /> Opening {dayLabel(day, today).toLowerCase() === 'today' ? 'today' : longDate(day)}…
