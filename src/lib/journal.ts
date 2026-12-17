@@ -54,7 +54,7 @@ export type DayField = keyof Day
  * What the calendar shows for a day, without loading it: minutes slept (-1: not filled in), whether anything is written,
  * habits ticked of how many, and `a`: how many parts of the journal were worked on that day (0: nothing done).
  */
-export type Summary = { s: number; w: 0 | 1; hd: number; ht: number; a: number }
+export type Summary = { s: number; w: 0 | 1; hd: number; ht: number; a: number; b?: number }
 
 export const STAMP_GAP = 5 * 60_000
 
@@ -243,7 +243,9 @@ export function summaryOf(day: Day, template: Template, touched: Iterable<string
   const p = habitProgress(template.habits, day.habitsDone)
   const parts = new Set<string>()
   for (const f of touched) if (f in PARTS) parts.add(PARTS[f as DayField])
-  return { s: totalSleep(day.sleep) ?? -1, w: hasWriting(day.journal) || hasWriting(day.grateful) ? 1 : 0, hd: p.ticked, ht: p.total, a: parts.size }
+  // `b`: bedtime, as minutes from noon (so 11pm and 1am sit next to each other), -1 when not filled in.
+  const b = day.sleep.bed ? (minutesOf(day.sleep.bed) + 720) % 1440 : -1
+  return { s: totalSleep(day.sleep) ?? -1, w: hasWriting(day.journal) || hasWriting(day.grateful) ? 1 : 0, hd: p.ticked, ht: p.total, a: parts.size, b }
 }
 
 /** Something was done in the journal that day. */
@@ -258,7 +260,7 @@ export function parseSummaries(v: unknown): Record<string, Summary> {
     if (!/^\d{2}$/.test(k) || !raw || typeof raw !== 'object') continue
     const r = raw as Record<string, unknown>
     const n = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d)
-    const sum = { s: n(r.s, -1), w: (r.w === 1 ? 1 : 0) as 0 | 1, hd: n(r.hd, 0), ht: n(r.ht, 0), a: n(r.a, -1) }
+    const sum = { s: n(r.s, -1), w: (r.w === 1 ? 1 : 0) as 0 | 1, hd: n(r.hd, 0), ht: n(r.ht, 0), a: n(r.a, -1), b: n(r.b, -1) }
     // Saved before `a` was: a day with anything in it counts as one part done.
     if (sum.a < 0) sum.a = sum.w || sum.s >= 0 || sum.hd > 0 ? 1 : 0
     out[k] = sum
@@ -289,4 +291,27 @@ export function streaks(months: Record<string, Record<string, Summary>>, today: 
     if (run > best) best = run
   }
   return { current, best }
+}
+
+/** Healthy sleep for adults: 7 to 9 hours. */
+export const GOOD_SLEEP: [number, number] = [7 * 60, 9 * 60]
+
+/**
+ * How a week of sleep went, from each night's minutes (null: not filled in) and bedtimes (minutes from noon, -1 unknown).
+ * The score (0–100) weighs the average against 8 hours, how many nights were 7–9 hours, and how steady bedtime was.
+ */
+export function sleepWeek(nights: (number | null)[], beds: number[]) {
+  const logged = nights.filter((n): n is number => n !== null && n > 0)
+  if (!logged.length) return null
+  const avg = Math.round(logged.reduce((a, b) => a + b, 0) / logged.length)
+  const inRange = logged.filter((n) => n >= GOOD_SLEEP[0] && n <= GOOD_SLEEP[1]).length
+  const known = beds.filter((b) => b >= 0)
+  const mean = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 0
+  const spread = known.length >= 2 ? Math.round(Math.sqrt(known.reduce((a, b) => a + (b - mean) ** 2, 0) / known.length)) : null
+  const avgScore = Math.max(0, 1 - Math.abs(avg - 480) / 180)
+  const rangeScore = inRange / logged.length
+  const steadyScore = spread === null ? rangeScore : Math.max(0, 1 - spread / 120)
+  const score = Math.round((avgScore * 0.4 + rangeScore * 0.4 + steadyScore * 0.2) * 100)
+  const label = score >= 80 ? 'Great' : score >= 60 ? 'Good' : score >= 40 ? 'Fair' : 'Poor'
+  return { avg, logged: logged.length, inRange, spread, score, label }
 }
