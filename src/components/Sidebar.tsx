@@ -286,7 +286,9 @@ export function Sidebar() {
             kind="journal"
             on={active === 'journal'}
             mode={
-              journalToday && journalToday.ht > 0
+              journalToday && journalToday.a > 0
+                ? `✓ Done today${journalToday.ht > 0 ? ` · ${journalToday.hd}/${journalToday.ht} habits` : ''}`
+                : journalToday && journalToday.ht > 0
                 ? `${journalToday.hd}/${journalToday.ht} habits done today`
                 : journalToday && journalToday.s >= 0
                   ? `Slept ${hoursLabel(journalToday.s)}`

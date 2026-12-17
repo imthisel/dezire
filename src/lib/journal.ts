@@ -50,8 +50,11 @@ export type Day = {
 }
 export type DayField = keyof Day
 
-/** What the calendar shows for a day, without loading it. */
-export type Summary = { s: number; w: 0 | 1; hd: number; ht: number }
+/**
+ * What the calendar shows for a day, without loading it: minutes slept (-1: not filled in), whether anything is written,
+ * habits ticked of how many, and `a`: how many parts of the journal were worked on that day (0: nothing done).
+ */
+export type Summary = { s: number; w: 0 | 1; hd: number; ht: number; a: number }
 
 export const STAMP_GAP = 5 * 60_000
 
@@ -221,10 +224,32 @@ export function hasWriting(html: string) {
   return text.length > 0 || /<table/i.test(html)
 }
 
-export function summaryOf(day: Day, template: Template): Summary {
-  const p = habitProgress(template.habits, day.habitsDone)
-  return { s: totalSleep(day.sleep) ?? -1, w: hasWriting(day.journal) || hasWriting(day.grateful) ? 1 : 0, hd: p.ticked, ht: p.total }
+/** The parts of a day, by the fields that belong to each: anything edited in one counts as working on it. */
+const PARTS: Record<DayField, string> = {
+  sleep: 'sleep',
+  journal: 'journal',
+  typedAt: 'journal',
+  grateful: 'grateful',
+  todo: 'todo',
+  weekly: 'weekly',
+  habitsDone: 'habits',
+  extra: 'extra',
+  template: 'format',
 }
+export const PART_COUNT = new Set(Object.values(PARTS)).size
+
+/** `touched`: the fields edited on that day (things carried over from the day before don't count). */
+export function summaryOf(day: Day, template: Template, touched: Iterable<string>): Summary {
+  const p = habitProgress(template.habits, day.habitsDone)
+  const parts = new Set<string>()
+  for (const f of touched) if (f in PARTS) parts.add(PARTS[f as DayField])
+  return { s: totalSleep(day.sleep) ?? -1, w: hasWriting(day.journal) || hasWriting(day.grateful) ? 1 : 0, hd: p.ticked, ht: p.total, a: parts.size }
+}
+
+/** Something was done in the journal that day. */
+export const isActive = (s: Summary | undefined) => !!s && s.a > 0
+/** How much was done, 0 (nothing) to 4, for the year's heatmap. */
+export const levelOf = (s: Summary | undefined) => (!s || s.a <= 0 ? 0 : s.a === 1 ? 1 : s.a <= 3 ? 2 : s.a <= 5 ? 3 : 4)
 
 export function parseSummaries(v: unknown): Record<string, Summary> {
   const out: Record<string, Summary> = {}
@@ -233,7 +258,35 @@ export function parseSummaries(v: unknown): Record<string, Summary> {
     if (!/^\d{2}$/.test(k) || !raw || typeof raw !== 'object') continue
     const r = raw as Record<string, unknown>
     const n = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d)
-    out[k] = { s: n(r.s, -1), w: r.w === 1 ? 1 : 0, hd: n(r.hd, 0), ht: n(r.ht, 0) }
+    const sum = { s: n(r.s, -1), w: (r.w === 1 ? 1 : 0) as 0 | 1, hd: n(r.hd, 0), ht: n(r.ht, 0), a: n(r.a, -1) }
+    // Saved before `a` was: a day with anything in it counts as one part done.
+    if (sum.a < 0) sum.a = sum.w || sum.s >= 0 || sum.hd > 0 ? 1 : 0
+    out[k] = sum
   }
   return out
+}
+
+/**
+ * Streaks of days with something done, from the summaries of whatever months are loaded ("YYYY-MM" → "DD" → summary).
+ * `current` counts back from today (or from yesterday, while today has nothing yet); `best` is the longest in `days`.
+ */
+export function streaks(months: Record<string, Record<string, Summary>>, today: string, days: string[]) {
+  const active = (k: string) => isActive(months[k.slice(0, 7)]?.[k.slice(8)])
+  const back = (k: string) => {
+    const d = new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1, Number(k.slice(8, 10)) - 1, 12)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  let k = active(today) ? today : back(today)
+  let current = 0
+  while (active(k) && current < 50_000) {
+    current++
+    k = back(k)
+  }
+  let best = 0
+  let run = 0
+  for (const d of days) {
+    run = active(d) ? run + 1 : 0
+    if (run > best) best = run
+  }
+  return { current, best }
 }

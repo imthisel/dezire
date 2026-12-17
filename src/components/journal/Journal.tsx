@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CloudOff,
   Download,
+  Flame,
   Heart,
   Loader2,
   Moon,
@@ -26,8 +27,8 @@ import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, JOURNAL_LAST_YEAR, habitProgress, hoursLabel, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
-import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchMonth } from '../../journalCloud'
+import { DEFAULT_TITLES, JOURNAL_LAST_YEAR, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
 import { Checklist } from './Checklist'
@@ -255,30 +256,56 @@ function MenuItem({ icon: Icon, onClick, children }: { icon: LucideIcon; onClick
 
 // ---- Calendar: a year, its months, and the days of the month ----
 
+const DONE_BG = ['', 'bg-cyan-500/[0.12] border-cyan-400/25', 'bg-cyan-500/[0.18] border-cyan-400/35', 'bg-cyan-500/[0.26] border-cyan-300/45', 'bg-cyan-500/[0.34] border-cyan-300/55']
+const HEAT = ['', 'bg-cyan-500/30', 'bg-cyan-500/50', 'bg-cyan-400/75', 'bg-cyan-300']
+
 function CalendarCard({ day, today, onPick, first }: { day: string; today: string; onPick: (k: string) => void; first: number }) {
+  const [mode, setMode] = useState<'month' | 'year'>(() => (localStorage.getItem('dz-journal-cal') === 'year' ? 'year' : 'month'))
   const [view, setView] = useState({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)) - 1 })
   // Moving to another day (arrows, Today) brings its month into view.
   useEffect(() => setView({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)) - 1 }), [day])
-  const ym = `${view.y}-${pad(view.m + 1)}`
+  const switchMode = (m: 'month' | 'year') => {
+    setMode(m)
+    try {
+      localStorage.setItem('dz-journal-cal', m)
+    } catch {
+      // Not remembered.
+    }
+  }
   const uid = useJournal((s) => s.uid)
-  useEffect(() => (uid ? watchMonth(ym) : undefined), [uid, ym])
-  const sums = useJournal((s) => s.months[ym])
+  const thisYear = Number(today.slice(0, 4))
+  useEffect(() => (uid ? watchYear(view.y) : undefined), [uid, view.y])
+  // The streak counts back from today, so this year is always loaded too (and last year, for a streak over New Year).
+  useEffect(() => (uid && view.y !== thisYear ? watchYear(thisYear) : undefined), [uid, view.y, thisYear])
+  const months = useJournal((s) => s.months)
   const years = useMemo(() => Array.from({ length: JOURNAL_LAST_YEAR - first + 1 }, (_, i) => first + i), [first])
+  const streak = useMemo(() => streaks(months, today, []).current, [months, today])
+  const doneToday = isActive(months[today.slice(0, 7)]?.[today.slice(8)])
 
-  const order = weekOrder()
-  const n = daysInMonth(view.y, view.m)
-  const lead = (fromKey(`${ym}-01`).getDay() - order[0] + 7) % 7
   const shiftMonth = (d: number) => {
     const t = view.y * 12 + view.m + d
     const y = Math.floor(t / 12)
     if (y < first || y > JOURNAL_LAST_YEAR) return
     setView({ y, m: t % 12 })
   }
-  const written = sums ? Object.values(sums).filter((s) => s.w).length : 0
 
   return (
-    <section id="journal-calendar" aria-label="Calendar" className={`${card} p-4 sm:p-5`}>
+    <section id="journal-calendar" aria-label="Calendar" className={`${card} p-4 sm:p-5 ${mode === 'year' ? 'xl:col-span-2' : ''}`}>
       <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="Calendar view" className="flex rounded-xl border border-white/10 bg-black/20 p-0.5">
+          {(['month', 'year'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => switchMode(m)}
+              className={`h-8 rounded-[10px] px-3 text-[13px] font-semibold transition ${mode === m ? 'bg-white/[0.1] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-100'}`}
+            >
+              {m === 'month' ? 'Month' : 'Year'}
+            </button>
+          ))}
+        </div>
         <div className="flex items-center gap-1">
           <NavBtn label="Previous year" disabled={view.y <= first} onClick={() => setView((v) => ({ ...v, y: v.y - 1 }))}>
             <ChevronLeft className="h-4 w-4" />
@@ -299,44 +326,92 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
             <ChevronRight className="h-4 w-4" />
           </NavBtn>
         </div>
-        <p className="ml-auto text-[13px] text-zinc-500">
-          {written > 0 ? `${written} ${written === 1 ? 'day' : 'days'} written in ${MONTHS[view.m]}` : MONTHS[view.m]}
-        </p>
+        <div className="ml-auto flex items-center gap-2">
+          <span
+            title={doneToday ? 'You’ve done something in your journal today' : 'Nothing in your journal yet today'}
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-semibold ${doneToday ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200' : 'border-white/10 text-zinc-400'}`}
+          >
+            {doneToday ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <span className="h-2 w-2 rounded-full border border-zinc-500" />}
+            {doneToday ? 'Done today' : 'Not yet today'}
+          </span>
+          {streak > 0 && (
+            <span title="Days in a row with something done in your journal" className="flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 py-1 text-[12px] font-semibold text-amber-200">
+              <Flame className="h-3.5 w-3.5" /> {streak}-day streak
+            </span>
+          )}
+        </div>
       </div>
 
+      {mode === 'month' ? (
+        <MonthView y={view.y} m={view.m} day={day} today={today} onPick={onPick} setMonth={(m) => setView((v) => ({ ...v, m }))} shiftMonth={shiftMonth} />
+      ) : (
+        <YearView
+          y={view.y}
+          day={day}
+          today={today}
+          onPick={(k) => {
+            onPick(k)
+            switchMode('month')
+          }}
+          openMonth={(m) => {
+            setView((v) => ({ ...v, m }))
+            switchMode('month')
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
+function MonthView({ y, m, day, today, onPick, setMonth, shiftMonth }: { y: number; m: number; day: string; today: string; onPick: (k: string) => void; setMonth: (m: number) => void; shiftMonth: (d: number) => void }) {
+  const ym = `${y}-${pad(m + 1)}`
+  const sums = useJournal((s) => s.months[ym])
+  // A "1"/"0" per month (a string, so it only redraws on a real change).
+  const doneMonths = useJournal((s) => MONTHS_SHORT.map((_, i) => (Object.values(s.months[`${y}-${pad(i + 1)}`] ?? {}).some(isActive) ? '1' : '0')).join(''))
+  const order = weekOrder()
+  const n = daysInMonth(y, m)
+  const lead = (fromKey(`${ym}-01`).getDay() - order[0] + 7) % 7
+  const done = sums ? Object.values(sums).filter(isActive).length : 0
+  const sofar = ym < today.slice(0, 7) ? n : ym === today.slice(0, 7) ? Number(today.slice(8)) : 0
+
+  return (
+    <>
       {/* Months */}
       <div role="tablist" aria-label="Month" className="mt-3 grid grid-cols-6 gap-1 sm:grid-cols-12">
-        {MONTHS_SHORT.map((name, m) => {
-          const on = m === view.m
-          const now = `${view.y}-${pad(m + 1)}` === today.slice(0, 7)
+        {MONTHS_SHORT.map((name, i) => {
+          const on = i === m
+          const now = `${y}-${pad(i + 1)}` === today.slice(0, 7)
           return (
             <button
               key={name}
               type="button"
               role="tab"
               aria-selected={on}
-              onClick={() => setView((v) => ({ ...v, m }))}
-              className={`relative h-9 rounded-lg text-[13px] font-medium transition ${on ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'}`}
+              onClick={() => setMonth(i)}
+              className={`relative h-9 rounded-lg text-[13px] font-medium transition ${on ? 'bg-white/[0.1] text-white' : now ? 'text-cyan-200 hover:bg-white/[0.05]' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'}`}
             >
               {name}
-              {now && <span aria-label="This month" className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-cyan-300" />}
+              {doneMonths[i] === '1' && <span aria-label="Something done this month" className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-cyan-300" />}
             </button>
           )
         })}
       </div>
 
-      {/* Days */}
-      <div className="mt-4 flex items-center justify-between">
+      <div className="mt-4 flex items-center justify-between gap-2">
         <NavBtn label="Previous month" onClick={() => shiftMonth(-1)}>
           <ChevronLeft className="h-4 w-4" />
         </NavBtn>
-        <h3 className="text-base font-semibold text-white">
-          {MONTHS[view.m]} {view.y}
-        </h3>
+        <div className="text-center">
+          <h3 className="text-base font-semibold text-white">
+            {MONTHS[m]} {y}
+          </h3>
+          <p className="text-[12px] text-zinc-500">{sofar > 0 ? `${done} of ${sofar} ${sofar === 1 ? 'day' : 'days'} journaled` : done > 0 ? `${done} ${done === 1 ? 'day' : 'days'} journaled` : 'Nothing yet'}</p>
+        </div>
         <NavBtn label="Next month" onClick={() => shiftMonth(1)}>
           <ChevronRight className="h-4 w-4" />
         </NavBtn>
       </div>
+
       <div className="mt-3 grid grid-cols-7 gap-1 sm:gap-1.5">
         {order.map((d) => (
           <p key={d} className="pb-1 text-center text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -352,6 +427,8 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
           const s = sums?.[dd]
           const on = k === day
           const isToday = k === today
+          const lvl = levelOf(s)
+          const future = k > today
           const allHabits = s && s.ht > 0 && s.hd >= s.ht
           return (
             <button
@@ -359,22 +436,28 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
               type="button"
               onClick={() => onPick(k)}
               aria-current={on ? 'date' : undefined}
-              aria-label={`${longDate(k)}${s?.w ? ', written' : ''}${s && s.s >= 0 ? `, slept ${hoursLabel(s.s)}` : ''}`}
+              aria-label={`${longDate(k)}${lvl ? ', journaled' : future ? '' : ', nothing done'}${s && s.s >= 0 ? `, slept ${hoursLabel(s.s)}` : ''}`}
+              title={lvl ? `Journaled${s && s.s >= 0 ? ` · slept ${hoursLabel(s.s)}` : ''}${s && s.ht ? ` · habits ${s.hd}/${s.ht}` : ''}` : future ? undefined : 'Nothing done this day'}
               className={`group relative flex aspect-square flex-col items-center justify-center rounded-xl border text-center transition sm:aspect-[5/4] ${
                 on
-                  ? 'border-cyan-300/60 bg-gradient-to-br from-cyan-500/30 to-sky-600/25 text-white shadow-lg shadow-cyan-500/10'
-                  : isToday
-                    ? 'border-cyan-300/40 bg-white/[0.04] text-white'
-                    : k > today
-                      ? 'border-white/[0.04] text-zinc-500 hover:border-white/15 hover:text-zinc-200'
-                      : 'border-white/[0.06] bg-white/[0.02] text-zinc-200 hover:border-white/15 hover:bg-white/[0.05]'
-              }`}
+                  ? 'border-cyan-300/70 bg-gradient-to-br from-cyan-500/40 to-sky-600/30 text-white shadow-lg shadow-cyan-500/15'
+                  : lvl
+                    ? `${DONE_BG[lvl]} text-white hover:brightness-125`
+                    : future
+                      ? 'border-white/[0.04] text-zinc-600 hover:border-white/15 hover:text-zinc-300'
+                      : 'border-white/[0.06] bg-white/[0.015] text-zinc-400 hover:border-white/15 hover:bg-white/[0.04]'
+              } ${isToday && !on ? 'ring-2 ring-cyan-300/60 ring-offset-0' : ''}`}
             >
+              {lvl > 0 && (
+                <span aria-hidden className="absolute right-1 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-cyan-400 text-[#06222a] sm:right-1.5 sm:top-1.5 sm:h-4 sm:w-4">
+                  <Check className="h-2.5 w-2.5" strokeWidth={4} />
+                </span>
+              )}
               <span className={`text-sm font-semibold tabular-nums sm:text-base ${isToday && !on ? 'text-cyan-200' : ''}`}>{i + 1}</span>
               <span className="mt-0.5 flex h-3 items-center gap-1">
-                {s?.w ? <span title="Written" className="h-1.5 w-1.5 rounded-full bg-cyan-300" /> : null}
-                {allHabits ? <span title="Every habit done" className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> : null}
-                {s && s.s >= 0 && <span className="hidden text-[10px] tabular-nums text-zinc-400 sm:inline">{(s.s / 60).toFixed(s.s % 60 ? 1 : 0)}h</span>}
+                {s?.w ? <PenLine aria-hidden className="h-2.5 w-2.5 text-cyan-200" /> : null}
+                {allHabits ? <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> : null}
+                {s && s.s >= 0 && <span className="hidden text-[10px] tabular-nums text-zinc-300 sm:inline">{(s.s / 60).toFixed(s.s % 60 ? 1 : 0)}h</span>}
               </span>
             </button>
           )
@@ -382,7 +465,13 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
         <span className="flex items-center gap-1.5">
-          <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" /> Written
+          <span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-cyan-400 text-[#06222a]">
+            <Check className="h-2.5 w-2.5" strokeWidth={4} />
+          </span>
+          Something done
+        </span>
+        <span className="flex items-center gap-1.5">
+          <PenLine className="h-3 w-3 text-cyan-200" /> Written
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> All habits done
@@ -390,7 +479,117 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
         <span className="hidden sm:inline">7.5h = hours slept</span>
         <span className="ml-auto hidden sm:inline">← → to move a day · T for today</span>
       </p>
-    </section>
+    </>
+  )
+}
+
+/** The whole year at a glance: every day coloured by how much was done, with the year's numbers on top. */
+function YearView({ y, day, today, onPick, openMonth }: { y: number; day: string; today: string; onPick: (k: string) => void; openMonth: (m: number) => void }) {
+  const months = useJournal((s) => s.months)
+  const order = weekOrder()
+  const stats = useMemo(() => {
+    const days: string[] = []
+    for (let m = 0; m < 12; m++) for (let d = 1; d <= daysInMonth(y, m); d++) days.push(`${y}-${pad(m + 1)}-${pad(d)}`)
+    const sofar = days.filter((k) => k <= today)
+    const get = (k: string) => months[k.slice(0, 7)]?.[k.slice(8)]
+    const done = sofar.filter((k) => isActive(get(k))).length
+    const slept = days.map(get).filter((s): s is NonNullable<typeof s> => !!s && s.s >= 0)
+    const written = days.filter((k) => get(k)?.w).length
+    const { current, best } = streaks(months, today, sofar)
+    return { done, sofar: sofar.length, avgSleep: slept.length ? Math.round(slept.reduce((n, s) => n + s.s, 0) / slept.length) : null, written, current, best }
+  }, [months, y, today])
+  const pct = stats.sofar ? Math.round((stats.done / stats.sofar) * 100) : 0
+
+  return (
+    <div className="mt-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <Stat label="Days journaled" value={stats.sofar ? `${stats.done}` : '—'} sub={stats.sofar ? `of ${stats.sofar} so far · ${pct}%` : 'This year hasn’t started'} bar={stats.sofar ? stats.done / stats.sofar : 0} />
+        <Stat label="Current streak" value={`${stats.current}`} sub={stats.current === 1 ? 'day in a row' : 'days in a row'} icon={Flame} />
+        <Stat label="Longest streak" value={`${stats.best}`} sub={`days, in ${y}`} />
+        <Stat label="Average sleep" value={stats.avgSleep === null ? '—' : hoursLabel(stats.avgSleep)} sub={`${stats.written} ${stats.written === 1 ? 'day' : 'days'} written`} />
+      </div>
+
+      <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
+        {MONTHS.map((name, m) => {
+          const ym = `${y}-${pad(m + 1)}`
+          const sums = months[ym]
+          const n = daysInMonth(y, m)
+          const lead = (fromKey(`${ym}-01`).getDay() - order[0] + 7) % 7
+          const count = sums ? Object.values(sums).filter(isActive).length : 0
+          return (
+            <div key={ym} className="min-w-0">
+              <button type="button" onClick={() => openMonth(m)} title={`Open ${name}`} className="mb-1.5 flex w-full items-baseline justify-between gap-2 rounded-md text-left transition hover:text-white">
+                <span className={`text-[13px] font-semibold ${ym === today.slice(0, 7) ? 'text-cyan-200' : 'text-zinc-200'}`}>{name}</span>
+                <span className="text-[11px] tabular-nums text-zinc-500">{count > 0 ? `${count} ✓` : ''}</span>
+              </button>
+              <div className="grid grid-cols-7 gap-[3px]">
+                {order.map((d) => (
+                  <span key={d} aria-hidden className="text-center text-[9px] font-semibold text-zinc-600">
+                    {WEEKDAYS[d][0]}
+                  </span>
+                ))}
+                {Array.from({ length: lead }, (_, i) => (
+                  <span key={`x${i}`} />
+                ))}
+                {Array.from({ length: n }, (_, i) => {
+                  const k = `${ym}-${pad(i + 1)}`
+                  const s = sums?.[pad(i + 1)]
+                  const lvl = levelOf(s)
+                  const future = k > today
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => onPick(k)}
+                      title={`${longDate(k)}${lvl ? ' · journaled' : future ? '' : ' · nothing done'}${s && s.s >= 0 ? ` · slept ${hoursLabel(s.s)}` : ''}`}
+                      aria-label={`${longDate(k)}${lvl ? ', journaled' : future ? '' : ', nothing done'}`}
+                      className={`aspect-square rounded-[4px] transition hover:scale-125 hover:ring-1 hover:ring-white/40 ${
+                        lvl ? HEAT[lvl] : future ? 'border border-white/[0.05]' : 'bg-white/[0.06]'
+                      } ${k === today ? 'ring-2 ring-white/80' : k === day ? 'ring-2 ring-cyan-300' : ''}`}
+                    />
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-zinc-500">
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded-[3px] bg-white/[0.06]" /> Nothing done
+        </span>
+        <span className="flex items-center gap-1">
+          Less
+          {HEAT.slice(1).map((c) => (
+            <span key={c} className={`h-3 w-3 rounded-[3px] ${c}`} />
+          ))}
+          More
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded-[3px] border border-white/[0.08]" /> Still to come
+        </span>
+        <span className="ml-auto hidden sm:inline">Tap a day to open it</span>
+      </div>
+    </div>
+  )
+}
+
+function Stat({ label, value, sub, bar, icon: Icon }: { label: string; value: string; sub: string; bar?: number; icon?: LucideIcon }) {
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{label}</p>
+      <p className="mt-0.5 flex items-center gap-1.5 text-xl font-bold tabular-nums text-white">
+        {Icon && <Icon className="h-4 w-4 text-amber-300" />}
+        {value}
+      </p>
+      <p className="text-[11px] text-zinc-500">{sub}</p>
+      {bar !== undefined && (
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
+          <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-400" style={{ width: `${Math.round(bar * 100)}%` }} />
+        </div>
+      )}
+    </div>
   )
 }
 

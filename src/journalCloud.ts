@@ -175,6 +175,10 @@ async function boot(u: string) {
   }
   attachTemplate()
   void loadDay(todayKey())
+  const ym = todayKey().slice(0, 7)
+  void localGet<Record<string, Summary>>(`${u}:m:${ym}`).then((x) => {
+    if (x && uid === u && !get().months[ym]) set((s) => ({ months: { ...s.months, [ym]: parseSummaries(x) } }))
+  })
 
   // Anything edited here that the cloud never got: marked to be sent again.
   for (const [key, r] of await localDays<Rec>(u)) {
@@ -196,9 +200,10 @@ function stopJournal() {
   void localFlush()
   templateWatch?.()
   templateWatch = null
-  for (const w of [...dayWatch.values(), ...monthWatch.values()]) w.off?.()
+  for (const w of [...dayWatch.values(), ...monthWatch.values(), ...yearWatch.values()]) w.off?.()
   dayWatch.clear()
   monthWatch.clear()
+  yearWatch.clear()
   pending.clear()
   sent.clear()
   templateAt = 0
@@ -229,7 +234,7 @@ function block() {
   blocked = true
   templateWatch?.()
   templateWatch = null
-  for (const w of [...dayWatch.values(), ...monthWatch.values()]) {
+  for (const w of [...dayWatch.values(), ...monthWatch.values(), ...yearWatch.values()]) {
     w.off?.()
     w.off = null
   }
@@ -264,6 +269,7 @@ function unblock() {
   attachTemplate()
   for (const key of dayWatch.keys()) attachDay(key)
   for (const ym of monthWatch.keys()) attachMonth(ym)
+  for (const y of yearWatch.keys()) attachYear(y)
   if (pending.size || templateAt) save()
   else settle()
 }
@@ -469,6 +475,63 @@ export function watchMonth(ym: string): () => void {
   }
 }
 
+/** Every field worked on that day: edited in the cloud's copy, or here and not sent yet. */
+const touchedOf = (key: string, e: Entry) => new Set<string>([...Object.keys(e.edited), ...(pending.get(key)?.keys() ?? []), ...Object.keys(dirtyOf(key))])
+
+const yearWatch = new Map<number, Watch>()
+
+/** A month's summaries from the cloud, keeping those of days changed here that the cloud doesn't have yet. */
+function takeMonth(ym: string, cloud: Record<string, Summary>) {
+  const mine = get().months[ym] ?? {}
+  for (const dd of Object.keys(mine)) if (pending.has(`${ym}-${dd}`) || DAY_FIELDS.some((f) => sent.has(`${ym}-${dd}|${f}`))) cloud[dd] = mine[dd]
+  set((s) => ({ months: { ...s.months, [ym]: cloud } }))
+  localPut(`${uid}:m:${ym}`, cloud)
+}
+
+function attachYear(y: number) {
+  const w = yearWatch.get(y)
+  if (!w || !uid || !db || blocked) return
+  w.off?.()
+  // One query for the year's (up to) 12 month summaries; after the first answer, only changes come in.
+  const q = query(collection(db, ...base(), 'journalMeta'), where(documentId(), '>=', `m-${y}-01`), where(documentId(), '<=', `m-${y}-12`))
+  w.off = onSnapshot(
+    q,
+    (snap) => {
+      if (snap.metadata.fromCache && snap.empty) return
+      for (const ch of snap.docChanges()) {
+        const ym = ch.doc.id.slice(2)
+        takeMonth(ym, ch.type === 'removed' ? {} : parseSummaries(ch.doc.data().days))
+      }
+    },
+    (e) => (denied(e) ? block() : console.error('Journal year', e)),
+  )
+}
+
+/** Keeps a whole year's calendar up to date while it's on screen (from this device at once, then the cloud). */
+export function watchYear(y: number): () => void {
+  if (!uid) return () => {}
+  const me = uid
+  const w = yearWatch.get(y)
+  if (w) w.n++
+  else {
+    yearWatch.set(y, { n: 1, off: null })
+    for (let m = 1; m <= 12; m++) {
+      const ym = `${y}-${String(m).padStart(2, '0')}`
+      if (get().months[ym]) continue
+      void localGet<Record<string, Summary>>(`${me}:m:${ym}`).then((x) => {
+        if (x && uid === me && !get().months[ym]) set((s) => ({ months: { ...s.months, [ym]: parseSummaries(x) } }))
+      })
+    }
+    attachYear(y)
+  }
+  return () => {
+    const x = yearWatch.get(y)
+    if (!x || --x.n > 0) return
+    x.off?.()
+    yearWatch.delete(y)
+  }
+}
+
 /** A day's calendar summary, updated here at once (the cloud gets it with the day). */
 function summarize(key: string, summary: Summary) {
   const ym = key.slice(0, 7)
@@ -503,7 +566,7 @@ function save() {
   // Summaries for the calendar, here at once (also while the cloud is turned down).
   for (const key of pending.keys()) {
     const e = s.days[key]
-    if (e) summarize(key, summaryOf(e.day, templateFor(key, s)))
+    if (e) summarize(key, summaryOf(e.day, templateFor(key, s), touchedOf(key, e)))
   }
   if (blocked) return settle()
   if (!pending.size && !templateAt) return settle()
@@ -529,7 +592,7 @@ function save() {
     for (const f of write) if (e.day[f] !== undefined) data[f] = e.day[f]
     data.edited = Object.fromEntries([...fields.keys()].map((f) => [f, now]))
     batch.set(dayRef(key), data, { merge: true })
-    ;(monthUpdates[key.slice(0, 7)] ??= {})[key.slice(8)] = summaryOf(e.day, templateFor(key, s))
+    ;(monthUpdates[key.slice(0, 7)] ??= {})[key.slice(8)] = summaryOf(e.day, templateFor(key, s), touchedOf(key, e))
     carried.push([key, [...fields]])
   }
   for (const [ym, days] of Object.entries(monthUpdates)) batch.set(monthRef(ym), { days, updatedAt: serverTimestamp() }, { merge: true })
