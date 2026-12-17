@@ -6,7 +6,11 @@ import {
   ChevronLeft,
   ChevronRight,
   CloudOff,
+  ChevronDown,
+  Clock,
   Download,
+  Eye,
+  EyeOff,
   Flame,
   Heart,
   Loader2,
@@ -22,7 +26,9 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { create } from 'zustand'
 import { card } from '../Dashboard'
+import { toast } from '../../toast'
 import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
@@ -104,13 +110,115 @@ export function Journal() {
     <div data-journal className="w-full space-y-4 sm:space-y-6">
       <FormatBubble />
       <Head day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} />
-      {blocked && (
-        <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-500/[0.07] px-4 py-2.5 text-[13px] text-amber-100/90">
-          <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-          Your journal is saved on this device for now. It syncs to your account by itself as soon as it can, so keep writing.
-        </p>
-      )}
+      {blocked && <SyncNotice today={today} />}
       <DayPages day={day} today={today} calendar={<CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />} />
+    </div>
+  )
+}
+
+// ---- The notice while the journal is only saved on this device ----
+
+/** Hidden: `never` (until shown again from the ⋯ menu), or the day it was hidden for. Kept on this device. */
+const NOTICE_KEY = 'dz-journal-sync-notice'
+const readNotice = () => {
+  try {
+    return localStorage.getItem(NOTICE_KEY)
+  } catch {
+    return null
+  }
+}
+const useNotice = create<{ hidden: string | null }>(() => ({ hidden: readNotice() }))
+function hideNotice(value: string) {
+  try {
+    localStorage.setItem(NOTICE_KEY, value)
+  } catch {
+    // Not remembered past this visit.
+  }
+  useNotice.setState({ hidden: value })
+}
+function showNotice() {
+  try {
+    localStorage.removeItem(NOTICE_KEY)
+  } catch {
+    // Nothing to do.
+  }
+  useNotice.setState({ hidden: null })
+}
+
+/**
+ * "Saved on this device for now", with a way to put it away: for today (it comes back tomorrow if syncing is still
+ * waiting) or for good. The "On this device" status by the date stays either way.
+ */
+function SyncNotice({ today }: { today: string }) {
+  const hidden = useNotice((s) => s.hidden)
+  const [menu, setMenu] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: PointerEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setMenu(false)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', close)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', close)
+    }
+  }, [menu])
+  if (hidden === 'never' || hidden === today) return null
+
+  const hide = (value: string, message: string) => {
+    setMenu(false)
+    hideNotice(value)
+    toast.done(message, 'Undo', showNotice)
+  }
+
+  return (
+    <div role="status" className="animate-fade flex items-center gap-3 rounded-xl border border-amber-400/20 bg-amber-500/[0.07] py-2 pl-4 pr-2 text-[13px] text-amber-100/90">
+      <CloudOff className="h-4 w-4 shrink-0 text-amber-300" />
+      <p className="min-w-0 flex-1 py-0.5">Your journal is saved on this device for now. It syncs to your account by itself as soon as it can, so keep writing.</p>
+      <div ref={box} className="relative shrink-0">
+        <button
+          type="button"
+          onClick={() => setMenu((m) => !m)}
+          aria-expanded={menu}
+          aria-haspopup="menu"
+          title="Hide this message"
+          className="flex h-8 items-center gap-1 rounded-lg px-2 text-[12px] font-medium text-amber-100/80 transition hover:bg-amber-400/10 hover:text-white"
+        >
+          <EyeOff className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Hide</span>
+          <ChevronDown className={`h-3 w-3 transition-transform ${menu ? 'rotate-180' : ''}`} />
+        </button>
+        {menu && (
+          <div role="menu" className="animate-fade absolute right-0 top-10 z-30 w-64 rounded-xl border border-white/10 bg-[#12141b] p-1.5 shadow-2xl shadow-black/60">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => hide(today, 'Hidden for today.')}
+              className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition hover:bg-white/[0.07]"
+            >
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+              <span>
+                <span className="block text-sm text-zinc-100">Hide for today</span>
+                <span className="block text-[11px] text-zinc-500">Comes back tomorrow if it’s still syncing</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => hide('never', 'You won’t see this message again. Bring it back from the ⋯ menu.')}
+              className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition hover:bg-white/[0.07]"
+            >
+              <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+              <span>
+                <span className="block text-sm text-zinc-100">Don’t show again</span>
+                <span className="block text-[11px] text-zinc-500">The “On this device” status by the date still shows</span>
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -196,6 +304,7 @@ function SaveState() {
 
 function Menu() {
   const [open, setOpen] = useState(false)
+  const noticeHidden = useNotice((s) => s.hidden !== null)
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!open) return
@@ -228,6 +337,17 @@ function Menu() {
           <MenuItem icon={Upload} onClick={() => file.current?.click()}>
             Restore from a backup file
           </MenuItem>
+          {noticeHidden && (
+            <MenuItem
+              icon={Eye}
+              onClick={() => {
+                setOpen(false)
+                showNotice()
+              }}
+            >
+              Show the sync notice again
+            </MenuItem>
+          )}
           <input
             ref={file}
             type="file"
