@@ -21,7 +21,7 @@ import { onBeforeSignOut, useCloud } from './cloud'
 import { setBeforeUpdate } from './appUpdate'
 import { todayKey } from './lib/expenses'
 import { toast } from './toast'
-import { localDays, localFlush, localGet, localPrevDay, localPut, queued } from './lib/journalLocal'
+import { localDays, localFlush, localGet, localNextFormat, localPrevDay, localPut, localScan, queued } from './lib/journalLocal'
 import {
   DAY_FIELDS,
   DEFAULT_TEMPLATE,
@@ -46,6 +46,9 @@ import {
  * - In the cloud, one document per day (users/{uid}/journal/{YYYY-MM-DD}), one for the format (journalMeta/template) and
  *   one small summary per month for the calendar (journalMeta/m-YYYY-MM), so nothing ever outgrows a document, however
  *   many years are written, and each account only ever reads the days it opens.
+ * - The format (headings and daily habits) is for today and the days after it. The first time it's changed on a day, the
+ *   format from before is kept (journalMeta/f-YYYY-MM-DD: the format of the days before that one), so every past day
+ *   keeps the headings and habits it had. A past day saved on its own day also keeps its own copy.
  * - Only the parts of a day that changed are written (merged), each with the time it was edited (`edited`), so two
  *   devices editing different parts never overwrite each other; for the same part, the newest edit wins.
  * - Each part edited here is marked on this device until the cloud confirms it. Closing the tab, going offline, or the
@@ -64,7 +67,9 @@ type Entry = {
 }
 /** A day as kept on this device: with the time each part not yet in the cloud was edited. */
 type Rec = Entry & { dirty: Partial<Record<DayField, number>> }
-type TemplateRec = { t: Template; dirty: number; editedAt: number }
+type TemplateRec = { t: Template; dirty: number; editedAt: number; since?: string }
+/** A format from before a change: the one the days before `{day}` had (`dirty`: not in the cloud yet). */
+type FormatRec = { t: Template; dirty: number }
 
 type State = {
   uid: string | null
@@ -72,12 +77,14 @@ type State = {
   days: Record<string, Entry>
   /** "YYYY-MM" → day of month ("07") → summary */
   months: Record<string, Record<string, Summary>>
+  /** Past days (opened) → the format they had, from the formats kept when it was changed */
+  past: Record<string, Template>
   status: JournalStatus
   /** The cloud is turning the journal down for now: it's kept on this device and sent once it's taken again. */
   blocked: boolean
 }
 
-const initial = (uid: string | null): State => ({ uid, template: DEFAULT_TEMPLATE, days: {}, months: {}, status: 'saved', blocked: false })
+const initial = (uid: string | null): State => ({ uid, template: DEFAULT_TEMPLATE, days: {}, months: {}, past: {}, status: 'saved', blocked: false })
 
 export const useJournal = create<State>(() => initial(null))
 const get = useJournal.getState
@@ -99,6 +106,18 @@ const pending = new Map<string, Map<DayField, number>>()
 const sent = new Map<string, { n: number; at: number }>()
 let templateAt = 0
 let templateSent = 0
+/** The day the current format started (it was last changed): a change on a later day keeps the one from before first. */
+let since = ''
+/** Formats from before a change, known here: day changed → the format of the days before it. */
+const formats = new Map<string, Template>()
+/** Of those, the ones not in the cloud yet: day → when kept. */
+const formatsDirty = new Map<string, number>()
+/** Of those, the ones on their way to the cloud now. */
+const formatsSending = new Set<string>()
+/** Past days whose format has been looked up (in the cloud too) this time. */
+const formatChecked = new Set<string>()
+/** Anything here the cloud doesn't have yet. */
+const unsent = () => pending.size > 0 || templateAt > 0 || formatsDirty.size > 0
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let probeTimer: ReturnType<typeof setTimeout> | undefined
@@ -117,15 +136,77 @@ const base = () => ['users', uid!] as const
 const dayRef = (key: string) => doc(db!, ...base(), 'journal', key)
 const templateRef = () => doc(db!, ...base(), 'journalMeta', 'template')
 const monthRef = (ym: string) => doc(db!, ...base(), 'journalMeta', `m-${ym}`)
+const formatRef = (day: string) => doc(db!, ...base(), 'journalMeta', `f-${day}`)
 const localDay = (key: string) => `${uid}:d:${key}`
 
 const held = (key: string, f: DayField) => !!pending.get(key)?.has(f) || (sent.get(`${key}|${f}`)?.n ?? 0) > 0
 const denied = (e: unknown) => (e as { code?: string })?.code === 'permission-denied'
 
-/** The format a day is shown with: a past day keeps its own (if it has one); today and later follow the current one. */
+/**
+ * The format a day is shown with: today and later follow the current one. A past day keeps its own copy (if it was saved
+ * on its own day), or the format it had before the format was changed after it.
+ */
 export function templateFor(key: string, s: State = get()): Template {
-  const own = s.days[key]?.day.template
-  return key < todayKey() && own ? own : s.template
+  if (key >= todayKey()) return s.template
+  return s.days[key]?.day.template ?? s.past[key] ?? s.template
+}
+
+const setPast = (key: string, t: Template) => set((s) => ({ past: { ...s.past, [key]: t } }))
+
+/** The first format kept after `key` (from here): the one `key` had. */
+function knownAfter(key: string): [string, Template] | null {
+  let best: [string, Template] | null = null
+  for (const [d, t] of formats) if (d > key && (!best || d < best[0])) best = [d, t]
+  return best
+}
+
+/** Finds the format a past day had: from this device at once, then the cloud (one small read). */
+async function resolveFormat(key: string) {
+  const me = uid
+  if (!me || key >= todayKey() || formatChecked.has(key)) return
+  formatChecked.add(key)
+  const local = await localNextFormat<FormatRec>(me, key)
+  if (uid !== me) return
+  if (local && !formats.has(local[0])) formats.set(local[0], parseTemplate(local[1].t))
+  let best = knownAfter(key)
+  if (best) setPast(key, best[1])
+  if (!db || blocked) return void formatChecked.delete(key)
+  try {
+    const q = query(collection(db, ...base(), 'journalMeta'), where(documentId(), '>', `f-${key}`), where(documentId(), '<', 'f-9999'), orderBy(documentId()), limit(1))
+    const d = (await getDocs(q)).docs[0]
+    if (uid !== me || !d) return
+    const day = d.id.slice(2)
+    if (!formatsDirty.has(day)) {
+      const t = parseTemplate(d.data())
+      formats.set(day, t)
+      localPut(`${me}:f:${day}`, { t, dirty: 0 } satisfies FormatRec)
+    }
+    best = knownAfter(key)
+    if (best) setPast(key, best[1])
+  } catch (e) {
+    formatChecked.delete(key)
+    if (denied(e)) block()
+  }
+}
+
+/**
+ * The format is about to change today: the one from before is kept for the days before today (once a day: changes later
+ * the same day only change today's). Past days on screen keep it at once.
+ */
+function keepFormatBefore(today: string) {
+  if (!uid || !templateKnown || since === today) return
+  since = today
+  if (formats.has(today)) return
+  const t = get().template
+  const at = Date.now()
+  formats.set(today, t)
+  formatsDirty.set(today, at)
+  localPut(`${uid}:f:${today}`, { t, dirty: at } satisfies FormatRec)
+  set((s) => {
+    const past = { ...s.past }
+    for (const key of new Set([...Object.keys(s.days), ...dayWatch.keys()])) if (key < today && !past[key]) past[key] = t
+    return { past }
+  })
 }
 
 // ---- This device's copy ----
@@ -151,7 +232,7 @@ function keepDay(key: string) {
 
 function keepTemplate(editedAt = 0) {
   if (!uid) return
-  localPut(`${uid}:t`, { t: get().template, dirty: templateAt, editedAt } satisfies TemplateRec)
+  localPut(`${uid}:t`, { t: get().template, dirty: templateAt, editedAt, since } satisfies TemplateRec)
 }
 
 // ---- Start and stop ----
@@ -172,6 +253,14 @@ async function boot(u: string) {
     templateKnown = true
     set({ template: parseTemplate(t.t) })
     if (t.dirty) templateAt = t.dirty
+    since = typeof t.since === 'string' ? t.since : ''
+  }
+  // Formats from before a change that the cloud never got: sent again.
+  for (const [day, r] of await localScan<FormatRec>(u, 'f')) {
+    if (uid !== u) return
+    if (!r.dirty || formats.has(day)) continue
+    formats.set(day, parseTemplate(r.t))
+    formatsDirty.set(day, r.dirty)
   }
   attachTemplate()
   void loadDay(todayKey())
@@ -191,7 +280,7 @@ async function boot(u: string) {
     pending.set(key, p)
   }
   await migrateDrafts(u)
-  if (uid === u && (pending.size || templateAt)) saveSoon()
+  if (uid === u && unsent()) saveSoon()
 }
 
 const toEntry = (r: Partial<Rec>): Entry => ({ day: parseDay(r.day), exists: r.exists === true, edited: r.edited ?? {} })
@@ -209,6 +298,11 @@ function stopJournal() {
   templateAt = 0
   templateSent = 0
   templateKnown = false
+  since = ''
+  formats.clear()
+  formatsDirty.clear()
+  formatsSending.clear()
+  formatChecked.clear()
   blocked = false
   probeWait = 20_000
   clearTimeout(saveTimer)
@@ -252,7 +346,7 @@ function probeSoon() {
 function probe() {
   clearTimeout(probeTimer)
   if (!blocked || !uid || !db) return
-  const needed = dayWatch.size > 0 || pending.size > 0 || templateAt > 0
+  const needed = dayWatch.size > 0 || unsent()
   if (!needed || !navigator.onLine) return probeSoon()
   lastProbe = Date.now()
   const me = uid
@@ -267,10 +361,13 @@ function unblock() {
   probeWait = 20_000
   set({ blocked: false })
   attachTemplate()
-  for (const key of dayWatch.keys()) attachDay(key)
+  for (const key of dayWatch.keys()) {
+    attachDay(key)
+    void resolveFormat(key)
+  }
   for (const ym of monthWatch.keys()) attachMonth(ym)
   for (const y of yearWatch.keys()) attachYear(y)
-  if (pending.size || templateAt) save()
+  if (unsent()) save()
   else settle()
 }
 
@@ -291,6 +388,13 @@ function attachTemplate() {
       if (templateAt || templateSent) return
       if (!snap.exists() && snap.metadata.fromCache) return
       templateKnown = true
+      const from = snap.exists() && typeof snap.data().since === 'string' ? (snap.data().since as string) : ''
+      // Changed on another device on a new day: a format from before was kept there, so past days on screen look again.
+      if (from !== since && from) {
+        formatChecked.clear()
+        for (const key of dayWatch.keys()) void resolveFormat(key)
+      }
+      since = from || since
       set({ template: snap.exists() ? parseTemplate(snap.data()) : DEFAULT_TEMPLATE })
       keepTemplate(cloudAt)
     },
@@ -298,10 +402,11 @@ function attachTemplate() {
   )
 }
 
-/** Changes the format: every day from today on follows it. On a past day, only that day changes. */
+/** Changes the format: today and every day after it follow it; days before today keep theirs. On a past day, only that day changes. */
 export function editTemplate(key: string, next: Template) {
   if (!uid) return
   if (key < todayKey()) return editDay(key, { template: next })
+  keepFormatBefore(todayKey())
   set({ template: next })
   templateKnown = true
   templateAt = Date.now()
@@ -383,6 +488,7 @@ export function watchDay(key: string): () => void {
     attachDay(key)
   }
   void loadDay(key)
+  void resolveFormat(key)
   probeNow()
   return () => {
     const x = dayWatch.get(key)
@@ -548,7 +654,7 @@ function saveSoon() {
 }
 
 function settle() {
-  const busy = pending.size > 0 || templateAt > 0 || inflight > 0
+  const busy = unsent() || inflight > 0
   if (blocked) set({ status: 'local' })
   else if (!busy) {
     set({ status: 'saved' })
@@ -569,7 +675,7 @@ function save() {
     if (e) summarize(key, summaryOf(e.day, templateFor(key, s), touchedOf(key, e)))
   }
   if (blocked) return settle()
-  if (!pending.size && !templateAt) return settle()
+  if (!unsent()) return settle()
 
   const now = Date.now()
   const batch = writeBatch(db)
@@ -598,7 +704,15 @@ function save() {
   for (const [ym, days] of Object.entries(monthUpdates)) batch.set(monthRef(ym), { days, updatedAt: serverTimestamp() }, { merge: true })
 
   const tAt = templateAt
-  if (tAt) batch.set(templateRef(), { titles: s.template.titles, habits: s.template.habits, editedAt: tAt, updatedAt: serverTimestamp() })
+  if (tAt) batch.set(templateRef(), { titles: s.template.titles, habits: s.template.habits, editedAt: tAt, since, updatedAt: serverTimestamp() })
+  // Formats from before a change (those not on their way already; at most 50 at a time).
+  const kept = [...formatsDirty].filter(([day]) => !formatsSending.has(day) && formats.has(day)).slice(0, 50)
+  for (const [day] of kept) {
+    const t = formats.get(day)!
+    batch.set(formatRef(day), { titles: t.titles, habits: t.habits, updatedAt: serverTimestamp() })
+    formatsSending.add(day)
+  }
+  if (!carried.length && !tAt && !kept.length) return settle()
 
   // Sent: from "not sent" to "not confirmed".
   for (const [key, fields] of carried) {
@@ -613,7 +727,7 @@ function save() {
     templateAt = 0
     templateSent++
   }
-  const more = pending.size > 0
+  const more = pending.size > 0 || [...formatsDirty.keys()].some((d) => !formatsSending.has(d) && formats.has(d))
   set({ status: navigator.onLine ? 'saving' : 'offline' })
 
   const me = uid
@@ -627,6 +741,7 @@ function save() {
         else sent.delete(k)
       }
     if (tAt) templateSent--
+    for (const [day] of kept) formatsSending.delete(day)
   }
   inflight++
   batch
@@ -643,6 +758,12 @@ function save() {
       })
       for (const [key] of carried) keepDay(key)
       if (tAt) keepTemplate(tAt)
+      for (const [day, at] of kept) {
+        const t = formats.get(day)
+        if (formatsDirty.get(day) !== at || !t) continue
+        formatsDirty.delete(day)
+        localPut(`${me}:f:${day}`, { t, dirty: 0 } satisfies FormatRec)
+      }
       settle()
     })
     .catch((e) => {
@@ -680,7 +801,7 @@ function save() {
 export function flushJournal(wait = 4000): Promise<void> {
   void localFlush()
   save()
-  if (blocked || (!pending.size && !templateAt && inflight === 0)) return localFlush()
+  if (blocked || (!unsent() && inflight === 0)) return localFlush()
   return new Promise<void>((resolve) => {
     const done = () => {
       waiting.delete(done)
@@ -698,7 +819,7 @@ if (typeof window !== 'undefined') {
   // Leaving or hiding the page: everything onto this device now, and send what's waiting.
   const leave = () => {
     void localFlush()
-    if (pending.size || templateAt) save()
+    if (unsent()) save()
   }
   window.addEventListener('pagehide', leave)
   document.addEventListener('visibilitychange', () => {
@@ -708,7 +829,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     failures = 0
     if (blocked) probe()
-    else if (pending.size || templateAt) save()
+    else if (unsent()) save()
   })
   window.addEventListener('offline', () => !blocked && (pending.size || inflight) && set({ status: 'offline' }))
 }
@@ -757,8 +878,19 @@ export async function downloadJournal() {
   }
   for (const [key, r] of await localDays<Rec>(uid)) if (!days[key] || Object.keys(r.dirty ?? {}).length) days[key] = parseDay(r.day)
   for (const [key, e] of Object.entries(get().days)) if (e.exists || pending.has(key)) days[key] = e.day
+  // The formats past days had (kept when it was changed), from the cloud and this device.
+  const kept: Record<string, Template> = {}
+  try {
+    if (!blocked)
+      for (const d of (await getDocs(query(collection(db, ...base(), 'journalMeta'), where(documentId(), '>', 'f-'), where(documentId(), '<', 'f-9999')))).docs)
+        kept[d.id.slice(2)] = parseTemplate(d.data())
+  } catch (e) {
+    console.error(e)
+  }
+  for (const [day, r] of await localScan<FormatRec>(uid, 'f')) kept[day] ??= parseTemplate(r.t)
+  for (const [day, t] of formats) kept[day] = t
   const n = Object.keys(days).length
-  const data = { app: 'dizayr-journal', version: 1, exportedAt: new Date().toISOString(), template: get().template, days }
+  const data = { app: 'dizayr-journal', version: 1, exportedAt: new Date().toISOString(), template: get().template, since, formats: kept, days }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
   a.download = `dizayr-journal-${todayKey()}.json`
@@ -788,6 +920,18 @@ export async function restoreJournal(file: File) {
     pending.set(key, new Map(DAY_FIELDS.map((f) => [f, at])))
     keepDay(key)
   }
+  // The formats past days had: those not known here are put back (the ones here stay).
+  if (raw.formats && typeof raw.formats === 'object')
+    for (const [day, v] of Object.entries(raw.formats as Record<string, unknown>)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > todayKey() || formats.has(day)) continue
+      const t = parseTemplate(v)
+      formats.set(day, t)
+      formatsDirty.set(day, at)
+      localPut(`${uid}:f:${day}`, { t, dirty: at } satisfies FormatRec)
+    }
+  formatChecked.clear()
+  set({ past: {} })
+  for (const key of dayWatch.keys()) void resolveFormat(key)
   if (raw.template) editTemplate(todayKey(), parseTemplate(raw.template))
   await localFlush()
   saveSoon()

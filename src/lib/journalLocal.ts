@@ -4,6 +4,7 @@
  * - `{uid}:d:{YYYY-MM-DD}` a day (with which parts aren't in the cloud yet)
  * - `{uid}:t` the format
  * - `{uid}:m:{YYYY-MM}` a month's calendar summary
+ * - `{uid}:f:{YYYY-MM-DD}` the format the days before that day had (kept when the format was changed that day)
  * Keys sort by date, so the last day written before another is one quick look-up.
  */
 
@@ -93,9 +94,32 @@ export async function localPrevDay<T>(uid: string, day: string): Promise<[string
   return best ? [best[0].slice(`${uid}:d:`.length), best[1]] : null
 }
 
+/** The first format kept after `day` (the one `day` had, if the format changed since): [day it changed, record], or null. */
+export async function localNextFormat<T>(uid: string, day: string): Promise<[string, T] | null> {
+  const lo = `${uid}:f:${day}`
+  const hi = `${uid}:f:9999-99-99`
+  let best: [string, T] | null = null
+  for (const [k, v] of queue) if (k > lo && k <= hi && (!best || k < best[0])) best = [k, v as T]
+  try {
+    const db = await open()
+    const found = await new Promise<[string, T] | null>((resolve, reject) => {
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor(IDBKeyRange.bound(lo, hi, true, false), 'next')
+      req.onsuccess = () => resolve(req.result ? [String(req.result.key), req.result.value as T] : null)
+      req.onerror = () => reject(req.error)
+    })
+    if (found && (!best || found[0] < best[0])) best = found
+  } catch {
+    // Nothing on this device.
+  }
+  return best ? [best[0].slice(`${uid}:f:`.length), best[1]] : null
+}
+
 /** Every day kept on this device for this account, as [day, record]. */
-export async function localDays<T>(uid: string): Promise<[string, T][]> {
-  const prefix = `${uid}:d:`
+export const localDays = <T,>(uid: string) => localScan<T>(uid, 'd')
+
+/** Every record of one kind (`d` days, `f` formats) kept on this device for this account, as [day, record]. */
+export async function localScan<T>(uid: string, kind: 'd' | 'f'): Promise<[string, T][]> {
+  const prefix = `${uid}:${kind}:`
   try {
     const db = await open()
     return await new Promise<[string, T][]>((resolve, reject) => {
