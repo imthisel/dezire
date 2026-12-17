@@ -135,6 +135,10 @@ body {
     background-color: #11131a;
     color: #e4e4e7;
   }
+  /* The chosen value sits in the middle of its box, top to bottom (in a layer, so a select's own classes still win) */
+  select {
+    align-items: center;
+  }
 }
 
 @supports (appearance: base-select) {
@@ -171,8 +175,28 @@ body {
     border-color: color-mix(in oklab, var(--color-indigo-400) 60%, transparent);
   }
 
-  /* The list itself */
+  /* The chosen value and the arrow, both in the middle of the box, top to bottom */
+  select::picker-icon {
+    align-self: center;
+  }
+  select > button,
+  select selectedcontent {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* The list itself: centred under its dropdown (pushed back in from the screen's edge, or above it, when it wouldn't fit) */
   ::picker(select) {
+    position-area: block-end;
+    justify-self: anchor-center;
+    position-try-order: normal;
+    position-try-fallbacks:
+      block-end span-inline-end,
+      block-end span-inline-start,
+      flip-block,
+      block-start span-inline-end,
+      block-start span-inline-start;
     box-sizing: border-box;
     min-inline-size: max(anchor-size(self-inline), 11rem);
     max-block-size: min(20rem, 60vh);
@@ -196,6 +220,7 @@ body {
     opacity: 1;
     translate: 0 0;
     scale: 1;
+    max-inline-size: calc(100vw - 16px);
     transform-origin: top center;
     transition:
       opacity 0.16s ease,
@@ -221,6 +246,8 @@ body {
   option {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
+    text-align: start;
     gap: 0.625rem;
     min-block-size: 2.25rem;
     padding: 0.5rem 0.625rem;
@@ -251,6 +278,7 @@ body {
   }
   option::checkmark {
     order: 1;
+    align-self: center;
     content: "";
     margin-inline-start: auto;
     width: 0.875rem;
