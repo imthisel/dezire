@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import {
   AlertTriangle,
   BedDouble,
+  CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -26,9 +27,12 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { card } from '../Dashboard'
 import { toast } from '../../toast'
+import { OPEN_EVENT } from '../../nav'
+import { useIsPhone } from '../../lib/useMedia'
 import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
@@ -68,7 +72,7 @@ export function Journal() {
       todayRef.current = now
       setToday(now)
       const el = document.activeElement as HTMLElement | null
-      const typing = !!el?.closest('[data-journal]') && (el.isContentEditable || el.tagName === 'INPUT')
+      const typing = !!el?.closest('[data-journal]') && (el.isContentEditable || ['INPUT', 'TEXTAREA'].includes(el.tagName))
       if (dayRef.current === old && !typing) setDay(now)
     }, 20_000)
     const toToday = () => setDay(todayKey())
@@ -98,6 +102,23 @@ export function Journal() {
 
   useEffect(() => (uid ? watchDay(day) : undefined), [uid, day])
 
+  // Phones: one section at a time, picked from the tabs, and the calendar folded away under the week.
+  const phone = useIsPhone()
+  const [tab, setTab] = useState<Tab>('write')
+  const [calOpen, setCalOpen] = useState(false)
+  // A link to a section (the side menu's) shows it before it's scrolled to.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail.replace('journal-', '')
+      flushSync(() => {
+        if (id === 'calendar') setCalOpen(true)
+        else if (TABS.some((t) => t.id === id)) setTab(id as Tab)
+      })
+    }
+    window.addEventListener(OPEN_EVENT, open)
+    return () => window.removeEventListener(OPEN_EVENT, open)
+  }, [])
+
   if (!user)
     return (
       <section className={`${card} p-8 text-center`}>
@@ -109,9 +130,32 @@ export function Journal() {
   return (
     <div data-journal className="w-full space-y-4 sm:space-y-6">
       <FormatBubble />
-      <Head day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} />
+      {phone ? (
+        <PhoneHead day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} calOpen={calOpen} setCalOpen={setCalOpen} />
+      ) : (
+        <Head day={day} today={today} go={go} minKey={minKey} maxKey={maxKey} />
+      )}
       {blocked && <SyncNotice today={today} />}
-      <DayPages day={day} today={today} go={go} calendar={<CalendarCard day={day} today={today} onPick={go} first={firstYear(yearStart)} />} />
+      <DayPages
+        day={day}
+        today={today}
+        go={go}
+        phone={phone}
+        tab={tab}
+        setTab={setTab}
+        calendar={
+          <CalendarCard
+            day={day}
+            today={today}
+            onPick={(k) => {
+              go(k)
+              setCalOpen(false)
+            }}
+            first={firstYear(yearStart)}
+            folded={phone && !calOpen}
+          />
+        }
+      />
     </div>
   )
 }
@@ -276,6 +320,125 @@ function Head({ day, today, go, minKey, maxKey }: { day: string; today: string; 
   )
 }
 
+/** Phones: the day with arrows on either side, then its week to tap through. Tapping the date opens the whole calendar. */
+function PhoneHead({ day, today, go, minKey, maxKey, calOpen, setCalOpen }: { day: string; today: string; go: (k: string) => void; minKey: string; maxKey: string; calOpen: boolean; setCalOpen: (open: boolean) => void }) {
+  const months = useJournal((s) => s.months)
+  const start = startOfWeek(day)
+  const label = dayLabel(day, today)
+  const near = label === 'Today' || label === 'Yesterday' || label === 'Tomorrow'
+  const d = fromKey(day)
+  const year = day.slice(0, 4) === today.slice(0, 4) ? '' : `, ${day.slice(0, 4)}`
+  const arrow = 'grid h-11 w-11 shrink-0 place-items-center rounded-xl text-zinc-300 transition active:bg-white/[0.08] disabled:opacity-30'
+  return (
+    // No overflow-hidden: the ⋯ menu opens past the bottom of it. Above what follows, for the same reason.
+    <section className={`${card} relative z-30 p-3`}>
+      <div className="flex min-h-8 items-center justify-between gap-2 pl-1">
+        <SaveState />
+        <div className="flex items-center gap-1">
+          {day !== today && (
+            <button type="button" onClick={() => go(today)} className="h-9 rounded-lg px-3 text-[13px] font-semibold text-cyan-200 transition active:bg-white/[0.08]">
+              Back to today
+            </button>
+          )}
+          <Menu />
+        </div>
+      </div>
+
+      <div className="mt-1 flex items-center">
+        <button type="button" aria-label="Previous day" disabled={day <= minKey} onClick={() => go(addDays(day, -1))} className={arrow}>
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <button type="button" onClick={() => setCalOpen(!calOpen)} aria-expanded={calOpen} aria-controls="journal-calendar" className="min-w-0 flex-1 rounded-xl py-1 text-center transition active:bg-white/[0.05]">
+          <h2 className="truncate text-xl font-bold tracking-tight text-white">{near ? label : WEEKDAYS_LONG[d.getDay()]}</h2>
+          <span className="mt-0.5 flex items-center justify-center gap-1.5 text-[13px] text-zinc-400">
+            <CalendarDays className="h-3.5 w-3.5" />
+            {near && `${WEEKDAYS[d.getDay()]}, `}
+            {MONTHS[d.getMonth()]} {d.getDate()}
+            {year}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${calOpen ? 'rotate-180' : ''}`} />
+          </span>
+        </button>
+        <button type="button" aria-label="Next day" disabled={day >= maxKey} onClick={() => go(addDays(day, 1))} className={arrow}>
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* The open calendar has these days already */}
+      {!calOpen && (
+        <div className="mt-2 grid grid-cols-7 gap-1">
+          {Array.from({ length: 7 }, (_, i) => {
+            const k = addDays(start, i)
+            const on = k === day
+            const done = isActive(months[k.slice(0, 7)]?.[k.slice(8)])
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => go(k)}
+                disabled={k < minKey || k > maxKey}
+                aria-current={on ? 'date' : undefined}
+                aria-label={`${longDate(k)}${done ? ', journaled' : ''}`}
+                className={`flex flex-col items-center rounded-xl py-1.5 transition ${on ? 'bg-cyan-500/20 text-white ring-1 ring-cyan-300/50' : k > today ? 'text-zinc-500 active:bg-white/[0.06]' : 'text-zinc-300 active:bg-white/[0.06]'}`}
+              >
+                <span className={`text-[11px] font-medium ${on ? 'text-cyan-100' : 'text-zinc-500'}`}>{WEEKDAYS[fromKey(k).getDay()].slice(0, 2)}</span>
+                <span className={`text-base font-semibold tabular-nums ${k === today && !on ? 'text-cyan-200' : ''}`}>{Number(k.slice(8))}</span>
+                <span aria-hidden className={`mt-0.5 h-1.5 w-1.5 rounded-full ${done ? 'bg-cyan-300' : ''}`} />
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
+const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+type Tab = 'write' | 'goals' | 'habits' | 'sleep' | 'extra'
+/** The day's sections on phones (each is the card `journal-<id>`). */
+const TABS: { id: Tab; label: string; icon: LucideIcon; on: string }[] = [
+  { id: 'write', label: 'Write', icon: PenLine, on: 'text-indigo-300' },
+  { id: 'goals', label: 'Goals', icon: Heart, on: 'text-rose-300' },
+  { id: 'habits', label: 'Habits', icon: Repeat, on: 'text-emerald-300' },
+  { id: 'sleep', label: 'Sleep', icon: BedDouble, on: 'text-sky-300' },
+  { id: 'extra', label: 'Extras', icon: Sparkles, on: 'text-amber-300' },
+]
+
+/** Phones: the day's sections as tabs, which stay at the top while you scroll. */
+function SectionTabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+  const bar = useRef<HTMLDivElement>(null)
+  const pick = (t: Tab) => {
+    const el = bar.current!
+    const stuckAt = el.getBoundingClientRect().top
+    flushSync(() => setTab(t))
+    // Picked from further down a long section: the new one starts at its top, right under the tabs.
+    const section = document.getElementById(`journal-${t}`)
+    const gap = section ? section.getBoundingClientRect().top - (stuckAt + el.offsetHeight + 12) : 0
+    if (gap < 0) window.scrollBy({ top: gap, behavior: 'instant' })
+  }
+  return (
+    <div ref={bar} role="tablist" aria-label="Parts of the day" className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20 grid grid-cols-5 rounded-2xl border border-white/10 bg-[#0e1016]/95 p-1 shadow-lg shadow-black/40 backdrop-blur-xl">
+      {TABS.map((t) => {
+        const on = t.id === tab
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-controls={`journal-${t.id}`}
+            onClick={() => pick(t.id)}
+            className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[12px] font-medium transition ${on ? 'bg-white/[0.1] text-white' : 'text-zinc-400 active:bg-white/[0.05]'}`}
+          >
+            <t.icon className={`h-[18px] w-[18px] ${on ? t.on : ''}`} />
+            {t.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function NavBtn({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled} className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-30">
@@ -320,7 +483,7 @@ function Menu() {
   }, [open])
   return (
     <div data-jr-menu className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Backup" aria-label="Journal backup" className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/[0.07] hover:text-white">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Backup" aria-label="Journal backup" className="grid h-9 w-9 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/[0.07] hover:text-white sm:h-8 sm:w-8">
         <MoreHorizontal className="h-4 w-4" />
       </button>
       {open && (
@@ -379,7 +542,7 @@ function MenuItem({ icon: Icon, onClick, children }: { icon: LucideIcon; onClick
 const DONE_BG = ['', 'bg-cyan-500/[0.12] border-cyan-400/25', 'bg-cyan-500/[0.18] border-cyan-400/35', 'bg-cyan-500/[0.26] border-cyan-300/45', 'bg-cyan-500/[0.34] border-cyan-300/55']
 const HEAT = ['', 'bg-cyan-500/30', 'bg-cyan-500/50', 'bg-cyan-400/75', 'bg-cyan-300']
 
-function CalendarCard({ day, today, onPick, first }: { day: string; today: string; onPick: (k: string) => void; first: number }) {
+function CalendarCard({ day, today, onPick, first, folded }: { day: string; today: string; onPick: (k: string) => void; first: number; folded?: boolean }) {
   const [mode, setMode] = useState<'month' | 'year'>(() => (localStorage.getItem('dz-journal-cal') === 'year' ? 'year' : 'month'))
   const [view, setView] = useState({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)) - 1 })
   // Moving to another day (arrows, Today) brings its month into view.
@@ -410,7 +573,7 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
   }
 
   return (
-    <section id="journal-calendar" aria-label="Calendar" className={`${card} p-4 sm:p-5 ${mode === 'year' ? 'xl:col-span-2' : ''}`}>
+    <section id="journal-calendar" aria-label="Calendar" className={`${card} p-4 sm:p-5 ${folded ? 'hidden' : ''} ${mode === 'year' ? 'xl:col-span-2' : ''}`}>
       <div className="flex flex-wrap items-center gap-2">
         <div role="tablist" aria-label="Calendar view" className="flex rounded-xl border border-white/10 bg-black/20 p-0.5">
           {(['month', 'year'] as const).map((m) => (
@@ -427,9 +590,12 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
           ))}
         </div>
         <div className="flex items-center gap-1">
-          <NavBtn label="Previous year" disabled={view.y <= first} onClick={() => setView((v) => ({ ...v, y: v.y - 1 }))}>
-            <ChevronLeft className="h-4 w-4" />
-          </NavBtn>
+          {/* Phones: the year is picked from the list, which leaves room for the streak */}
+          <span className="max-sm:hidden">
+            <NavBtn label="Previous year" disabled={view.y <= first} onClick={() => setView((v) => ({ ...v, y: v.y - 1 }))}>
+              <ChevronLeft className="h-4 w-4" />
+            </NavBtn>
+          </span>
           <select
             value={view.y}
             onChange={(e) => setView((v) => ({ ...v, y: Number(e.target.value) }))}
@@ -442,21 +608,23 @@ function CalendarCard({ day, today, onPick, first }: { day: string; today: strin
               </option>
             ))}
           </select>
-          <NavBtn label="Next year" disabled={view.y >= JOURNAL_LAST_YEAR} onClick={() => setView((v) => ({ ...v, y: v.y + 1 }))}>
-            <ChevronRight className="h-4 w-4" />
-          </NavBtn>
+          <span className="max-sm:hidden">
+            <NavBtn label="Next year" disabled={view.y >= JOURNAL_LAST_YEAR} onClick={() => setView((v) => ({ ...v, y: v.y + 1 }))}>
+              <ChevronRight className="h-4 w-4" />
+            </NavBtn>
+          </span>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <span
             title={doneToday ? 'You’ve done something in your journal today' : 'Nothing in your journal yet today'}
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-semibold ${doneToday ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200' : 'border-white/10 text-zinc-400'}`}
+            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-semibold sm:flex ${doneToday ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200' : 'border-white/10 text-zinc-400'}`}
           >
             {doneToday ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <span className="h-2 w-2 rounded-full border border-zinc-500" />}
             {doneToday ? 'Done today' : 'Not yet today'}
           </span>
           {streak > 0 && (
             <span title="Days in a row with something done in your journal" className="flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 py-1 text-[12px] font-semibold text-amber-200">
-              <Flame className="h-3.5 w-3.5" /> {streak}-day streak
+              <Flame className="h-3.5 w-3.5" /> <span>{streak}<span className="max-sm:sr-only">-day streak</span></span>
             </span>
           )}
         </div>
@@ -496,8 +664,8 @@ function MonthView({ y, m, day, today, onPick, setMonth, shiftMonth }: { y: numb
 
   return (
     <>
-      {/* Months */}
-      <div role="tablist" aria-label="Month" className="mt-3 grid grid-cols-6 gap-1 sm:grid-cols-12">
+      {/* Months (phones have the arrows below, and Year) */}
+      <div role="tablist" aria-label="Month" className="mt-3 hidden grid-cols-12 gap-1 sm:grid">
         {MONTHS_SHORT.map((name, i) => {
           const on = i === m
           const now = `${y}-${pad(i + 1)}` === today.slice(0, 7)
@@ -568,8 +736,9 @@ function MonthView({ y, m, day, today, onPick, setMonth, shiftMonth }: { y: numb
                       : 'border-white/[0.06] bg-white/[0.015] text-zinc-400 hover:border-white/15 hover:bg-white/[0.04]'
               } ${isToday && !on ? 'ring-2 ring-cyan-300/60 ring-offset-0' : ''}`}
             >
+              {/* No room for it on phones: there the colour says it */}
               {lvl > 0 && (
-                <span aria-hidden className="absolute right-1 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-cyan-400 text-[#06222a] sm:right-1.5 sm:top-1.5 sm:h-4 sm:w-4">
+                <span aria-hidden className="absolute right-1.5 top-1.5 hidden h-4 w-4 place-items-center rounded-full bg-cyan-400 text-[#06222a] sm:grid">
                   <Check className="h-2.5 w-2.5" strokeWidth={4} />
                 </span>
               )}
@@ -585,7 +754,8 @@ function MonthView({ y, m, day, today, onPick, setMonth, shiftMonth }: { y: numb
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
         <span className="flex items-center gap-1.5">
-          <span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-cyan-400 text-[#06222a]">
+          <span className={`h-3.5 w-3.5 rounded border sm:hidden ${DONE_BG[4]}`} />
+          <span className="hidden h-3.5 w-3.5 place-items-center rounded-full bg-cyan-400 text-[#06222a] sm:grid">
             <Check className="h-2.5 w-2.5" strokeWidth={4} />
           </span>
           Something done
@@ -715,7 +885,7 @@ function Stat({ label, value, sub, bar, icon: Icon }: { label: string; value: st
 
 // ---- The day's pages ----
 
-function DayPages({ day, today, calendar, go }: { day: string; today: string; calendar: ReactNode; go: (k: string) => void }) {
+function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: string; today: string; calendar: ReactNode; go: (k: string) => void; phone: boolean; tab: Tab; setTab: (t: Tab) => void }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
   if (!entry)
@@ -733,22 +903,34 @@ function DayPages({ day, today, calendar, go }: { day: string; today: string; ca
   const setTpl = (next: Template) => editTemplate(day, next)
   const title = (k: keyof Titles) => ({ value: tpl.titles[k], onChange: (v: string) => setTpl({ ...tpl, titles: { ...tpl.titles, [k]: v } }), fallback: DEFAULT_TITLES[k] })
 
+  // Phones: every section stays in place (nothing being written is lost), only the picked one shows.
+  const off = (t: Tab) => phone && t !== tab
+  const sleepCard = <SleepCard day={day} today={today} go={go} sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} off={off('sleep')} />
+
   return (
     <>
-      {past && (
+      {past && !phone && (
         <p className="flex items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-2.5 text-[13px] text-zinc-400">
           <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           A past day. Changes to its headings or habits stay with this day only: today and later days follow the newest format.
         </p>
       )}
 
-      {/* The calendar and sleep side by side, always the same height */}
-      <div className="grid items-stretch gap-4 sm:gap-6 xl:grid-cols-2">
-        {calendar}
-        <SleepCard day={day} today={today} go={go} sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} />
-      </div>
+      {phone ? (
+        <>
+          {calendar}
+          <SectionTabs tab={tab} setTab={setTab} />
+          {sleepCard}
+        </>
+      ) : (
+        // The calendar and sleep side by side, always the same height
+        <div className="grid items-stretch gap-4 sm:gap-6 xl:grid-cols-2">
+          {calendar}
+          {sleepCard}
+        </div>
+      )}
 
-      <Card id="journal-write" icon={PenLine} tint="from-indigo-400 to-violet-500">
+      <Card id="journal-write" off={off('write')} icon={PenLine} tint="from-indigo-400 to-violet-500">
         <Title {...title('journal')} size="lg" />
         <Title {...title('journalSub')} size="sub" />
         <div className="mt-4" data-write>
@@ -760,28 +942,28 @@ function DayPages({ day, today, calendar, go }: { day: string; today: string; ca
             stamp={d.typedAt}
             onChange={(journal, typedAt) => edit({ journal, ...(typedAt ? { typedAt } : {}) })}
             placeholder="Start writing… the time goes in for you. Type / for headings, lists and tables."
-            minHeight={260}
+            minHeight={phone ? '45svh' : 260}
           />
         </div>
       </Card>
 
-      <Card id="journal-goals" icon={Heart} tint="from-rose-400 to-pink-500">
+      <Card id="journal-goals" off={off('goals')} icon={Heart} tint="from-rose-400 to-pink-500">
         <Title {...title('goals')} size="lg" />
-        <div className="mt-4 grid gap-6 lg:grid-cols-3 lg:gap-8">
+        <div className="mt-4 grid gap-5 sm:gap-6 lg:grid-cols-3 lg:gap-8">
           <div data-write>
             <Title {...title('grateful')} size="h3" />
             <div className="mt-2">
-              <RichText key={`${day}-g`} label="Grateful for" numbered value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Something you’re grateful for today…" minHeight={120} />
+              <RichText key={`${day}-g`} label="Grateful for" numbered value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Something you’re grateful for today…" minHeight={phone ? 72 : 120} />
             </div>
           </div>
-          <div className="lg:border-l lg:border-white/[0.06] lg:pl-8">
+          <div className="border-white/[0.06] max-sm:border-t max-sm:pt-5 lg:border-l lg:pl-8">
             <Title {...title('todo')} size="h3" />
             <Progress items={d.todo} />
             <div className="mt-1">
               <Checklist label="Things to do for today" items={d.todo} onChange={(todo) => edit({ todo })} placeholder="Add something to do" />
             </div>
           </div>
-          <div className="lg:border-l lg:border-white/[0.06] lg:pl-8">
+          <div className="border-white/[0.06] max-sm:border-t max-sm:pt-5 lg:border-l lg:pl-8">
             <Title {...title('weekly')} size="h3" />
             <Progress items={d.weekly} />
             <div className="mt-1">
@@ -791,9 +973,9 @@ function DayPages({ day, today, calendar, go }: { day: string; today: string; ca
         </div>
       </Card>
 
-      <HabitsCard day={day} d={d} tpl={tpl} setTpl={setTpl} title={title('habits')} />
+      <HabitsCard off={off('habits')} day={day} d={d} tpl={tpl} setTpl={setTpl} title={title('habits')} />
 
-      <Card id="journal-extra" icon={Sparkles} tint="from-amber-400 to-orange-500">
+      <Card id="journal-extra" off={off('extra')} icon={Sparkles} tint="from-amber-400 to-orange-500">
         <Title {...title('extra')} size="lg" />
         <Title {...title('extraSub')} size="sub" />
         <div className="mt-4" data-write>
@@ -801,31 +983,37 @@ function DayPages({ day, today, calendar, go }: { day: string; today: string; ca
         </div>
       </Card>
 
-      <p className="pb-2 text-center text-[12px] text-zinc-600">
+      {phone && past && <p className="px-2 text-center text-[12px] text-zinc-500">Changing a past day’s headings or habits only changes that day.</p>}
+      {phone && !past && (tab === 'goals' || tab === 'extra') && (
+        <p className="px-2 text-center text-[12px] text-zinc-500">{tab === 'goals' ? 'Things to do and weekly goals carry over to the next day.' : 'Extras carry over to the next day.'}</p>
+      )}
+
+      <p className="pb-2 text-center text-[12px] text-zinc-600 max-sm:hidden">
         Each new day starts with sleep, the journal, grateful for and habit ticks cleared. Things to do, weekly goals and Extras carry over.
-        <br />
+        <br className="max-sm:hidden" />{' '}
         Changes to headings and daily habits apply from today on; earlier days keep the ones they had.
       </p>
     </>
   )
 }
 
-function Card({ id, icon: Icon, tint, fill, children }: { id: string; icon: LucideIcon; tint: string; fill?: boolean; children: ReactNode }) {
+function Card({ id, icon: Icon, tint, fill, off, children }: { id: string; icon: LucideIcon; tint: string; fill?: boolean; /** Not the section showing (phones) */ off?: boolean; children: ReactNode }) {
   return (
     <section
       id={id}
       // A click anywhere empty in a section puts you in its writing area (the nearest one), ready to write.
       onClick={(e) => {
         const t = e.target as HTMLElement
-        if (t.closest('input,button,select,label,a,[contenteditable],[role="toolbar"],[role="listbox"]')) return
+        if (t.closest('input,textarea,button,select,label,a,[contenteditable],[role="toolbar"],[role="listbox"]')) return
         if (window.getSelection()?.isCollapsed === false) return
         const area = (t.closest('[data-write]') ?? e.currentTarget).querySelector<HTMLElement>('[data-rich="block"]')
         if (area) focusEnd(area)
       }}
-      className={`${card} scroll-mt-20 p-4 sm:p-6 lg:p-8 ${fill ? 'flex flex-col' : ''}`}
+      className={`${card} scroll-mt-20 p-4 sm:p-6 lg:p-8 ${off ? 'hidden' : fill ? 'flex flex-col' : ''}`}
     >
       <div className={`flex gap-3 ${fill ? 'flex-1' : ''}`}>
-        <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${tint} text-white shadow-sm`}>
+        {/* Phones: the tab says it already, and the writing gets the full width */}
+        <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br max-sm:hidden ${tint} text-white shadow-sm`}>
           <Icon className="h-4 w-4" strokeWidth={2.4} />
         </span>
         <div className={`min-w-0 flex-1 ${fill ? 'flex flex-col' : ''}`}>{children}</div>
@@ -909,13 +1097,13 @@ function Progress({ items }: { items: CheckItem[] }) {
 
 type TitleProps = { value: string; onChange: (v: string) => void; fallback: string }
 
-function SleepCard({ day, today, go, sleep, onChange, title }: { day: string; today: string; go: (k: string) => void; sleep: Sleep; onChange: (s: Sleep) => void; title: TitleProps }) {
+function SleepCard({ day, today, go, sleep, onChange, title, off }: { day: string; today: string; go: (k: string) => void; sleep: Sleep; onChange: (s: Sleep) => void; title: TitleProps; off?: boolean }) {
   const night = nightMinutes(sleep)
   const naps = napMinutes(sleep)
   const total = totalSleep(sleep)
   const setNap = (id: string, patch: Partial<Sleep['naps'][number]>) => onChange({ ...sleep, naps: sleep.naps.map((n) => (n.id === id ? { ...n, ...patch } : n)) })
   return (
-    <Card id="journal-sleep" icon={BedDouble} tint="from-sky-400 to-indigo-500" fill>
+    <Card id="journal-sleep" off={off} icon={BedDouble} tint="from-sky-400 to-indigo-500" fill>
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <Title {...title} size="lg" />
@@ -1100,12 +1288,14 @@ function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: Luc
   const sel = 'h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-2 text-[15px] font-medium tabular-nums text-white outline-none transition hover:border-white/20 focus:border-indigo-400/50'
 
   return (
-    <div className={`rounded-xl ${compact ? '' : 'border border-white/[0.07] bg-white/[0.02] p-3'}`}>
-      <p className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
+    // Phones: the buttons go up beside the label, so the time itself has the whole width.
+    <div className={`rounded-xl max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center ${compact ? '' : 'border border-white/[0.07] bg-white/[0.02] p-3'}`}>
+      <p className="flex items-center gap-1.5 text-[13px] font-medium text-zinc-400 sm:text-[12px]">
         {Icon && <Icon className="h-3.5 w-3.5" />}
         {label}
       </p>
-      <div role="group" aria-label={label} className="mt-1.5 flex items-center gap-1.5">
+      <div role="group" aria-label={label} className="mt-1.5 flex items-center gap-1.5 max-sm:contents">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 max-sm:order-last max-sm:col-span-2 max-sm:mt-1.5">
         {clock === '12' ? (
           <>
             <select aria-label={`${label}: hour`} value={h === null ? '' : h % 12 || 12} onChange={(e) => set((Number(e.target.value) % 12) + (base.h >= 12 ? 12 : 0), base.m)} className={sel}>
@@ -1150,6 +1340,8 @@ function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: Luc
             </select>
           </>
         )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5 empty:hidden">
         {!compact && (
           <button type="button" onClick={() => onChange(nowTime())} title="Use the time now (to the nearest 5 minutes)" className="h-10 shrink-0 rounded-lg border border-white/10 px-2.5 text-[12px] font-medium text-zinc-300 transition hover:bg-white/[0.06]">
             Now
@@ -1160,6 +1352,7 @@ function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: Luc
             <X className="h-3.5 w-3.5" />
           </button>
         )}
+        </div>
       </div>
     </div>
   )
@@ -1167,12 +1360,12 @@ function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: Luc
 
 // ---- Daily habits ----
 
-function HabitsCard({ day, d, tpl, setTpl, title }: { day: string; d: Day; tpl: Template; setTpl: (t: Template) => void; title: { value: string; onChange: (v: string) => void; fallback: string } }) {
+function HabitsCard({ off, day, d, tpl, setTpl, title }: { off?: boolean; day: string; d: Day; tpl: Template; setTpl: (t: Template) => void; title: { value: string; onChange: (v: string) => void; fallback: string } }) {
   const done = new Set(d.habitsDone)
   const items: CheckItem[] = tpl.habits.map((h) => ({ id: h.id, text: h.text, done: done.has(h.id), sub: h.sub.map((s) => ({ id: s.id, text: s.text, done: done.has(s.id), sub: [] })) }))
   const p = habitProgress(tpl.habits, d.habitsDone)
   return (
-    <Card id="journal-habits" icon={Repeat} tint="from-emerald-400 to-teal-500">
+    <Card id="journal-habits" off={off} icon={Repeat} tint="from-emerald-400 to-teal-500">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <Title {...title} size="lg" />

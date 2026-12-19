@@ -28,7 +28,7 @@ export function RichText({
   placeholder?: string
   /** When the area was last typed in (ms): turns on time stamps */
   stamp?: number
-  minHeight?: number
+  minHeight?: number | string
   label: string
   /** The journal day this area belongs to ("YYYY-MM-DD"): a time from any other day shows its date too, "Dec 18, 11:03am," */
   day?: string

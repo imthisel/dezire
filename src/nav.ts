@@ -66,8 +66,8 @@ export function goTo(id: string) {
   }
   s.setDrawer(false)
   whenShown(view, id, () => {
-    // A folded income plan (or the closed "add" picker, or a reached life goal) opens before it's scrolled to.
-    if (id.startsWith('source-') || id === 'plan-add' || id.startsWith('life-')) window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }))
+    // A folded income plan (or the closed "add" picker, a reached life goal, or a journal section on phones) opens before it's scrolled to.
+    if (id.startsWith('source-') || id === 'plan-add' || id.startsWith('life-') || id.startsWith('journal-')) window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }))
     scrollTo(id, switched)
   })
 }

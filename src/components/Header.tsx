@@ -22,6 +22,9 @@ export function Header() {
   // Tablets and phones give the tools their own rows; with everything hidden those rows go too.
   const anyTool = !prefs.hideCurrency || !prefs.hideBackup || !prefs.hideReset || prefs.privacyButton
 
+  // Phones: money tools and modes have nothing to do with the journal, so its page starts right away.
+  const journal = useStore((s) => s.view === 'journal')
+
   const range = useStore((s) => s.yearRange).replace('-', ' – ')
 
   function reset() {
@@ -117,9 +120,9 @@ export function Header() {
 
       {/* Tablets and laptops: the tools don't fit beside the logo, so they get their own row */}
       {(anyTool || !prefs.hideModes) && <div className="mt-4 hidden flex-wrap items-center justify-end gap-2 sm:flex 2xl:hidden">{tools(false)}</div>}
-      {anyTool && <div className="mt-3 flex items-center gap-2 sm:hidden">{tools(true)}</div>}
+      {anyTool && !journal && <div className="mt-3 flex items-center gap-2 sm:hidden">{tools(true)}</div>}
       {/* Phones: the mode in use, on its own row so the name has room */}
-      {!prefs.hideModes && (
+      {!prefs.hideModes && !journal && (
         <div className={`${anyTool ? 'mt-2' : 'mt-3'} flex sm:hidden`}>
           <ModeSwitcher phone />
         </div>
