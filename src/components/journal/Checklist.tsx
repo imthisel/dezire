@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Check as CheckIcon, CornerDownRight, GripVertical, Plus, X } from 'lucide-react'
 import { newId, type Check } from '../../lib/journal'
 import { useSortable } from '../../sortable'
@@ -104,7 +104,7 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label }
     setFocus(id)
   }
 
-  const onKey = (e: KeyboardEvent<HTMLInputElement>, c: Check) => {
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>, c: Check) => {
     if (e.key === 'Enter') {
       e.preventDefault()
       addAfter(c.id)
@@ -147,12 +147,12 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label }
         <ul className="space-y-0.5">
           {items.map((c, i) => (
             <TopRow key={c.id} c={c} index={i} ids={() => items.map((x) => x.id)} dragId={dragId} setDragId={setDragId} onMove={moveTop}>
-              <Row c={c} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
+              <Row c={c} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onEnter={() => addAfter(c.id)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
               {c.sub.length > 0 && (
-                <ul className="ml-7 space-y-0.5 border-l border-white/[0.07] pl-2">
+                <ul className="ml-4 space-y-0.5 border-l border-white/[0.07] pl-2 sm:ml-7">
                   {c.sub.map((s) => (
                     <li key={s.id}>
-                      <Row c={s} sub focus={focus} setFocus={setFocus} onToggle={() => toggle(s)} onText={(text) => update(s.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, s)} onRemove={() => remove(s.id, false)} />
+                      <Row c={s} sub focus={focus} setFocus={setFocus} onToggle={() => toggle(s)} onText={(text) => update(s.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, s)} onEnter={() => addAfter(s.id)} onRemove={() => remove(s.id, false)} />
                     </li>
                   ))}
                 </ul>
@@ -166,9 +166,9 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label }
           e.preventDefault()
           addNew()
         }}
-        className="mt-1 flex items-center gap-2 rounded-lg px-1.5 py-1 transition focus-within:bg-white/[0.03]"
+        className="mt-1 flex items-center gap-2 rounded-lg px-1.5 py-1 transition max-sm:min-h-11 focus-within:bg-white/[0.03]"
       >
-        <span className="w-4 shrink-0" />
+        <span className="w-4 shrink-0 max-sm:hidden" />
         <Plus className="h-4 w-4 shrink-0 text-zinc-500" />
         <input
           value={draft}
@@ -197,6 +197,9 @@ function TopRow({ c, index, ids, dragId, setDragId, onMove, children }: { c: Che
   )
 }
 
+/** Phones show a task's buttons while it's being written on, so pressing one mustn't end that (they'd vanish under the finger). */
+const keepFocus = (e: MouseEvent) => e.preventDefault()
+
 function Row({
   c,
   sub,
@@ -205,6 +208,7 @@ function Row({
   onToggle,
   onText,
   onKey,
+  onEnter,
   onRemove,
   onSub,
 }: {
@@ -214,11 +218,12 @@ function Row({
   setFocus: (id: string | null) => void
   onToggle: () => void
   onText: (t: string) => void
-  onKey: (e: KeyboardEvent<HTMLInputElement>) => void
+  onKey: (e: KeyboardEvent<HTMLTextAreaElement>) => void
+  onEnter: () => void
   onRemove: () => void
   onSub?: () => void
 }) {
-  const input = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (focus !== c.id) return
     input.current?.focus()
@@ -226,36 +231,54 @@ function Row({
   }, [focus, c.id, setFocus])
   const partial = !sub && !c.done && c.sub.some((s) => s.done)
   return (
-    <div className={`group flex items-center gap-2 rounded-lg py-0.5 pr-1 transition hover:bg-white/[0.03] ${sub ? 'pl-0' : 'pl-5'}`}>
+    <div className={`group flex items-start gap-2 rounded-lg py-0.5 pr-1 transition hover:bg-white/[0.03] ${sub ? 'pl-0' : 'sm:pl-5'}`}>
+      {/* Phones: a bigger box, with room around it to tap */}
       <button
         type="button"
         role="checkbox"
         aria-checked={c.done ? true : partial ? 'mixed' : false}
         aria-label={c.text ? `Done: ${c.text}` : 'Done'}
         onClick={onToggle}
-        className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-md border transition ${
-          c.done ? 'border-emerald-400 bg-emerald-500 text-white' : partial ? 'border-emerald-400/60 bg-emerald-500/20' : 'border-zinc-500 hover:border-zinc-300'
-        }`}
+        className="group/box -mx-1 grid h-10 w-10 shrink-0 place-items-center sm:mx-0 sm:h-[31px] sm:w-[18px]"
       >
-        {c.done && <CheckIcon className="h-3 w-3" strokeWidth={3.5} />}
-        {partial && <span className="h-0.5 w-2 rounded bg-emerald-300" />}
+        <span
+          className={`grid h-[22px] w-[22px] place-items-center rounded-md border transition sm:h-[18px] sm:w-[18px] ${
+            c.done ? 'border-emerald-400 bg-emerald-500 text-white' : partial ? 'border-emerald-400/60 bg-emerald-500/20' : 'border-zinc-500 group-hover/box:border-zinc-300'
+          }`}
+        >
+          {c.done && <CheckIcon className="h-3 w-3" strokeWidth={3.5} />}
+          {partial && <span className="h-0.5 w-2 rounded bg-emerald-300" />}
+        </span>
       </button>
-      <input
-        ref={input}
-        value={c.text}
-        onChange={(e) => onText(e.target.value)}
-        onKeyDown={onKey}
-        placeholder={sub ? 'Sub-task' : 'Task'}
-        aria-label={sub ? 'Sub-task' : 'Task'}
-        maxLength={2000}
-        className={`min-w-0 flex-1 bg-transparent py-1 text-[15px] outline-none placeholder:text-zinc-600 ${c.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}
-      />
+      {/* Long tasks wrap onto more lines: a hidden copy of the text gives the box its height. */}
+      <div className="grid min-w-0 flex-1 text-[15px] leading-[23px] max-sm:py-1 max-sm:text-base">
+        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-pre-wrap break-words py-1">
+          {c.text}{' '}
+        </span>
+        <textarea
+          ref={input}
+          rows={1}
+          value={c.text}
+          onChange={(e) => {
+            const v = e.target.value
+            // Some phone keyboards only send the line break, not the Enter key: it still starts the next task.
+            if (v.replace('\n', '') === c.text) return onEnter()
+            onText(v.replace(/\s*\n\s*/g, ' '))
+          }}
+          onKeyDown={onKey}
+          enterKeyHint="next"
+          placeholder={sub ? 'Sub-task' : 'Task'}
+          aria-label={sub ? 'Sub-task' : 'Task'}
+          maxLength={2000}
+          className={`col-start-1 row-start-1 w-full resize-none max-sm:scroll-mb-24 max-sm:scroll-mt-24 overflow-hidden break-words bg-transparent py-1 outline-none placeholder:text-zinc-600 ${c.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}
+        />
+      </div>
       {onSub && (
-        <button type="button" onClick={onSub} title="Add a sub-task" aria-label="Add a sub-task" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 opacity-60 transition hover:bg-white/[0.07] hover:text-white group-hover:opacity-100 sm:opacity-0 sm:focus:opacity-100">
+        <button type="button" onMouseDown={keepFocus} onClick={onSub} title="Add a sub-task" aria-label="Add a sub-task" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 transition max-sm:hidden max-sm:h-10 max-sm:w-9 max-sm:group-focus-within:grid sm:mt-0.5 sm:text-zinc-500 hover:bg-white/[0.07] hover:text-white group-hover:opacity-100 sm:opacity-0 sm:focus:opacity-100">
           <CornerDownRight className="h-3.5 w-3.5" />
         </button>
       )}
-      <button type="button" onClick={onRemove} title="Remove" aria-label="Remove" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 opacity-60 transition hover:bg-rose-500/15 hover:text-rose-300 group-hover:opacity-100 sm:opacity-0 sm:focus:opacity-100">
+      <button type="button" onMouseDown={keepFocus} onClick={onRemove} title="Remove" aria-label="Remove" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 transition max-sm:hidden max-sm:h-10 max-sm:w-9 max-sm:group-focus-within:grid sm:mt-0.5 sm:text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300 group-hover:opacity-100 sm:opacity-0 sm:focus:opacity-100">
         <X className="h-3.5 w-3.5" />
       </button>
     </div>
