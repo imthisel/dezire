@@ -41,7 +41,9 @@ function scrollTo(id: string, instant: boolean) {
   if (atTop(id)) return window.scrollTo({ top: 0, behavior })
   const el = document.getElementById(id)
   if (!el) return
-  const offset = id === 'years' ? 0 : viewOf(id) === 'plan' ? 16 : OFFSET
+  // The journal's section buttons stay at the top on phones: a section goes right under them.
+  const bar = id.startsWith('journal-') && id !== 'journal-calendar' ? document.querySelector<HTMLElement>('[data-journal-tabs]') : null
+  const offset = bar ? parseFloat(getComputedStyle(bar).top) + bar.offsetHeight + 12 : id === 'years' ? 0 : viewOf(id) === 'plan' ? 16 : OFFSET
   window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - offset, behavior })
 }
 
