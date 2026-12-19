@@ -106,6 +106,11 @@ export function Kept({ item, drag = false, parking }: { item: Item; drag?: boole
               )
             })}
           </ul>
+          {/* What they cost together, lined up under the prices (the right padding is the two buttons' width) */}
+          <p className="mt-1.5 flex items-baseline justify-between gap-2 pl-0.5 pr-[79px] text-[11px] text-zinc-500">
+            <span>Total cost</span>
+            <span className="text-xs tabular-nums text-zinc-400">{f(vehicles.reduce((n, v) => n + v.item.price, 0), true)}</span>
+          </p>
           <RunningAtProperty items={vehicles.map((v) => v.item)} />
         </div>
       )
