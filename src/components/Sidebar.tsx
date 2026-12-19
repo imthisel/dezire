@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Award, BedDouble, Cake, CalendarCheck, Car, Heart, NotebookPen, PenLine, Repeat, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
 import { modeKind } from '../lib/needs'
 import { CopyModeModal, ModesModal, enterKind, lastMode, modeFor } from './Modes'
@@ -461,7 +461,7 @@ export function Sidebar() {
 
         <nav className="scrollbar-none flex-1 space-y-6 overflow-y-auto px-3 pb-6 pt-2">
           {arranging ? (
-            <Arrange order={sideOrder} hidden={hiddenNav} onDone={() => setArranging(false)} />
+            <Arrange savedOrder={sideOrder} savedHidden={hiddenNav} onDone={() => setArranging(false)} />
           ) : (
             sideOrder.map(
               (id, i) =>
@@ -579,11 +579,21 @@ function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: 
   const body = useId()
 
   // Moving into this kind (from the header's mode menu, or a link here) opens it, so where you are is always showing.
+  // Only when moving: one you folded stays folded when the menu comes back (after Customize menu, or a reload).
+  const was = useRef(on)
   useEffect(() => {
-    if (on) setOpen(true)
+    if (on && !was.current) setOpen(true)
+    was.current = on
   }, [on])
 
+  // Customize menu's Done sits right where a header then appears: a double press of it mustn't fold or unfold that one.
+  const shownAt = useRef(0)
+  useEffect(() => {
+    shownAt.current = performance.now()
+  }, [])
+
   function toggle() {
+    if (performance.now() - shownAt.current < 400) return
     setOpen((o) => {
       saveOpen(kind, !o)
       return !o
@@ -812,8 +822,7 @@ export const BLOCK_LOOK: Record<SideBlock, { label: string; icon: typeof Flag }>
   expenses: { label: 'Spending', icon: Receipt },
 }
 
-const setOrder = (order: SideBlock[]) => useStore.getState().setPrefs({ sideOrder: order })
-const moveBlock = (id: string, to: number) => setOrder(moveSideBlock(useStore.getState().prefs.sideOrder, id as SideBlock, to))
+const moveBlock = (id: string, to: number) => useStore.getState().setPrefs({ sideOrder: moveSideBlock(useStore.getState().prefs.sideOrder, id as SideBlock, to) })
 
 /** One block of the menu. On wide screens a grip shows on its left when you point at it: drag it up or down. */
 function Block({ id, index, dragId, setDragId, children }: { id: SideBlock; index: number; dragId: string | null; setDragId: (id: string | null) => void; children: ReactNode }) {
@@ -850,44 +859,45 @@ const WANTS_PARTS: { id: NavId; label: string; icon: typeof Flag; tint: string }
 ]
 
 /**
- * Shows or hides a part of the menu (the same switches as Settings → Side menu & tab bar). Your data stays; a hidden
- * page also leaves the phone tab bar.
+ * "Customize menu": every block as one row, to drag or move with the arrows, and an eye to show or hide it (the same
+ * switches as Settings → Side menu & tab bar: your data stays, and a hidden page also leaves the phone tab bar).
+ * Works the same on phones. Nothing is saved until Done.
  */
-function setShown(id: NavId, show: boolean) {
-  const hidden = useStore.getState().prefs.hiddenNav
-  useStore.getState().setPrefs({ hiddenNav: show ? hidden.filter((x) => x !== id) : [...hidden.filter((x) => x !== id), id] })
-}
-
-/** "Customize menu": every block as one row, to drag or move with the arrows, and an eye to show or hide it. Works the same on phones. */
-function Arrange({ order, hidden, onDone }: { order: SideBlock[]; hidden: NavId[]; onDone: () => void }) {
+function Arrange({ savedOrder, savedHidden, onDone }: { savedOrder: SideBlock[]; savedHidden: NavId[]; onDone: () => void }) {
+  const [order, setOrder] = useState(savedOrder)
+  const [hidden, setHidden] = useState(savedHidden)
   const [dragId, setDragId] = useState<string | null>(null)
-  const isDefault = order.join() === DEFAULT_PREFS.sideOrder.join()
+  const move = (id: string, to: number) => setOrder((o) => moveSideBlock(o, id as SideBlock, to))
+  const setShown = (id: NavId, show: boolean) => setHidden((h) => (show ? h.filter((x) => x !== id) : [...h.filter((x) => x !== id), id]))
 
-  function reset() {
-    const before = order
-    setOrder(DEFAULT_PREFS.sideOrder)
-    toast.undo('Menu back to its usual order.', () => setOrder(before))
+  function done() {
+    if (order.join() !== savedOrder.join() || [...hidden].sort().join() !== [...savedHidden].sort().join()) {
+      useStore.getState().setPrefs({ sideOrder: order, hiddenNav: hidden })
+      toast.success('Menu saved.')
+    }
+    onDone()
   }
-  function showAll() {
-    const before = hidden
-    useStore.getState().setPrefs({ hiddenNav: [] })
-    toast.undo('Everything is back in the menu.', () => useStore.getState().setPrefs({ hiddenNav: before }))
-  }
+  const isDefault = order.join() === DEFAULT_PREFS.sideOrder.join()
 
   return (
     <section aria-label="Customize the menu" className="animate-fade rounded-2xl border border-indigo-400/25 bg-indigo-500/[0.05] p-2">
       <div className="flex items-start justify-between gap-2 px-1.5 pb-2 pt-1">
         <div>
           <h3 className="text-[13px] font-semibold text-white">Customize the menu</h3>
-          <p className="text-[11px] leading-snug text-zinc-500">Drag to reorder. Tap the eye to hide or show.</p>
+          <p className="text-[11px] leading-snug text-zinc-500">Drag to reorder. Tap the eye to hide or show. Done saves it.</p>
         </div>
-        <button onClick={onDone} className="h-8 shrink-0 rounded-lg bg-indigo-500 px-3 text-xs font-semibold text-white transition hover:brightness-110">
-          Done
-        </button>
+        <div className="flex shrink-0 flex-col items-stretch gap-0.5">
+          <button type="button" onClick={done} className="h-8 rounded-lg bg-indigo-500 px-3 text-xs font-semibold text-white transition hover:brightness-110">
+            Done
+          </button>
+          <button type="button" onClick={onDone} title="Leave the menu as it was" className="h-7 rounded-lg px-2 text-[11px] text-zinc-400 transition hover:bg-white/5 hover:text-white">
+            Cancel
+          </button>
+        </div>
       </div>
       <ol className="space-y-1">
         {order.map((id, i) => (
-          <ArrangeRow key={id} id={id} index={i} last={i === order.length - 1} hidden={hidden} dragId={dragId} setDragId={setDragId} />
+          <ArrangeRow key={id} id={id} index={i} order={order} move={move} setShown={setShown} hidden={hidden} dragId={dragId} setDragId={setDragId} />
         ))}
       </ol>
 
@@ -912,12 +922,12 @@ function Arrange({ order, hidden, onDone }: { order: SideBlock[]; hidden: NavId[
       {(!isDefault || hidden.length > 0) && (
         <div className="mt-1.5 flex gap-1">
           {!isDefault && (
-            <button onClick={reset} className="flex-1 rounded-lg px-2 py-1.5 text-[11px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200">
+            <button onClick={() => setOrder(DEFAULT_PREFS.sideOrder)} className="flex-1 rounded-lg px-2 py-1.5 text-[11px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200">
               Usual order
             </button>
           )}
           {hidden.length > 0 && (
-            <button onClick={showAll} className="flex-1 rounded-lg px-2 py-1.5 text-[11px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200">
+            <button onClick={() => setHidden([])} className="flex-1 rounded-lg px-2 py-1.5 text-[11px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200">
               Show everything
             </button>
           )}
@@ -943,10 +953,12 @@ function EyeButton({ label, off, onClick }: { label: string; off: boolean; onCli
   )
 }
 
-function ArrangeRow({ id, index, last, hidden, dragId, setDragId }: {
+function ArrangeRow({ id, index, order, move, setShown, hidden, dragId, setDragId }: {
   id: SideBlock
   index: number
-  last: boolean
+  order: SideBlock[]
+  move: (id: string, to: number) => void
+  setShown: (id: NavId, show: boolean) => void
   hidden: NavId[]
   dragId: string | null
   setDragId: (id: string | null) => void
@@ -955,7 +967,8 @@ function ArrangeRow({ id, index, last, hidden, dragId, setDragId }: {
   const look = useBlockLook(id)
   const navId = HIDEABLE[id]
   const off = !!navId && hidden.includes(navId)
-  const sort = useSortable({ id, index, ids: () => useStore.getState().prefs.sideOrder, dragId, setDragId, onMove: moveBlock })
+  const last = index === order.length - 1
+  const sort = useSortable({ id, index, ids: () => order, dragId, setDragId, onMove: move })
   const arrow = 'grid h-7 w-6 shrink-0 place-items-center rounded-md text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-25 disabled:hover:bg-transparent'
   return (
     <li {...sort.zone} className="relative">
@@ -979,10 +992,10 @@ function ArrangeRow({ id, index, last, hidden, dragId, setDragId }: {
         ) : (
           <span title={`${k.label} always stays in the menu`} className="h-7 w-7 shrink-0" />
         )}
-        <button type="button" draggable={false} onClick={() => moveBlock(id, index - 1)} disabled={index === 0} aria-label={`Move ${k.label} up`} className={arrow}>
+        <button type="button" draggable={false} onClick={() => move(id, index - 1)} disabled={index === 0} aria-label={`Move ${k.label} up`} className={arrow}>
           <ArrowUp className="h-3.5 w-3.5" />
         </button>
-        <button type="button" draggable={false} onClick={() => moveBlock(id, index + 1)} disabled={last} aria-label={`Move ${k.label} down`} className={arrow}>
+        <button type="button" draggable={false} onClick={() => move(id, index + 1)} disabled={last} aria-label={`Move ${k.label} down`} className={arrow}>
           <ArrowDown className="h-3.5 w-3.5" />
         </button>
       </div>

@@ -105,5 +105,12 @@ function mergeLists(base: unknown[] | undefined, local: unknown[], remote: unkno
   const has = (list: unknown[], x: unknown) => list.some((y) => sameData(x, y))
   const out = base ? remote.filter((x) => !(has(base, x) && !has(local, x))) : [...remote]
   for (const x of local) if (!(base && has(base, x)) && !has(out, x)) out.push(x)
+  // The order can be the point of the list (the side menu, the tab bar): this device's, unless the cloud's was reordered.
+  // Anything that's only in the cloud goes after.
+  const simple = (list: unknown[]) => list.every((x) => typeof x === 'string' || typeof x === 'number') && new Set(list).size === list.length
+  if (base && [base, local, remote].every(simple)) {
+    const shared = (list: unknown[]) => list.filter((x) => base.includes(x) && local.includes(x) && remote.includes(x))
+    if (sameData(shared(remote), shared(base))) return [...local.filter((x) => out.includes(x)), ...out.filter((x) => !local.includes(x))]
+  }
   return out
 }
