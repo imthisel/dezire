@@ -9,7 +9,7 @@ import { useSortable } from '../../sortable'
  * (Shift+Tab takes it back out). Drag a task by its grip to put it in order.
  * Ticking a task ticks its sub-tasks; ticking every sub-task ticks the task.
  */
-export function Checklist({ items, onChange, placeholder = 'Add a task', label }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string }) {
+export function Checklist({ items, onChange, placeholder = 'Add a task', label, lateNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The small note under a task that wasn't done in time, from when that was */ lateNote?: (late: string) => string }) {
   const [focus, setFocus] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -147,7 +147,7 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label }
         <ul className="space-y-0.5">
           {items.map((c, i) => (
             <TopRow key={c.id} c={c} index={i} ids={() => items.map((x) => x.id)} dragId={dragId} setDragId={setDragId} onMove={moveTop}>
-              <Row c={c} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onEnter={() => addAfter(c.id)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
+              <Row c={c} note={c.late && !c.done ? lateNote?.(c.late) : undefined} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onEnter={() => addAfter(c.id)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
               {c.sub.length > 0 && (
                 <ul className="ml-4 space-y-0.5 border-l border-white/[0.07] pl-2 sm:ml-7">
                   {c.sub.map((s) => (
@@ -202,6 +202,7 @@ const keepFocus = (e: MouseEvent) => e.preventDefault()
 
 function Row({
   c,
+  note,
   sub,
   focus,
   setFocus,
@@ -213,6 +214,7 @@ function Row({
   onSub,
 }: {
   c: Check
+  note?: string
   sub?: boolean
   focus: string | null
   setFocus: (id: string | null) => void
@@ -231,7 +233,7 @@ function Row({
   }, [focus, c.id, setFocus])
   const partial = !sub && !c.done && c.sub.some((s) => s.done)
   return (
-    <div className={`group flex items-start gap-2 rounded-lg py-0.5 pr-1 transition hover:bg-white/[0.03] ${sub ? 'pl-0' : 'sm:pl-5'}`}>
+    <div className={`group relative flex items-start gap-2 rounded-lg py-0.5 pr-1 transition hover:bg-white/[0.03] ${sub ? 'pl-0' : 'sm:pl-5'}`}>
       {/* Phones: a bigger box, with room around it to tap */}
       <button
         type="button"
@@ -270,17 +272,26 @@ function Row({
           placeholder={sub ? 'Sub-task' : 'Task'}
           aria-label={sub ? 'Sub-task' : 'Task'}
           maxLength={2000}
+          aria-description={note && `Not done yet, ${note}`}
           className={`col-start-1 row-start-1 w-full resize-none max-sm:scroll-mb-24 max-sm:scroll-mt-24 overflow-hidden break-words bg-transparent py-1 outline-none placeholder:text-zinc-600 ${c.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}
         />
+        {note && (
+          <span title="Not done yet" aria-hidden className="pb-1 text-[11px] leading-none text-zinc-500">
+            {note}
+          </span>
+        )}
       </div>
+      {/* Wider screens: over the end of the text when pointed at, so the text has the whole width the rest of the time. */}
+      <span className="flex shrink-0 sm:pointer-events-none sm:absolute sm:right-0.5 sm:top-0.5 sm:rounded-md sm:bg-[#171920] sm:opacity-0 sm:transition sm:has-[:focus-visible]:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100">
       {onSub && (
-        <button type="button" onMouseDown={keepFocus} onClick={onSub} title="Add a sub-task" aria-label="Add a sub-task" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 transition max-sm:hidden max-sm:h-10 max-sm:w-9 max-sm:group-focus-within:grid sm:mt-0.5 sm:text-zinc-500 hover:bg-white/[0.07] hover:text-white group-hover:opacity-100 sm:opacity-0 sm:focus:opacity-100">
+        <button type="button" onMouseDown={keepFocus} onClick={onSub} title="Add a sub-task" aria-label="Add a sub-task" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 transition max-sm:hidden max-sm:h-10 max-sm:w-9 max-sm:group-focus-within:grid sm:mt-0.5 sm:text-zinc-500 hover:bg-white/[0.07] hover:text-white">
           <CornerDownRight className="h-3.5 w-3.5" />
         </button>
       )}
-      <button type="button" onMouseDown={keepFocus} onClick={onRemove} title="Remove" aria-label="Remove" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 transition max-sm:hidden max-sm:h-10 max-sm:w-9 max-sm:group-focus-within:grid sm:mt-0.5 sm:text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300 group-hover:opacity-100 sm:opacity-0 sm:focus:opacity-100">
+      <button type="button" onMouseDown={keepFocus} onClick={onRemove} title="Remove" aria-label="Remove" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 transition max-sm:hidden max-sm:h-10 max-sm:w-9 max-sm:group-focus-within:grid sm:mt-0.5 sm:text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300">
         <X className="h-3.5 w-3.5" />
       </button>
+      </span>
     </div>
   )
 }

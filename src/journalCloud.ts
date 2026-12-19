@@ -165,7 +165,7 @@ const historyRef = (id: string) => doc(db!, ...base(), 'journalHistory', id)
 const norm = (f: DayField, v: unknown) => JSON.stringify(parseField(f, v) ?? null)
 const blank = (f: DayField, v: unknown) => norm(f, v) === norm(f, emptyDay()[f])
 /** Parts worth keeping an earlier version of (not the time stamp or the format copy). */
-const KEEP = new Set<string>(['sleep', 'journal', 'grateful', 'todo', 'weekly', 'habitsDone', 'extra'])
+const KEEP = new Set<string>(['sleep', 'journal', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra'])
 
 /**
  * Keeps an earlier version for good: on this device at once, and in the cloud with the next save. The id comes from the
@@ -524,18 +524,18 @@ async function loadDay(key: string) {
   let prevKey = found?.[0] ?? ''
   let prev = found ? parseDay(found[1].day) : null
   for (const [k, e] of Object.entries(get().days))
-    if (k < key && k > prevKey && (e.exists || pending.has(k))) {
+    if (k < key && k >= prevKey && (e.exists || pending.has(k))) {
       prevKey = k
       prev = e.day
     }
   if (uid !== me || get().days[key]) return
-  set((s) => ({ days: { ...s.days, [key]: { day: carryFrom(prev), exists: false, edited: {} } } }))
+  set((s) => ({ days: { ...s.days, [key]: { day: carryFrom(prev, prevKey, key), exists: false, edited: {} } } }))
   void checkPrev(key, prevKey)
 }
 
 /**
- * In the background: is there a later day in the cloud than the one this new day was made from (written on another
- * device)? Then it's made from that one instead, as long as nothing has been changed on it yet.
+ * In the background: is there a later day in the cloud than the one this new day was made from, or a newer copy of it
+ * (goals ticked on another device)? Then it's made from that one instead, as long as nothing has been changed on it yet.
  */
 async function checkPrev(key: string, prevKey: string) {
   if (!db || !uid || blocked) return
@@ -545,8 +545,10 @@ async function checkPrev(key: string, prevKey: string) {
     const res = await getDocsFromServer(q)
     const d = res.docs[0]
     const e = get().days[key]
-    if (uid !== me || !d || d.id <= prevKey || !e || e.exists || pending.has(key)) return
-    set((s) => ({ days: { ...s.days, [key]: { ...e, day: carryFrom(parseDay(d.data())) } } }))
+    if (uid !== me || !d || d.id < prevKey || !e || e.exists || pending.has(key)) return
+    // The same day, with changes here the cloud doesn't have yet: this device's copy is the one to go by.
+    if (d.id === prevKey && Object.keys(dirtyOf(prevKey)).length) return
+    set((s) => ({ days: { ...s.days, [key]: { ...e, day: carryFrom(parseDay(d.data()), d.id, key) } } }))
   } catch (e) {
     if (denied(e)) block()
   }
@@ -637,7 +639,12 @@ const parseEdited = (v: unknown): Record<string, number> =>
 export function editDay(key: string, patch: Partial<Day>) {
   const cur = get().days[key]
   if (!cur || !uid) return
-  set((s) => ({ days: { ...s.days, [key]: { ...cur, day: { ...cur.day, ...patch } } } }))
+  set((s) => {
+    const days = { ...s.days, [key]: { ...cur, day: { ...cur.day, ...patch } } }
+    // Later days not written on yet were made from this one: they're made again when opened (a goal ticked here is done there).
+    for (const [k, e] of Object.entries(days)) if (k > key && !e.exists && !pending.has(k) && !dayWatch.has(k)) delete days[k]
+    return { days }
+  })
   const fields = pending.get(key) ?? new Map<DayField, number>()
   const at = Date.now()
   for (const f of Object.keys(patch) as DayField[]) fields.set(f, at)
@@ -854,7 +861,9 @@ function save() {
       const edited: Record<string, number> = {}
       if (!cloud) {
         // A day's first save writes all of it, so it doesn't depend on the day it was made from.
-        for (const f of DAY_FIELDS) if (e.day[f] !== undefined) data[f] = e.day[f]
+        // (Monthly goals only once there are some: rules from before them turn the whole day down.)
+        const edits = new Set(fields.map(([f]) => f))
+        for (const f of DAY_FIELDS) if (e.day[f] !== undefined && (f !== 'monthly' || e.day.monthly.length || edits.has(f))) data[f] = e.day[f]
         for (const [f, at] of fields) edited[f] = at
       } else {
         // The day is in the cloud already: only the parts changed here, and only where this edit is the newest.

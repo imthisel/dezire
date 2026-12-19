@@ -54,7 +54,7 @@ service cloud.firestore {
       allow read: if isOwner(uid) && hasAccess(uid);
       allow create, update: if isOwner(uid) && hasAccess(uid)
         && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.keys().hasOnly(['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'habitsDone', 'extra', 'template', 'edited', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'template', 'edited', 'updatedAt'])
         && stamped(request.resource.data);
     }
     // The journal's format (`template`: headings and daily habits, for today on), the format past days had, kept when it
