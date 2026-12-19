@@ -102,7 +102,7 @@ export function Journal() {
 
   useEffect(() => (uid ? watchDay(day) : undefined), [uid, day])
 
-  // Phones: one section at a time, picked from the tabs, and the calendar folded away under the week.
+  // Phones: buttons for each section (see Layout), and the calendar folded away under the week.
   const phone = useIsPhone()
   const [tab, setTab] = useState<Tab>('write')
   const [calOpen, setCalOpen] = useState(false)
@@ -404,28 +404,108 @@ const TABS: { id: Tab; label: string; icon: LucideIcon; on: string }[] = [
   { id: 'extra', label: 'Extras', icon: Sparkles, on: 'text-amber-300' },
 ]
 
-/** Phones: the day's sections as tabs, which stay at the top while you scroll. */
-function SectionTabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+/**
+ * Phones, how the day's sections are laid out (they're the same sections either way, only shown differently):
+ * 1 = all on one page, and the buttons scroll to each. 2 = one at a time. Remembered on this device.
+ */
+type Layout = 1 | 2
+const LAYOUT_KEY = 'dz-journal-layout'
+const readLayout = (): Layout => {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === '2' ? 2 : 1
+  } catch {
+    return 1
+  }
+}
+
+function LayoutSwitch({ layout, setLayout }: { layout: Layout; setLayout: (l: Layout) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-1">
+      <p className="text-[13px] text-zinc-400">{layout === 1 ? 'Everything on one page' : 'One section at a time'}</p>
+      <div role="group" aria-label="Journal layout" className="flex rounded-xl border border-white/10 bg-black/20 p-0.5">
+        {([1, 2] as const).map((l) => (
+          <button
+            key={l}
+            type="button"
+            onClick={() => setLayout(l)}
+            aria-pressed={layout === l}
+            aria-label={l === 1 ? 'Layout 1: everything on one page' : 'Layout 2: one section at a time'}
+            className={`h-9 w-11 rounded-[10px] text-[13px] font-semibold tabular-nums transition ${layout === l ? 'bg-white/[0.1] text-white' : 'text-zinc-400 active:bg-white/[0.05]'}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Phones: buttons for the day's sections, which stay at the top while you scroll. */
+function SectionTabs({ tab, setTab, layout }: { tab: Tab; setTab: (t: Tab) => void; layout: Layout }) {
   const bar = useRef<HTMLDivElement>(null)
+  /** A button was just pressed: it stays lit while the page moves there, until you scroll yourself. */
+  const held = useRef(false)
+
+  // On one page, the button of the section being read is lit.
+  useEffect(() => {
+    if (layout !== 1) return
+    const read = () => {
+      const el = bar.current
+      if (!el || held.current) return
+      const line = el.getBoundingClientRect().bottom + 40
+      let now = TABS[0].id
+      for (const t of TABS) if ((document.getElementById(`journal-${t.id}`)?.getBoundingClientRect().top ?? Infinity) <= line) now = t.id
+      // The end of the page: the last section, even if it's too short to reach the top.
+      if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) now = TABS[TABS.length - 1].id
+      setTab(now)
+    }
+    const release = () => {
+      held.current = false
+    }
+    held.current = false
+    read()
+    window.addEventListener('scroll', read, { passive: true })
+    window.addEventListener('touchmove', release, { passive: true })
+    window.addEventListener('wheel', release, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', read)
+      window.removeEventListener('touchmove', release)
+      window.removeEventListener('wheel', release)
+    }
+  }, [layout, setTab])
+
   const pick = (t: Tab) => {
     const el = bar.current!
+    const section = document.getElementById(`journal-${t}`)
+    if (layout === 1) {
+      held.current = true
+      setTab(t)
+      // Right under these buttons, where they are once they're stuck to the top.
+      const under = parseFloat(getComputedStyle(el).top) + el.offsetHeight + 12
+      if (section) window.scrollBy({ top: section.getBoundingClientRect().top - under, behavior: 'smooth' })
+      return
+    }
     const stuckAt = el.getBoundingClientRect().top
     flushSync(() => setTab(t))
     // Picked from further down a long section: the new one starts at its top, right under the tabs.
-    const section = document.getElementById(`journal-${t}`)
     const gap = section ? section.getBoundingClientRect().top - (stuckAt + el.offsetHeight + 12) : 0
     if (gap < 0) window.scrollBy({ top: gap, behavior: 'instant' })
   }
   return (
-    <div ref={bar} role="tablist" aria-label="Parts of the day" className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20 grid grid-cols-5 rounded-2xl border border-white/10 bg-[#0e1016]/95 p-1 shadow-lg shadow-black/40 backdrop-blur-xl">
+    <div
+      ref={bar}
+      data-journal-tabs
+      role={layout === 1 ? 'navigation' : 'tablist'}
+      aria-label="Parts of the day"
+      className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20 grid grid-cols-5 rounded-2xl border border-white/10 bg-[#0e1016]/95 p-1 shadow-lg shadow-black/40 backdrop-blur-xl"
+    >
       {TABS.map((t) => {
         const on = t.id === tab
         return (
           <button
             key={t.id}
             type="button"
-            role="tab"
-            aria-selected={on}
+            {...(layout === 1 ? { 'aria-current': on ? ('true' as const) : undefined } : { role: 'tab', 'aria-selected': on })}
             aria-controls={`journal-${t.id}`}
             onClick={() => pick(t.id)}
             className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[12px] font-medium transition ${on ? 'bg-white/[0.1] text-white' : 'text-zinc-400 active:bg-white/[0.05]'}`}
@@ -915,6 +995,15 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
 function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: string; today: string; calendar: ReactNode; go: (k: string) => void; phone: boolean; tab: Tab; setTab: (t: Tab) => void }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
+  const [layout, setLayoutState] = useState(readLayout)
+  const setLayout = (l: Layout) => {
+    setLayoutState(l)
+    try {
+      localStorage.setItem(LAYOUT_KEY, String(l))
+    } catch {
+      // Not remembered past this visit.
+    }
+  }
   if (!entry)
     return (
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
@@ -930,8 +1019,9 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
   const setTpl = (next: Template) => editTemplate(day, next)
   const title = (k: keyof Titles) => ({ value: tpl.titles[k], onChange: (v: string) => setTpl({ ...tpl, titles: { ...tpl.titles, [k]: v } }), fallback: DEFAULT_TITLES[k] })
 
-  // Phones: every section stays in place (nothing being written is lost), only the picked one shows.
-  const off = (t: Tab) => phone && t !== tab
+  // Phones: every section stays in place in both layouts (nothing being written is lost). In layout 2 only the picked one shows.
+  const onePage = layout === 1
+  const off = (t: Tab) => phone && !onePage && t !== tab
   const sleepCard = <SleepCard day={day} today={today} go={go} sleep={d.sleep} onChange={(sleep) => edit({ sleep })} title={title('sleep')} off={off('sleep')} />
 
   return (
@@ -946,8 +1036,8 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
       {phone ? (
         <>
           {calendar}
-          <SectionTabs tab={tab} setTab={setTab} />
-          {sleepCard}
+          <LayoutSwitch layout={layout} setLayout={setLayout} />
+          <SectionTabs tab={tab} setTab={setTab} layout={layout} />
         </>
       ) : (
         // The calendar and sleep side by side, always the same height
@@ -969,7 +1059,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
             stamp={d.typedAt}
             onChange={(journal, typedAt) => edit({ journal, ...(typedAt ? { typedAt } : {}) })}
             placeholder="Start writing… the time goes in for you. Type / for headings, lists and tables."
-            minHeight={phone ? '45svh' : 260}
+            minHeight={phone ? (onePage ? '30svh' : '45svh') : 260}
           />
         </div>
       </Card>
@@ -997,6 +1087,9 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
 
       <HabitsCard off={off('habits')} day={day} d={d} tpl={tpl} setTpl={setTpl} title={title('habits')} />
 
+      {/* Phones: in the order of the buttons */}
+      {phone && sleepCard}
+
       <Card id="journal-extra" off={off('extra')} icon={Sparkles} tint="from-amber-400 to-orange-500">
         <Title {...title('extra')} size="lg" />
         <Title {...title('extraSub')} size="sub" />
@@ -1006,7 +1099,8 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
       </Card>
 
       {phone && past && <p className="px-2 text-center text-[12px] text-zinc-500">Changing a past day’s headings or habits only changes that day.</p>}
-      {phone && !past && (tab === 'goals' || tab === 'extra') && (
+      {phone && !past && onePage && <p className="px-2 text-center text-[12px] text-zinc-500">Extras and goals that aren’t done carry over to the next day.</p>}
+      {phone && !past && !onePage && (tab === 'goals' || tab === 'extra') && (
         <p className="px-2 text-center text-[12px] text-zinc-500">{tab === 'goals' ? 'What isn’t done carries over. What’s done clears the next day, or when the week or month ends.' : 'Extras carry over to the next day.'}</p>
       )}
 
