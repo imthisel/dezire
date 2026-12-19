@@ -16,7 +16,9 @@ export type StartPage = 'last' | 'planner' | 'life' | 'calendar' | 'journal' | '
 /** Days between backup reminders. 0 = never. */
 export type BackupEvery = 0 | 7 | 30
 /** Places that can be taken out of the side menu and the phone's tab bar. */
-export type NavId = 'life' | 'favorites' | 'calendar' | 'journal' | 'school' | 'expenses' | 'assets' | 'plan'
+export type NavId = 'life' | 'favorites' | 'calendar' | 'journal' | 'school' | 'expenses' | 'setups' | 'assets' | 'plan'
+/** Parts of a setup's page (Wants → Setups) that can be hidden. */
+export type SetupPart = 'vehicles' | 'totals' | 'homes' | 'others' | 'note' | 'favorites' | 'summary' | 'running' | 'years' | 'filters'
 /** The side menu's blocks, which can be put in any order. */
 export type SideBlock = 'wants' | 'needs' | 'plan' | 'calendar' | 'journal' | 'school' | 'expenses'
 /** What a tab of the phone's tab bar can open. More is always added after them. */
@@ -41,6 +43,8 @@ export type Prefs = {
   privacyButton: boolean
   /** Places taken out of the side menu and the tab bar */
   hiddenNav: NavId[]
+  /** Parts of a setup's page that aren't shown */
+  hiddenSetup: SetupPart[]
   /** The order of the side menu's blocks, top to bottom */
   sideOrder: SideBlock[]
   /** The colour of each side menu block's icon */
@@ -92,6 +96,8 @@ export const DEFAULT_PREFS: Prefs = {
   hideModes: false,
   privacyButton: false,
   hiddenNav: [],
+  // A setup opens on the essentials: its vehicles, what they add up to, the properties and the note.
+  hiddenSetup: ['others', 'favorites', 'summary', 'running', 'years', 'filters'],
   sideOrder: ['wants', 'needs', 'plan', 'calendar', 'journal', 'school', 'expenses'],
   sideColors: DEFAULT_SIDE_COLORS,
   tabBar: ['wants', 'needs', 'school', 'expenses'],
@@ -129,7 +135,8 @@ export const REMINDER_LEADS = [5, 10, 15, 30, 60]
 export const TAB_IDS: TabId[] = ['wants', 'needs', 'life', 'school', 'grades', 'expenses', 'calendar', 'journal', 'assets', 'favorites', 'plan']
 /** Tabs besides More: any more and the labels get too cramped on a phone. */
 export const TAB_MAX = 4
-export const NAV_IDS: NavId[] = ['life', 'favorites', 'calendar', 'journal', 'school', 'expenses', 'assets', 'plan']
+export const NAV_IDS: NavId[] = ['life', 'favorites', 'calendar', 'journal', 'school', 'expenses', 'setups', 'assets', 'plan']
+export const SETUP_PARTS: SetupPart[] = ['vehicles', 'totals', 'homes', 'others', 'note', 'favorites', 'summary', 'running', 'years', 'filters']
 const START_PAGES: StartPage[] = ['last', 'planner', 'life', 'calendar', 'journal', 'school', 'grades', 'expenses', 'assets', 'favorites', 'plan']
 
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
@@ -154,6 +161,7 @@ export function parsePrefs(raw: unknown): Prefs {
     hideModes: bool(r.hideModes, d.hideModes),
     privacyButton: bool(r.privacyButton, d.privacyButton),
     hiddenNav: Array.isArray(r.hiddenNav) ? NAV_IDS.filter((id) => (r.hiddenNav as unknown[]).includes(id)) : d.hiddenNav,
+    hiddenSetup: Array.isArray(r.hiddenSetup) ? SETUP_PARTS.filter((id) => (r.hiddenSetup as unknown[]).includes(id)) : d.hiddenSetup,
     sideOrder: parseSideOrder(r.sideOrder),
     sideColors: parseSideColors(r.sideColors),
     tabBar: parseTabBar(r.tabBar),

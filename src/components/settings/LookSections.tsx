@@ -14,7 +14,8 @@ const NAV_LABELS: Record<NavId, { label: string; hint: string }> = {
   journal: { label: 'Journal', hint: 'Sleep, a daily journal, goals and habits' },
   school: { label: 'School', hint: 'Subjects, deadlines, grades and a board of what’s done' },
   expenses: { label: 'Expenses', hint: 'Money spent, day by day' },
-  assets: { label: 'Assets', hint: 'What you own, and vehicle setups' },
+  setups: { label: 'Setups', hint: 'Where your vehicles are kept, twice a year' },
+  assets: { label: 'Assets', hint: 'What you own' },
   plan: { label: 'Income plan', hint: 'The ways you earn, and their goals' },
 }
 

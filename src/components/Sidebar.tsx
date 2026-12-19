@@ -1,12 +1,13 @@
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Award, BedDouble, CalendarCheck, Heart, NotebookPen, PenLine, Repeat, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Award, BedDouble, Cake, CalendarCheck, Car, Heart, NotebookPen, PenLine, Repeat, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
 import { modeKind } from '../lib/needs'
 import { CopyModeModal, ModesModal, enterKind, lastMode, modeFor } from './Modes'
 import type { ModeKind } from '../lib/types'
-import { inNeedsMode, useFmt, useKinds, useStore } from '../store'
+import { inNeedsMode, setupMonths, useFmt, useKinds, useStore } from '../store'
 import { SOURCE_KIND, kindColor, kindIcon } from '../lib/meta'
 import { useMedia } from '../lib/useMedia'
-import { goHome, goTo, useActiveSection } from '../nav'
+import { goHome, goTo, nextSetup, openSetup, useActiveSection } from '../nav'
+import { MONTHS, MONTHS_SHORT, YEARS, currentYear, fromIndex } from '../lib/time'
 import { openSettings } from '../settingsNav'
 import { todayKey } from '../lib/expenses'
 import { happensOn, isDoneOn, isEvent } from '../lib/tasks'
@@ -51,6 +52,8 @@ export function Sidebar() {
   const favorites = useStore((s) => Object.values(s.months).reduce((n, m) => n + m.items.filter((i) => i.favorite).length, 0))
   const assetCat = useStore((s) => s.assetCat)
   const assetFavorite = useStore((s) => s.assetFavorite)
+  // A setup is open (it's shown on the Assets page, but has its own place in the menu).
+  const inSetups = useStore((s) => s.assetPeriod.mode === 'month')
   const kinds = useKinds()
   // "3,1,…" (one count per kind) keeps the selector's result a plain string, so it only re-renders on real changes.
   const assetCounts = useStore((s) => {
@@ -147,18 +150,20 @@ export function Sidebar() {
               iconCls="text-amber-300"
             />}
 
+            {!hiddenNav.includes('setups') && <SetupLinks on={inWants && active === 'assets' && inSetups} />}
+
             {!hiddenNav.includes('assets') && <SubGroup label="What you own">
             <Link
               icon={Gem}
               label="Assets"
-              on={inWants && active === 'assets' && assetCat === 'all'}
+              on={inWants && active === 'assets' && !inSetups && assetCat === 'all'}
               onClick={() => wants('assets')}
               badge={assetCounts.reduce((a, b) => a + b, 0) || undefined}
             />
             <ul className="ml-[1.4rem] mt-1 space-y-0.5 border-l border-white/[0.07] pl-2">
               {kinds.map((k, i) => {
                 const Icon = kindIcon(k)
-                const on = inWants && active === 'assets' && assetCat === k.id
+                const on = inWants && active === 'assets' && !inSetups && assetCat === k.id
                 return (
                   <li key={k.id}>
                     <button
@@ -641,6 +646,67 @@ function SubGroup({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+/** Years listed under Setups before "More years". */
+const SETUP_YEARS = 4
+
+/** Wants → Setups: a row per year, with a button for each of its setups (your birthday month and December). */
+function SetupLinks({ on }: { on: boolean }) {
+  const period = useStore((s) => s.assetPeriod)
+  const birthday = useStore((s) => s.birthday)
+  // The years listed follow the ones the plan covers.
+  useStore((s) => s.yearRange)
+  const [more, setMore] = useState(false)
+  const months = setupMonths(birthday ? Number(birthday.slice(5, 7)) - 1 : null)
+  const next = fromIndex(nextSetup())
+  // From this year on; the open setup's year is always listed too. "More years" has every year, past ones included.
+  const coming = YEARS.filter((y) => y >= currentYear()).slice(0, SETUP_YEARS)
+  const years = more ? YEARS : YEARS.filter((y) => coming.includes(y) || (on && y === period.from))
+  // The month shown for a birthday that has changed since falls back to the first setup, as on the page.
+  const openMonth = months.includes(period.month) ? period.month : months[0]
+  const open = (key?: string) => enterKind('wants') && openSetup(key)
+
+  return (
+    <SubGroup label="Setups">
+      <Link icon={Car} label="Next setup" on={on && period.from === next.year && openMonth === next.month} onClick={() => open()} note={`${MONTHS_SHORT[next.month]} ${next.year}`} iconCls="text-teal-300" />
+      <ul className="ml-[1.4rem] mt-1 space-y-1 border-l border-white/[0.07] pl-2">
+        {years.map((y) => (
+          <li key={y} className="flex items-center gap-1.5 pl-2">
+            <span className={`w-9 shrink-0 text-[13px] tabular-nums ${on && y === period.from ? 'font-semibold text-white' : 'text-zinc-500'}`}>{y}</span>
+            {months.map((m) => {
+              const picked = on && period.from === y && openMonth === m
+              return (
+                <button
+                  key={m}
+                  onClick={() => open(`${y}-${String(m + 1).padStart(2, '0')}`)}
+                  aria-current={picked ? 'page' : undefined}
+                  aria-label={`${MONTHS[m]} ${y} setup`}
+                  className={`inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border text-[13px] font-medium transition ${
+                    picked ? 'border-teal-400/40 bg-teal-500/20 text-white' : 'border-white/[0.07] text-zinc-400 hover:border-white/20 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  {(m !== 11 || months.length === 1) && <Cake aria-hidden className={`h-3 w-3 shrink-0 ${picked ? 'text-pink-300' : 'text-zinc-500'}`} />}
+                  {MONTHS_SHORT[m]}
+                </button>
+              )
+            })}
+          </li>
+        ))}
+        {YEARS.length > coming.length && (
+          <li>
+            <button
+              onClick={() => setMore((x) => !x)}
+              aria-expanded={more}
+              className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200"
+            >
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${more ? 'rotate-180' : ''}`} /> {more ? 'Fewer years' : 'More years'}
+            </button>
+          </li>
+        )}
+      </ul>
+    </SubGroup>
+  )
+}
+
 /** One income plan in the sidebar: click to jump to it; hold and drag up or down to put the plans in order. */
 function SourceLink({ source: s, index, dragId, setDragId }: { source: IncomeSource; index: number; dragId: string | null; setDragId: (id: string | null) => void }) {
   const f = useFmt()
@@ -754,6 +820,7 @@ const HIDEABLE: Partial<Record<SideBlock, NavId>> = { plan: 'plan', calendar: 'c
 const WANTS_PARTS: { id: NavId; label: string; icon: typeof Flag; tint: string }[] = [
   { id: 'life', label: 'Life goals', icon: Mountain, tint: 'bg-violet-400/15 text-violet-200' },
   { id: 'favorites', label: 'Favorites', icon: Star, tint: 'bg-amber-400/15 text-amber-200' },
+  { id: 'setups', label: 'Setups', icon: Car, tint: 'bg-teal-400/15 text-teal-200' },
   { id: 'assets', label: 'Assets', icon: Gem, tint: 'bg-cyan-400/15 text-cyan-200' },
 ]
 

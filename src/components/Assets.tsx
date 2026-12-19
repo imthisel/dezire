@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowUpDown, BadgeDollarSign, Cake, Fuel, CalendarCheck, CalendarDays, CalendarRange, Car, ChevronDown, ChevronLeft, ChevronRight, Copy, Gem, Home, Infinity as All, Pencil,
-  Plus, RotateCcw, Settings2, Star, Trash2, TrendingDown, TrendingUp, X,
+  Plus, RotateCcw, Settings2, SlidersHorizontal, Star, Trash2, TrendingDown, TrendingUp, X,
 } from 'lucide-react'
 import { ItemLinks } from './ItemLinks'
 import {
@@ -19,7 +19,8 @@ import { valueAfter } from '../lib/calc'
 import { END_YEAR, MONTHS, MONTHS_SHORT, START_YEAR, TOTAL_MONTHS, YEARS, currentIndex, currentYear, fromIndex, indexOf, indexOfKey, keyOf, labelOfKey } from '../lib/time'
 import type { Item, Trend } from '../lib/types'
 import { card } from './Dashboard'
-import { goTo, goToMonth } from '../nav'
+import { allSetups, goTo, goToMonth, openSetup } from '../nav'
+import { DEFAULT_PREFS, type SetupPart } from '../lib/prefs'
 import { toast } from '../toast'
 import { Kept, dragVehicle, editItem } from './Kept'
 import { useVehicleDrag, vehicleDrag } from '../dnd'
@@ -59,9 +60,14 @@ export function Assets() {
   const months = useStore((s) => s.months)
   const picked = useStore((s) => s.assetCat)
   const kinds = useKinds()
-  const kind = kinds.find((k) => k.id === picked)
-  const cat: AssetCat = kind ? kind.id : 'all'
   const savedPeriod = useStore((s) => s.assetPeriod)
+  const inSetup = savedPeriod.mode === 'month'
+  const hidden = useStore((s) => s.prefs.hiddenSetup)
+  const has = (part: SetupPart) => !hidden.includes(part)
+  // With the filters hidden in a setup, none apply: nothing can be left out without a way to see why.
+  const noFilters = inSetup && !has('filters')
+  const kind = noFilters ? undefined : kinds.find((k) => k.id === picked)
+  const cat: AssetCat = kind ? kind.id : 'all'
   const birthMonth = useBirthday()?.month ?? null
   const setups = setupMonths(birthMonth)
   const period: AssetPeriod =
@@ -72,7 +78,8 @@ export function Assets() {
   const f = useFmt()
   const u = useAlt()
   const [trend, setTrend] = useState<'all' | Trend>('all')
-  const [sort, setSort] = useState<Sort>('date')
+  const [pickedSort, setSort] = useState<Sort>('date')
+  const sort = noFilters ? 'date' : pickedSort
 
   const [first, last] = periodRange(period)
   // Values are shown as of the end of the period (December of its last year, or the picked month).
@@ -96,7 +103,7 @@ export function Assets() {
   }, [months, first, last, soldIds])
 
   const ofKind = cat === 'all' ? inPeriod : inPeriod.filter((a) => a.item.category === cat)
-  const trendOn = trend !== 'all' && ofKind.some((a) => a.item.trend === trend) ? trend : 'all'
+  const trendOn = !noFilters && trend !== 'all' && ofKind.some((a) => a.item.trend === trend) ? trend : 'all'
   const shown = useMemo(() => {
     const list = trendOn === 'all' ? ofKind : ofKind.filter((a) => a.item.trend === trendOn)
     const worth = (a: Asset) => valueAfter(a.item, asOf - a.index)
@@ -116,6 +123,201 @@ export function Assets() {
   const title = kind ? kind.label : 'All assets'
   const HeadIcon = kind ? kindIcon(kind) : Gem
   const headGrad = kind ? kindColor(kind).grad : 'from-indigo-400 via-violet-400 to-emerald-400'
+
+  const kindTabs = (
+        <div className="scrollbar-none relative -mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" role="tablist" aria-label="Kind">
+          {[null, ...kinds].map((kd) => {
+            const c: AssetCat = kd ? kd.id : 'all'
+            const on = cat === c
+            const n = kd ? inPeriod.filter((a) => a.item.category === c).length : inPeriod.length
+            const Icon = kd ? kindIcon(kd) : Gem
+            return (
+              <button
+                key={c}
+                role="tab"
+                aria-selected={on}
+                onClick={() => setAssetCat(c)}
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
+                  on ? 'border-indigo-400/60 bg-indigo-500/15 text-white' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${on ? (kd ? kindColor(kd).text : 'text-indigo-300') : ''}`} />
+                {kd ? kd.label : 'All'}
+                {kd && kd.id === favorite && <Star className="h-3 w-3 fill-amber-300 text-amber-300" aria-label="Opens first" />}
+                <span className={`tabular-nums ${on ? 'text-indigo-200/70' : 'text-zinc-600'}`}>{n}</span>
+              </button>
+            )
+          })}
+          <button
+            onClick={() => useStore.getState().openModal({ type: 'kinds' })}
+            title="Add, rename or delete kinds"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-white/15 px-3 text-sm font-medium text-zinc-500 transition hover:border-white/30 hover:text-zinc-200"
+          >
+            <Settings2 className="h-4 w-4" /> Edit kinds
+          </button>
+        </div>
+  )
+
+  const summary = (
+    <>
+        {/* Totals */}
+        <div className="relative mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <Tile k="Items" v={String(ofKind.length)} sub={ofKind.length ? `${ofKind.filter((a) => (parking && a.item.category === 'property' ? setupFavs.includes(a.item.id) : a.item.favorite)).length} favorite` : 'Nothing yet'} />
+          <Tile k="Price paid" v={f(paid)} sub={`≈ ${u(paid)}`} />
+          <Tile k={`Worth by ${asOfLabel}`} v={f(worth)} sub={`≈ ${u(worth)}`} cls="text-indigo-200" />
+          <Tile
+            k="Value change"
+            v={`${change >= 0 ? '+' : ''}${f(change)}`}
+            sub={paid > 0 ? `${change >= 0 ? '+' : ''}${changePct.toFixed(1)}% vs. price` : '—'}
+            cls={change > 0.005 ? 'text-emerald-300' : change < -0.005 ? 'text-red-300' : 'text-white'}
+          />
+        </div>
+
+        {/* What it's made of (All only) */}
+        {cat === 'all' && worth > 0 && (
+          <div className="relative mt-4">
+            <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-white/5">
+              {kinds.map((kd) => {
+                const v = inPeriod.filter((a) => a.item.category === kd.id).reduce((s, a) => s + valueAfter(a.item, asOf - a.index), 0)
+                return v > 0 ? <div key={kd.id} className={`h-full ${kindColor(kd).bar}`} style={{ width: `${(v / worth) * 100}%` }} title={`${kd.label}: ${f(v)}`} /> : null
+              })}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+              {kinds.map((kd) => {
+                const v = inPeriod.filter((a) => a.item.category === kd.id).reduce((s, a) => s + valueAfter(a.item, asOf - a.index), 0)
+                return v > 0 ? (
+                  <button key={kd.id} disabled={noFilters} onClick={() => setAssetCat(kd.id)} className="inline-flex items-center gap-1.5 transition hover:text-white">
+                    <span className={`h-2 w-2 rounded-full ${kindColor(kd).bar}`} /> {kd.label}
+                    <span className="tabular-nums text-zinc-500">{Math.round((v / worth) * 100)}%</span>
+                  </button>
+                ) : null
+              })}
+            </div>
+          </div>
+        )}
+    </>
+  )
+
+  const filters = (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+              <Chip on={trendOn === 'all'} onClick={() => setTrend('all')} cls="border-white/30 bg-white/10 text-white">
+                Any value change
+              </Chip>
+              {TRENDS.map((t) => {
+                const tr = TREND[t]
+                const n = ofKind.filter((a) => a.item.trend === t).length
+                return (
+                  <Chip key={t} on={trendOn === t} onClick={() => setTrend(t)} cls={`${tr.border} ${tr.bg} ${tr.text}`} disabled={!n}>
+                    <tr.icon className="h-3.5 w-3.5" /> {tr.label} <span className="opacity-60">{n}</span>
+                  </Chip>
+                )
+              })}
+            </div>
+            <label className="relative inline-flex h-9 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] pl-3 pr-8 text-sm text-zinc-300">
+              <ArrowUpDown className="h-3.5 w-3.5 text-zinc-500" />
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as Sort)}
+                aria-label="Sort by"
+                className="cursor-pointer appearance-none bg-transparent outline-none"
+              >
+                {SORTS.map((s) => (
+                  <option key={s.id} value={s.id} className="bg-[#0e1016]">
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-zinc-500" />
+            </label>
+          </div>
+  )
+
+  const empty = (
+        <section className={`${card} grid place-items-center px-6 py-14 text-center`}>
+          <div className="max-w-sm">
+            <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-dashed border-white/15 text-zinc-500">
+              <HeadIcon className="h-6 w-6" />
+            </span>
+            <h3 className="text-base font-semibold text-white">
+              No {kind ? `“${kind.label}” items` : 'assets'} {period.mode === 'all' ? 'yet' : period.mode === 'month' ? periodLabel(period) : `in ${periodLabel(period)}`}
+            </h3>
+            <p className="mt-1 text-sm text-zinc-400">
+              {period.mode === 'all'
+                ? 'Add items to any month in the Planner and pick this kind. They show up here.'
+                : period.mode === 'month'
+                  ? 'Try a later month, or show all years.'
+                  : 'Try a different year, or show all years.'}
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {period.mode !== 'all' && (
+                <button
+                  onClick={() => useStore.getState().setAssetPeriod({ mode: 'all' })}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-medium text-zinc-200 transition hover:bg-white/5"
+                >
+                  <All className="h-4 w-4" /> Show all years
+                </button>
+              )}
+              <button
+                onClick={() => goTo('years')}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-400 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-110"
+              >
+                <Plus className="h-4 w-4" /> Add in my months
+              </button>
+            </div>
+          </div>
+        </section>
+  )
+
+  if (parking) {
+    const forVehicles = cat === 'all' || cat === 'property' || cat === 'vehicle'
+    const cards = shown.filter((a) => has(a.item.category === 'property' ? 'homes' : 'others'))
+    return (
+      <div className="space-y-4 sm:space-y-6">
+        <ModeStrip />
+        <section className={`${card} p-4 sm:p-5`}>
+          <SetupHeader parking={parking} period={period} setups={setups} birthSet={birthMonth !== null} />
+          {has('filters') && kindTabs}
+          {has('note') && (
+            <div className="mt-4">
+              <SetupNote monthKey={parking.monthKey} birthday={period.month !== 11 || setups.length === 1} />
+            </div>
+          )}
+        </section>
+
+        {ofKind.length === 0 ? (
+          empty
+        ) : (
+          <>
+            {forVehicles && has('vehicles') && <SetupVehicles parking={parking} setups={setups} />}
+            {forVehicles && has('totals') && <SetupTotals parking={parking} setups={setups} />}
+            {has('favorites') && forVehicles && <SetupFavorites parking={parking} />}
+
+            {has('filters') && filters}
+            {has('filters') && <ZoomControl />}
+            {cards.length > 0 ? (
+              <Grid list={cards} asOf={asOf} asOfLabel={asOfLabel} parking={parking} />
+            ) : (
+              // A kind was picked, but its cards are hidden: say so, with a way to bring them back.
+              cat !== 'all' &&
+              shown.length > 0 && (
+                <p className="text-sm text-zinc-400">
+                  These cards are hidden.{' '}
+                  <button onClick={() => showPart(cat === 'property' ? 'homes' : 'others', true)} className="font-medium text-indigo-300 transition hover:text-indigo-200">
+                    Show them
+                  </button>
+                </p>
+              )
+            )}
+
+            {has('summary') && <section className={`${card} px-4 pb-4 sm:px-5 sm:pb-5`}>{summary}</section>}
+            {forVehicles && has('running') && <SetupRunning monthKey={parking.monthKey} setups={setups} />}
+            {has('years') && <YearTotals list={shown} asOf={asOf} asOfLabel={asOfLabel} />}
+          </>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -150,168 +352,21 @@ export function Assets() {
           )}
         </div>
 
-        {/* Kind tabs (same as the sidebar's sub-tabs; handy on phones) */}
-        <div className="scrollbar-none relative -mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" role="tablist" aria-label="Kind">
-          {[null, ...kinds].map((kd) => {
-            const c: AssetCat = kd ? kd.id : 'all'
-            const on = cat === c
-            const n = kd ? inPeriod.filter((a) => a.item.category === c).length : inPeriod.length
-            const Icon = kd ? kindIcon(kd) : Gem
-            return (
-              <button
-                key={c}
-                role="tab"
-                aria-selected={on}
-                onClick={() => setAssetCat(c)}
-                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
-                  on ? 'border-indigo-400/60 bg-indigo-500/15 text-white' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-zinc-200'
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${on ? (kd ? kindColor(kd).text : 'text-indigo-300') : ''}`} />
-                {kd ? kd.label : 'All'}
-                {kd && kd.id === favorite && <Star className="h-3 w-3 fill-amber-300 text-amber-300" aria-label="Opens first" />}
-                <span className={`tabular-nums ${on ? 'text-indigo-200/70' : 'text-zinc-600'}`}>{n}</span>
-              </button>
-            )
-          })}
-          <button
-            onClick={() => useStore.getState().openModal({ type: 'kinds' })}
-            title="Add, rename or delete kinds"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-white/15 px-3 text-sm font-medium text-zinc-500 transition hover:border-white/30 hover:text-zinc-200"
-          >
-            <Settings2 className="h-4 w-4" /> Edit kinds
-          </button>
-        </div>
+        {kindTabs}
 
-        <PeriodPicker period={period} setups={setups} birthSet={birthMonth !== null} />
-        {parking && (cat === 'all' || cat === 'property' || cat === 'vehicle') && <LayoutBar parking={parking} setups={setups} birthMonth={birthMonth} />}
-        {parking && (cat === 'all' || cat === 'property' || cat === 'vehicle') && <SetupFavorites parking={parking} />}
-        {/* Each setup has its own note */}
-        {parking && (
-          <div className="relative mt-3">
-            <SetupNote monthKey={parking.monthKey} birthday={period.month !== 11 || setups.length === 1} />
-          </div>
-        )}
-
-        {/* Totals */}
-        <div className="relative mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <Tile k="Items" v={String(ofKind.length)} sub={ofKind.length ? `${ofKind.filter((a) => (parking && a.item.category === 'property' ? setupFavs.includes(a.item.id) : a.item.favorite)).length} favorite` : 'Nothing yet'} />
-          <Tile k="Price paid" v={f(paid)} sub={`≈ ${u(paid)}`} />
-          <Tile k={`Worth by ${asOfLabel}`} v={f(worth)} sub={`≈ ${u(worth)}`} cls="text-indigo-200" />
-          <Tile
-            k="Value change"
-            v={`${change >= 0 ? '+' : ''}${f(change)}`}
-            sub={paid > 0 ? `${change >= 0 ? '+' : ''}${changePct.toFixed(1)}% vs. price` : '—'}
-            cls={change > 0.005 ? 'text-emerald-300' : change < -0.005 ? 'text-red-300' : 'text-white'}
-          />
-        </div>
-
-        {/* What it's made of (All only) */}
-        {cat === 'all' && worth > 0 && (
-          <div className="relative mt-4">
-            <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-white/5">
-              {kinds.map((kd) => {
-                const v = inPeriod.filter((a) => a.item.category === kd.id).reduce((s, a) => s + valueAfter(a.item, asOf - a.index), 0)
-                return v > 0 ? <div key={kd.id} className={`h-full ${kindColor(kd).bar}`} style={{ width: `${(v / worth) * 100}%` }} title={`${kd.label}: ${f(v)}`} /> : null
-              })}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
-              {kinds.map((kd) => {
-                const v = inPeriod.filter((a) => a.item.category === kd.id).reduce((s, a) => s + valueAfter(a.item, asOf - a.index), 0)
-                return v > 0 ? (
-                  <button key={kd.id} onClick={() => setAssetCat(kd.id)} className="inline-flex items-center gap-1.5 transition hover:text-white">
-                    <span className={`h-2 w-2 rounded-full ${kindColor(kd).bar}`} /> {kd.label}
-                    <span className="tabular-nums text-zinc-500">{Math.round((v / worth) * 100)}%</span>
-                  </button>
-                ) : null
-              })}
-            </div>
-          </div>
-        )}
+        <PeriodPicker period={period} />
+        {summary}
       </section>
 
       {ofKind.length === 0 ? (
-        <section className={`${card} grid place-items-center px-6 py-14 text-center`}>
-          <div className="max-w-sm">
-            <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-dashed border-white/15 text-zinc-500">
-              <HeadIcon className="h-6 w-6" />
-            </span>
-            <h3 className="text-base font-semibold text-white">
-              No {kind ? `“${kind.label}” items` : 'assets'} {period.mode === 'all' ? 'yet' : period.mode === 'month' ? periodLabel(period) : `in ${periodLabel(period)}`}
-            </h3>
-            <p className="mt-1 text-sm text-zinc-400">
-              {period.mode === 'all'
-                ? 'Add items to any month in the Planner and pick this kind. They show up here.'
-                : period.mode === 'month'
-                  ? 'Try a later month, or show all years.'
-                  : 'Try a different year, or show all years.'}
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              {period.mode !== 'all' && (
-                <button
-                  onClick={() => useStore.getState().setAssetPeriod({ mode: 'all' })}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-medium text-zinc-200 transition hover:bg-white/5"
-                >
-                  <All className="h-4 w-4" /> Show all years
-                </button>
-              )}
-              <button
-                onClick={() => goTo('years')}
-                className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-400 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-110"
-              >
-                <Plus className="h-4 w-4" /> Add in my months
-              </button>
-            </div>
-          </div>
-        </section>
+        empty
       ) : (
         <>
-          {/* Trend filter + sort */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-              <Chip on={trendOn === 'all'} onClick={() => setTrend('all')} cls="border-white/30 bg-white/10 text-white">
-                Any value change
-              </Chip>
-              {TRENDS.map((t) => {
-                const tr = TREND[t]
-                const n = ofKind.filter((a) => a.item.trend === t).length
-                return (
-                  <Chip key={t} on={trendOn === t} onClick={() => setTrend(t)} cls={`${tr.border} ${tr.bg} ${tr.text}`} disabled={!n}>
-                    <tr.icon className="h-3.5 w-3.5" /> {tr.label} <span className="opacity-60">{n}</span>
-                  </Chip>
-                )
-              })}
-            </div>
-            <label className="relative inline-flex h-9 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] pl-3 pr-8 text-sm text-zinc-300">
-              <ArrowUpDown className="h-3.5 w-3.5 text-zinc-500" />
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as Sort)}
-                aria-label="Sort by"
-                className="cursor-pointer appearance-none bg-transparent outline-none"
-              >
-                {SORTS.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-[#0e1016]">
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-zinc-500" />
-            </label>
-          </div>
-
-          {parking && (cat === 'all' || cat === 'property' || cat === 'vehicle') && <SetupVehicles parking={parking} setups={setups} />}
-          {parking && (cat === 'all' || cat === 'property' || cat === 'vehicle') && <SetupRunning monthKey={parking.monthKey} setups={setups} />}
+          {filters}
 
           <ZoomControl />
 
-          {parking ? (
-            // Setups (birthday month / December): all side by side, what each year adds up to at the bottom.
-            <>
-              <Grid list={shown} asOf={asOf} asOfLabel={asOfLabel} parking={parking} />
-              <YearTotals list={shown} asOf={asOf} asOfLabel={asOfLabel} />
-            </>
-          ) : sort === 'date' ? (
+          {sort === 'date' ? (
             // Everywhere else, sorted by date: a section per year.
             [...new Set(shown.map((a) => a.year))].map((y) => {
               const list = shown.filter((a) => a.year === y)
@@ -430,7 +485,7 @@ function Grid({ list, asOf, asOfLabel, parking }: { list: Asset[]; asOf: number;
 }
 
 /** All years / one year / a range of years. */
-function PeriodPicker({ period, setups, birthSet }: { period: AssetPeriod; setups: number[]; birthSet: boolean }) {
+function PeriodPicker({ period }: { period: AssetPeriod }) {
   const set = useStore.getState().setAssetPeriod
   const modes: { id: AssetPeriod['mode']; label: string; icon: typeof All }[] = [
     { id: 'all', label: 'All years', icon: All },
@@ -439,16 +494,6 @@ function PeriodPicker({ period, setups, birthSet }: { period: AssetPeriod; setup
     { id: 'month', label: 'Setups', icon: CalendarCheck },
   ]
   const thisYear = currentYear()
-  // Every setup across the years covered, in order; the arrows step through them.
-  const all = YEARS.flatMap((y) => setups.map((m) => indexOf(y, m)))
-  const at = indexOf(period.from, period.month)
-  const pos = all.indexOf(at)
-  const goSetup = (i: number) => {
-    const { year, month } = fromIndex(i)
-    set({ from: year, to: year, month })
-  }
-  // Opening Setups starts on the next one coming up (or the last one).
-  const upcoming = all.find((i) => i >= currentIndex()) ?? all[all.length - 1]
 
   return (
     <div className="relative mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -458,8 +503,8 @@ function PeriodPicker({ period, setups, birthSet }: { period: AssetPeriod; setup
           return (
             <button
               key={m.id}
-              // Opening "One month" starts on this month, the one you most likely want to arrange.
-              onClick={() => (m.id === 'month' && period.mode !== 'month' ? (set({ mode: 'month' }), goSetup(upcoming)) : set({ mode: m.id }))}
+              // Setups are a page of their own, opened on the next one coming up.
+              onClick={() => (m.id === 'month' ? openSetup() : set({ mode: m.id }))}
               aria-pressed={on}
               className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition sm:px-3 ${
                 on ? 'bg-white/10 text-white shadow' : 'text-zinc-400 hover:text-zinc-200'
@@ -479,46 +524,6 @@ function PeriodPicker({ period, setups, birthSet }: { period: AssetPeriod; setup
               This year
             </button>
           )}
-        </div>
-      )}
-      {period.mode === 'month' && (
-        <div className="animate-fade flex flex-wrap items-center gap-1.5">
-          <button
-            onClick={() => goSetup(all[pos - 1])}
-            disabled={pos <= 0}
-            aria-label="Previous setup"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-30"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <YearSelect value={period.from} onChange={(y) => set({ from: y, to: y })} label="Year" />
-          <div className="flex rounded-xl border border-white/10 bg-black/30 p-0.5">
-            {setups.map((m) => {
-              const on = period.month === m
-              const bday = m !== 11 || setups.length === 1
-              return (
-                <button
-                  key={m}
-                  onClick={() => set({ month: m })}
-                  aria-pressed={on}
-                  title={bday ? (birthSet ? 'Your birthday month' : 'June until you set your birthday (account menu)') : 'End of the year'}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition ${on ? 'bg-teal-500/20 text-white ring-1 ring-teal-400/40' : 'text-zinc-400 hover:text-zinc-200'}`}
-                >
-                  {bday && <Cake className={`h-3.5 w-3.5 ${on ? 'text-pink-300' : ''}`} />}
-                  {MONTHS[m]}
-                </button>
-              )
-            })}
-          </div>
-          <button
-            onClick={() => goSetup(all[pos + 1])}
-            disabled={pos < 0 || pos >= all.length - 1}
-            aria-label="Next setup"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-30"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-          {!birthSet && <span className="w-full text-[11px] text-zinc-500 sm:w-auto">Using June · set your birthday in the account menu to use your birth month</span>}
         </div>
       )}
       {period.mode === 'range' && (
@@ -547,7 +552,7 @@ function SetupFavorites({ parking }: { parking: Parking }) {
   const parked = (id: string) => [...at.values()].filter((home) => home === id).length
 
   return (
-    <div className="animate-fade relative mt-2 rounded-xl border border-amber-300/15 bg-gradient-to-r from-amber-300/[0.06] to-transparent py-2.5">
+    <div className="animate-fade relative rounded-2xl border border-amber-300/15 bg-gradient-to-r from-amber-300/[0.06] to-transparent py-2.5">
       <p className="flex items-baseline justify-between gap-3 px-3">
         <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-100">
           <Star className={`h-3.5 w-3.5 self-center ${count ? 'fill-amber-300 text-amber-300' : 'text-amber-200/70'}`} />
@@ -589,16 +594,141 @@ function SetupFavorites({ parking }: { parking: Parking }) {
   )
 }
 
+/** What each part of a setup's page is called in its options. */
+const PARTS: { id: SetupPart; label: string }[] = [
+  { id: 'vehicles', label: 'Vehicles' },
+  { id: 'totals', label: 'Vehicle totals' },
+  { id: 'homes', label: 'Property cards' },
+  { id: 'others', label: 'Vehicle and other cards' },
+  { id: 'note', label: 'Note' },
+  { id: 'favorites', label: 'Favorite properties' },
+  { id: 'summary', label: 'Asset totals' },
+  { id: 'running', label: 'Car running costs' },
+  { id: 'years', label: 'Totals by year' },
+  { id: 'filters', label: 'Filters and sorting' },
+]
+
+const setHiddenParts = (hiddenSetup: SetupPart[]) => useStore.getState().setPrefs({ hiddenSetup })
+/** Shows a part of the setup pages, or takes it off them (nothing in it is lost). */
+function showPart(id: SetupPart, show: boolean) {
+  const rest = useStore.getState().prefs.hiddenSetup.filter((x) => x !== id)
+  setHiddenParts(show ? rest : [...rest, id])
+}
+
+/** The top of a setup: which one it is, the way to the others, and its options (ways to fill it, and what the page shows). */
+function SetupHeader({ parking, period, setups, birthSet }: { parking: Parking; period: AssetPeriod; setups: number[]; birthSet: boolean }) {
+  const [options, setOptions] = useState(false)
+  const set = useStore.getState().setAssetPeriod
+  const { at, unplaced, sold, copiedFrom, monthKey } = parking
+  const isBday = period.month !== 11 || setups.length === 1
+  const all = allSetups()
+  const pos = all.indexOf(indexOf(period.from, period.month))
+  const step = (by: number) => {
+    const { year, month } = fromIndex(all[pos + by])
+    set({ from: year, to: year, month })
+  }
+  const arrow = 'grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-30'
+
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl max-sm:hidden ${isBday ? 'bg-pink-400/15 text-pink-200' : 'bg-teal-400/15 text-teal-200'}`}>
+          {isBday ? <Cake className="h-5 w-5" /> : <Car className="h-5 w-5" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-xl font-bold tracking-tight text-white sm:text-2xl">{labelOfKey(monthKey)} setup</h2>
+          <p className="text-[13px] leading-snug text-zinc-400">
+            {at.size} at a property · {unplaced.length + sold.length} sold
+            {copiedFrom && <span className="text-zinc-500"> · same as {labelOfKey(copiedFrom)} until you change it</span>}
+          </p>
+        </div>
+        <button
+          onClick={() => setOptions((x) => !x)}
+          aria-expanded={options}
+          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium transition ${
+            options ? 'border-indigo-400/50 bg-indigo-500/15 text-white' : 'border-white/10 text-zinc-300 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <SlidersHorizontal className="h-4 w-4" /> Options
+        </button>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-1.5">
+        <button onClick={() => step(-1)} disabled={pos <= 0} aria-label="Previous setup" className={arrow}>
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <YearSelect value={period.from} onChange={(y) => set({ from: y, to: y })} label="Year" />
+        <div className="flex rounded-xl border border-white/10 bg-black/30 p-0.5">
+          {setups.map((m) => {
+            const on = period.month === m
+            return (
+              <button
+                key={m}
+                onClick={() => set({ month: m })}
+                aria-pressed={on}
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium transition ${on ? 'bg-teal-500/20 text-white ring-1 ring-teal-400/40' : 'text-zinc-400 hover:text-zinc-200'}`}
+              >
+                <span className="sm:hidden">{MONTHS_SHORT[m]}</span>
+                <span className="hidden sm:inline">{MONTHS[m]}</span>
+              </button>
+            )
+          })}
+        </div>
+        <button onClick={() => step(1)} disabled={pos < 0 || pos >= all.length - 1} aria-label="Next setup" className={arrow}>
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      {options && <SetupOptions parking={parking} birthSet={birthSet} />}
+    </>
+  )
+}
+
+function SetupOptions({ parking, birthSet }: { parking: Parking; birthSet: boolean }) {
+  const hidden = useStore((s) => s.prefs.hiddenSetup)
+  const usualParts = DEFAULT_PREFS.hiddenSetup
+  const isUsual = hidden.length === usualParts.length && usualParts.every((x) => hidden.includes(x))
+  const link = 'text-xs font-medium text-zinc-400 transition hover:text-white'
+  return (
+    <div className="animate-fade mt-4 space-y-4 border-t border-white/[0.07] pt-4">
+      <div>
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 className="text-sm font-semibold text-white">Show on this page</h3>
+          <div className="flex gap-4">
+            {hidden.length > 0 && (
+              <button onClick={() => setHiddenParts([])} className={link}>
+                Show everything
+              </button>
+            )}
+            {!isUsual && (
+              <button onClick={() => setHiddenParts(usualParts)} className={link}>
+                Just the essentials
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+          {PARTS.map((p) => (
+            <label key={p.id} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-1 text-sm text-zinc-300 transition hover:text-white">
+              <input type="checkbox" checked={!hidden.includes(p.id)} onChange={(e) => showPart(p.id, e.target.checked)} className="h-4 w-4 shrink-0 accent-indigo-500" />
+              {p.label}
+            </label>
+          ))}
+        </div>
+      </div>
+      <FillSetup parking={parking} />
+      {!birthSet && <p className="text-xs text-zinc-500">Using June for the mid-year setup. Set your birthday in Settings to use your birth month.</p>}
+    </div>
+  )
+}
+
 /**
- * A setup's summary, with ways to fill it: go back to a copy of the setup before (what a new setup starts as),
- * or start from where vehicles are usually kept.
+ * Ways to fill a setup: go back to a copy of the setup before (what a new setup starts as),
+ * or start from where vehicles are usually kept. Or clear it.
  */
-function LayoutBar({ parking, setups, birthMonth }: { parking: Parking; setups: number[]; birthMonth: number | null }) {
+function FillSetup({ parking }: { parking: Parking }) {
   const label = labelOfKey(parking.monthKey)
   const { vehicles, properties, at, before, copiedFrom } = parking
-  if (!vehicles.length && !properties.length) return null
-  const month = Number(parking.monthKey.slice(5)) - 1
-  const isBday = month !== 11 || setups.length === 1
   // Where vehicles are usually kept (chosen when adding them), for the ones owned by now.
   const usual: Record<string, string> = {}
   for (const v of vehicles) if (v.item.propertyId && properties.some((p) => p.item.id === v.item.propertyId)) usual[v.item.id] = v.item.propertyId
@@ -610,61 +740,45 @@ function LayoutBar({ parking, setups, birthMonth }: { parking: Parking; setups: 
     toast.success(`${label} setup now matches ${what}.`)
   }
 
+  if (!(before && !copiedFrom) && !Object.keys(usual).length && !at.size) return null
   return (
-    <div className="animate-fade relative mt-3 rounded-xl border border-teal-300/15 bg-teal-400/[0.04] px-3 py-2.5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg max-sm:hidden ${isBday ? 'bg-pink-400/15 text-pink-200' : 'bg-teal-400/15 text-teal-200'}`}>
-          {isBday ? <Cake className="h-4 w-4" /> : <Car className="h-4 w-4" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-zinc-100">
-            {label} setup{isBday && <span className="font-normal text-zinc-500"> · {birthMonth === null ? 'June (birthday not set)' : 'your birthday month'}</span>}
-          </p>
-          <p className="text-xs text-zinc-500">
-            {at.size} at a property · {parking.unplaced.length} not{copiedFrom ? '' : ' (counts as sold)'} · {parking.sold.length} sold before · {properties.length} propert{properties.length === 1 ? 'y' : 'ies'}
-          </p>
-          {copiedFrom && (
-            <p className="mt-0.5 flex items-center gap-1 text-xs text-teal-200/80">
-              <Copy className="h-3 w-3 shrink-0" /> Copied from the {labelOfKey(copiedFrom)} setup · move anything and it becomes its own
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {before && !copiedFrom && (
-            <button
-              onClick={() => {
-                // Back to following the setup before: it shows (and keeps up with) a copy of it until changed again.
-                if (at.size && !confirm(`Replace the ${label} setup with a copy of the ${labelOfKey(before)} setup?`)) return
-                resetLayout(parking.monthKey)
-                toast.success(`${label} setup is a copy of the ${labelOfKey(before)} setup again.`)
-              }}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
-            >
-              <Copy className="h-3.5 w-3.5" /> Copy {labelOfKey(before)}
-            </button>
-          )}
-          {Object.keys(usual).length > 0 && (
-            <button
-              onClick={() => fill(usual, 'where vehicles are usually kept')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
-            >
-              <Home className="h-3.5 w-3.5" /> Usual spots
-            </button>
-          )}
-          {at.size > 0 && (
-            <button
-              onClick={() => {
-                if (!confirm(`Clear the ${label} setup? Its vehicles will show as not at a property.`)) return
-                // Saved empty, so it doesn't go back to copying the setup before.
-                fillLayout(parking.monthKey, {})
-                toast.info(`Cleared the ${label} setup.`)
-              }}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Clear
-            </button>
-          )}
-        </div>
+    <div>
+      <h3 className="mb-2 text-sm font-semibold text-white">Fill this setup</h3>
+      <div className="flex flex-wrap gap-1.5">
+        {before && !copiedFrom && (
+          <button
+            onClick={() => {
+              // Back to following the setup before: it shows (and keeps up with) a copy of it until changed again.
+              if (at.size && !confirm(`Replace the ${label} setup with a copy of the ${labelOfKey(before)} setup?`)) return
+              resetLayout(parking.monthKey)
+              toast.success(`${label} setup is a copy of the ${labelOfKey(before)} setup again.`)
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
+          >
+            <Copy className="h-3.5 w-3.5" /> Copy {labelOfKey(before)}
+          </button>
+        )}
+        {Object.keys(usual).length > 0 && (
+          <button
+            onClick={() => fill(usual, 'where vehicles are usually kept')}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white"
+          >
+            <Home className="h-3.5 w-3.5" /> Usual spots
+          </button>
+        )}
+        {at.size > 0 && (
+          <button
+            onClick={() => {
+              if (!confirm(`Clear the ${label} setup? Its vehicles will show as not at a property.`)) return
+              // Saved empty, so it doesn't go back to copying the setup before.
+              fillLayout(parking.monthKey, {})
+              toast.info(`Cleared the ${label} setup.`)
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300"
+          >
+            <Trash2 className="h-3.5 w-3.5" /> Clear
+          </button>
+        )}
       </div>
     </div>
   )
@@ -678,7 +792,7 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
   const { at, unplaced, sold, properties, vehicles, monthKey } = parking
   const index = useItemIndex()
   const layouts = useStore((s) => s.layouts)
-  const [showSold, setShowSold] = useState(true)
+  const [showSold, setShowSold] = useState(false)
   const favs = useSetupFavorites(parking)
   // Show only one type (cars, motorcycles, other). Picking the one that's on shows them all again.
   const [only, setOnly] = useState<VehicleType | null>(null)
@@ -706,13 +820,13 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
     <section className={`${card} animate-fade p-3 sm:p-4`}>
       <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-0.5">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Car className="h-4 w-4 text-teal-200" /> Vehicles · {label} setup
+          <Car className="h-4 w-4 text-teal-200" /> Vehicles
         </h3>
         <p className="text-[11px] text-zinc-500">Not at a property = sold by then</p>
       </div>
 
       {/* Each type with how many there are; tap one to show only that type */}
-      <div className="mb-2.5 flex flex-wrap items-center gap-1.5 px-0.5" role="group" aria-label="Show vehicles by type">
+      {types.length > 1 && <div className="mb-2.5 flex flex-wrap items-center gap-1.5 px-0.5" role="group" aria-label="Show vehicles by type">
         {types.map(([k, n]) => {
           const t = VEHICLE_TYPES[k]
           const on = shown === k
@@ -721,8 +835,7 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
               key={k}
               onClick={() => setOnly(on ? null : k)}
               aria-pressed={on}
-              disabled={types.length < 2}
-              title={types.length < 2 ? undefined : on ? 'Show every type' : `Show only ${t.many}`}
+              title={on ? 'Show every type' : `Show only ${t.many}`}
               className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition enabled:active:scale-95 disabled:cursor-default ${
                 on ? `${t.on} text-white` : shown ? 'border-white/10 text-zinc-500 hover:text-zinc-200' : t.chip
               }`}
@@ -737,9 +850,7 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
             Show all
           </button>
         )}
-      </div>
-
-      <SetupTotals parking={parking} setups={setups} />
+      </div>}
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Group tone="teal" title="At a property" count={placed.length} empty={shown ? `No ${VEHICLE_TYPES[shown].many} at a property` : 'None yet · drag one onto a property, or tap its house button'}>
@@ -771,7 +882,6 @@ function SetupVehicles({ parking, setups }: { parking: Parking; setups: number[]
             <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSold ? '' : '-rotate-90'}`} />
             <span className="font-semibold uppercase tracking-wider">Sold before</span>
             <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[11px] tabular-nums">{soldShown.length}</span>
-            <span className="truncate text-zinc-600">· left off an earlier setup · sold there means sold in every setup after</span>
           </button>
           {showSold && (
             <ul className="animate-fade mt-1 grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-1.5">
@@ -852,15 +962,10 @@ function SetupTotals({ parking, setups }: { parking: Parking; setups: number[] }
   const totalPaid = keptPaid + soldPaid
   const keptShare = totalPaid > 0 ? (keptPaid / totalPaid) * 100 : 0
   const label = labelOfKey(monthKey)
-  const isBday = Number(monthKey.slice(5)) - 1 !== 11 || setups.length === 1
 
+  if (!vehicles.length) return null
   return (
-    <div className="mb-3 space-y-2.5">
-      <p className="flex items-center gap-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-        <span className={`h-1.5 w-1.5 rounded-full ${isBday ? 'bg-pink-300' : 'bg-teal-300'}`} />
-        Totals for the {label} setup
-        <span className="font-normal normal-case tracking-normal text-zinc-600">· {isBday ? 'birthday month' : 'December'}</span>
-      </p>
+    <section aria-label={`Vehicle totals for the ${label} setup`} className="animate-fade space-y-2.5">
       <div className="grid gap-2.5 sm:grid-cols-2">
         <TotalCard
           tone="teal"
@@ -925,7 +1030,7 @@ function SetupTotals({ parking, setups }: { parking: Parking; setups: number[] }
           )}
         </div>
       )}
-    </div>
+    </section>
   )
 }
 
