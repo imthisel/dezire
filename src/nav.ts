@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react'
-import { useStore, type AssetCat, type View } from './store'
+import { setupMonths, useStore, type AssetCat, type View } from './store'
+import { YEARS, currentIndex, fromIndex, indexOf, indexOfKey } from './lib/time'
 import { useSchoolView } from './lib/schoolView'
 
 /** Places the sidebar and the phone tab bar can jump to. Also `wallet` (Your money, on the Expenses page), `month-<key>`, `assets-<category>`, and on the Income plan page `plan-add` and `source-<id>`. */
@@ -29,7 +30,7 @@ const viewOf = (id: string): View =>
     ? 'favorites'
     : id === 'life' || id.startsWith('life-')
     ? 'life'
-    : id.startsWith('assets')
+    : id === 'setups' || id.startsWith('assets')
       ? 'assets'
       : id.startsWith('plan') || id.startsWith('source-')
         ? 'plan'
@@ -58,7 +59,11 @@ export function goTo(id: string) {
   if (switched) s.setView(view)
   // School's calendar is the School page shown as a calendar.
   if (id === 'school-calendar') useSchoolView.getState().setView('calendar')
-  if (id.startsWith('assets')) s.setAssetCat((id.slice('assets-'.length) || favoriteAssets()) as AssetCat)
+  if (id.startsWith('assets')) {
+    s.setAssetCat((id.slice('assets-'.length) || favoriteAssets()) as AssetCat)
+    // Setups have their own place in the menu, so Assets always opens on the assets themselves.
+    if (s.assetPeriod.mode === 'month') s.setAssetPeriod({ mode: 'all' })
+  }
   s.setDrawer(false)
   whenShown(view, id, () => {
     // A folded income plan (or the closed "add" picker, or a reached life goal) opens before it's scrolled to.
@@ -70,7 +75,7 @@ export function goTo(id: string) {
 /** Sent on `window` with the section id, so a folded part of the page can open itself before it's scrolled to. */
 export const OPEN_EVENT = 'dz-open-section'
 
-const atTop = (id: string) => id === 'overview' || id === 'life' || id === 'plan' || id === 'favorites' || id === 'expenses' || id === 'calendar' || id === 'forward' || id === 'school' || id === 'school-calendar' || id === 'grades' || id === 'journal' || id === 'help' || id.startsWith('assets')
+const atTop = (id: string) => id === 'overview' || id === 'life' || id === 'plan' || id === 'favorites' || id === 'expenses' || id === 'calendar' || id === 'forward' || id === 'school' || id === 'school-calendar' || id === 'grades' || id === 'journal' || id === 'help' || id === 'setups' || id.startsWith('assets')
 
 /**
  * Runs `then` once page `view` is on screen (pages are built in the background, see `Pages` in App) and the section
@@ -108,6 +113,28 @@ export function goToDay(day: string) {
   pendingDay = day
   window.dispatchEvent(new CustomEvent(CALENDAR_DAY_EVENT, { detail: day }))
   goTo('calendar')
+}
+
+/** Every setup across the years covered, in order, as month indexes. */
+export function allSetups() {
+  const { birthday } = useStore.getState()
+  const months = setupMonths(birthday ? Number(birthday.slice(5, 7)) - 1 : null)
+  return YEARS.flatMap((y) => months.map((m) => indexOf(y, m)))
+}
+
+/** The next setup coming up (or the last one), as a month index. */
+export function nextSetup() {
+  const all = allSetups()
+  return all.find((i) => i >= currentIndex()) ?? all[all.length - 1]
+}
+
+/** Opens one setup ("2027-06"), or the next one coming up. */
+export function openSetup(key?: string) {
+  const { year, month } = fromIndex(key ? indexOfKey(key) : nextSetup())
+  const s = useStore.getState()
+  s.setAssetCat('all')
+  s.setAssetPeriod({ mode: 'month', from: year, to: year, month })
+  goTo('setups')
 }
 
 /** Opens the Planner on the month `key` ("2027-03"). */
