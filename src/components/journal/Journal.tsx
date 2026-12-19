@@ -885,6 +885,33 @@ function Stat({ label, value, sub, bar, icon: Icon }: { label: string; value: st
 
 // ---- The day's pages ----
 
+const shortDay = (k: string) => `${MONTHS_SHORT[Number(k.slice(5, 7)) - 1]} ${Number(k.slice(8))}`
+
+/** The goal lists beside Grateful for. `from` says where something not done yet came from, as seen on `day`. */
+const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cls: string; from: (late: string, day: string) => string }[] = [
+  {
+    id: 'todo',
+    label: 'Things to do for today',
+    add: 'Add something to do',
+    cls: 'lg:border-l lg:pl-8 xl:pl-5',
+    from: (late, day) => (addDays(late, 1) === day ? 'from yesterday' : `from ${shortDay(late)}`),
+  },
+  {
+    id: 'weekly',
+    label: 'Weekly goals',
+    add: 'Add a weekly goal',
+    cls: 'xl:border-l xl:pl-5',
+    from: (late, day) => (addDays(startOfWeek(late), 7) === startOfWeek(day) ? 'from last week' : `from the week of ${shortDay(startOfWeek(late))}`),
+  },
+  {
+    id: 'monthly',
+    label: 'Monthly goals',
+    add: 'Add a monthly goal',
+    cls: 'lg:border-l lg:pl-8 xl:pl-5',
+    from: (late, day) => `from ${MONTHS[Number(late.slice(5, 7)) - 1]}${late.slice(0, 4) === day.slice(0, 4) ? '' : ` ${late.slice(0, 4)}`}`,
+  },
+]
+
 function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: string; today: string; calendar: ReactNode; go: (k: string) => void; phone: boolean; tab: Tab; setTab: (t: Tab) => void }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
@@ -949,27 +976,22 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
 
       <Card id="journal-goals" off={off('goals')} icon={Heart} tint="from-rose-400 to-pink-500">
         <Title {...title('goals')} size="lg" />
-        <div className="mt-4 grid gap-5 sm:gap-6 lg:grid-cols-3 lg:gap-8">
+        <div className="mt-4 grid gap-5 sm:gap-6 lg:grid-cols-2 lg:gap-8 xl:grid-cols-4 xl:gap-5">
           <div data-write>
             <Title {...title('grateful')} size="h3" />
             <div className="mt-2">
               <RichText key={`${day}-g`} label="Grateful for" numbered value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Something you’re grateful for today…" minHeight={phone ? 72 : 120} />
             </div>
           </div>
-          <div className="border-white/[0.06] max-sm:border-t max-sm:pt-5 lg:border-l lg:pl-8">
-            <Title {...title('todo')} size="h3" />
-            <Progress items={d.todo} />
-            <div className="mt-1">
-              <Checklist label="Things to do for today" items={d.todo} onChange={(todo) => edit({ todo })} placeholder="Add something to do" />
+          {GOALS.map((g) => (
+            <div key={g.id} className={`border-white/[0.06] max-sm:border-t max-sm:pt-5 ${g.cls}`}>
+              <Title {...title(g.id)} size="h3" />
+              <Progress items={d[g.id]} />
+              <div className="mt-1">
+                <Checklist label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => g.from(late, day) : undefined} />
+              </div>
             </div>
-          </div>
-          <div className="border-white/[0.06] max-sm:border-t max-sm:pt-5 lg:border-l lg:pl-8">
-            <Title {...title('weekly')} size="h3" />
-            <Progress items={d.weekly} />
-            <div className="mt-1">
-              <Checklist label="Weekly goals" items={d.weekly} onChange={(weekly) => edit({ weekly })} placeholder="Add a weekly goal" />
-            </div>
-          </div>
+          ))}
         </div>
       </Card>
 
@@ -985,11 +1007,13 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
 
       {phone && past && <p className="px-2 text-center text-[12px] text-zinc-500">Changing a past day’s headings or habits only changes that day.</p>}
       {phone && !past && (tab === 'goals' || tab === 'extra') && (
-        <p className="px-2 text-center text-[12px] text-zinc-500">{tab === 'goals' ? 'Things to do and weekly goals carry over to the next day.' : 'Extras carry over to the next day.'}</p>
+        <p className="px-2 text-center text-[12px] text-zinc-500">{tab === 'goals' ? 'What isn’t done carries over. What’s done clears the next day, or when the week or month ends.' : 'Extras carry over to the next day.'}</p>
       )}
 
       <p className="pb-2 text-center text-[12px] text-zinc-600 max-sm:hidden">
-        Each new day starts with sleep, the journal, grateful for and habit ticks cleared. Things to do, weekly goals and Extras carry over.
+        Each new day starts with sleep, the journal, grateful for and habit ticks cleared. Extras carry over, and so do goals until they’re done.
+        <br />
+        Things done clear the next day, weekly goals when the week ends, and monthly goals when the month ends.
         <br className="max-sm:hidden" />{' '}
         Changes to headings and daily habits apply from today on; earlier days keep the ones they had.
       </p>

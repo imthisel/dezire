@@ -1,3 +1,5 @@
+import { startOfWeek } from './expenses'
+
 /**
  * The Journal: one page per day, kept in the cloud as one document per day (users/{uid}/journal/{YYYY-MM-DD}), plus one
  * document for the page's format (headings and the daily habits), so it never outgrows a single document, however many
@@ -5,7 +7,10 @@
  *
  * What a new day starts with:
  * - cleared: sleep, the journal, grateful for, and the daily habits' ticks
- * - carried over from the last day written: things to do, weekly goals and Extras (as they were)
+ * - Extras, as they were on the last day written
+ * - things to do, weekly goals and monthly goals that aren't done. Ticked ones are cleared the next day, once the week is
+ *   over (it ends on Saturday, unless the week starts on another day in Settings), and once the month is over. What wasn't
+ *   done by then stays, with a small note of when it's from (`late`), until it is.
  * - the format (headings, subheadings, the list of daily habits) is shared, so every day from today on follows the newest one.
  *   A past day keeps the format it had (a copy is saved with it while it's today).
  */
@@ -13,7 +18,8 @@
 /** The last year the journal goes to. */
 export const JOURNAL_LAST_YEAR = 2070
 
-export type Check = { id: string; text: string; done: boolean; sub: Check[] }
+/** `late`: the last day written before its day, week or month ended without it being done (missing: not late). */
+export type Check = { id: string; text: string; done: boolean; sub: Check[]; late?: string }
 export type Habit = { id: string; text: string; sub: { id: string; text: string }[] }
 export type Nap = { id: string; start: string; end: string }
 /** Times are "HH:MM" (24-hour), '' when not set. */
@@ -27,6 +33,7 @@ export type Titles = {
   grateful: string
   todo: string
   weekly: string
+  monthly: string
   habits: string
   extra: string
   extraSub: string
@@ -42,6 +49,7 @@ export type Day = {
   grateful: string
   todo: Check[]
   weekly: Check[]
+  monthly: Check[]
   /** Ids of the daily habits (and their sub-tasks) ticked this day */
   habitsDone: string[]
   extra: string
@@ -66,6 +74,7 @@ export const DEFAULT_TITLES: Titles = {
   grateful: 'Grateful for',
   todo: 'Things to do for today',
   weekly: 'Weekly goals',
+  monthly: 'Monthly goals',
   habits: 'Daily habits',
   extra: 'Extras',
   extraSub: 'Notes, lists and tables that stay with you from day to day.',
@@ -80,17 +89,32 @@ export const emptyDay = (): Day => ({
   grateful: '',
   todo: [],
   weekly: [],
+  monthly: [],
   habitsDone: [],
   extra: '',
 })
 
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
-/** A new day, carrying over what stays from the day before it (things to do, weekly goals, Extras). */
-export function carryFrom(prev: Day | null): Day {
+/** A list once its day, week or month is over: ticked items (and empty ones) are gone, the rest are marked late. */
+const closeList = (list: Check[], lastDay: string): Check[] =>
+  list
+    .filter((c) => !c.done && (c.text.trim() || c.sub.length))
+    .map((c) => ({ ...c, sub: c.sub.filter((s) => !s.done && s.text.trim()).map((s) => ({ ...s })), late: c.late ?? lastDay }))
+
+/** The new day `key`, carrying over what stays from `prev`, the last day written before it (`prevKey`). */
+export function carryFrom(prev: Day | null, prevKey: string, key: string): Day {
   const d = emptyDay()
   if (!prev) return d
-  return { ...d, todo: structuredClone(prev.todo), weekly: structuredClone(prev.weekly), extra: prev.extra }
+  const sameWeek = startOfWeek(prevKey) === startOfWeek(key)
+  const sameMonth = prevKey.slice(0, 7) === key.slice(0, 7)
+  return {
+    ...d,
+    todo: closeList(prev.todo, prevKey),
+    weekly: sameWeek ? structuredClone(prev.weekly) : closeList(prev.weekly, prevKey),
+    monthly: sameMonth ? structuredClone(prev.monthly) : closeList(prev.monthly, prevKey),
+    extra: prev.extra,
+  }
 }
 
 // ---- Reading saved data (from the cloud, a draft or a backup): anything odd is cleaned up, never trusted ----
@@ -106,7 +130,8 @@ function parseChecks(v: unknown, depth = 0): Check[] {
     .slice(0, 500)
     .map((c) => {
       const r = c as Record<string, unknown>
-      return { id: str(r.id, 40) || newId(), text: str(r.text), done: r.done === true, sub: depth === 0 ? parseChecks(r.sub, 1) : [] }
+      const late = typeof r.late === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.late) ? { late: r.late } : {}
+      return { id: str(r.id, 40) || newId(), text: str(r.text), done: r.done === true, sub: depth === 0 ? parseChecks(r.sub, 1) : [], ...late }
     })
 }
 
@@ -156,6 +181,7 @@ export function parseField<K extends DayField>(k: K, v: unknown): Day[K] {
     grateful: () => str(v, HTML_MAX),
     todo: () => parseChecks(v),
     weekly: () => parseChecks(v),
+    monthly: () => parseChecks(v),
     habitsDone: () => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 1000) : []),
     extra: () => str(v, HTML_MAX),
     template: () => (v && typeof v === 'object' ? parseTemplate(v) : undefined),
@@ -163,7 +189,7 @@ export function parseField<K extends DayField>(k: K, v: unknown): Day[K] {
   return out[k]() as Day[K]
 }
 
-export const DAY_FIELDS: DayField[] = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'habitsDone', 'extra', 'template']
+export const DAY_FIELDS: DayField[] = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'template']
 
 export function parseDay(v: unknown): Day {
   const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
@@ -232,6 +258,7 @@ const PARTS: Record<DayField, string> = {
   grateful: 'grateful',
   todo: 'todo',
   weekly: 'weekly',
+  monthly: 'monthly',
   habitsDone: 'habits',
   extra: 'extra',
   template: 'format',
