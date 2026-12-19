@@ -646,8 +646,20 @@ function SubGroup({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** Years listed under Setups before "More years". */
-const SETUP_YEARS = 4
+/** Years after this one listed under Setups: none, then each press of "More years" shows 5 more, 10 more, and all of them. */
+const SETUP_STEPS = [0, 5, 15, Infinity]
+/** How many are shown, remembered on this device. */
+const SETUP_YEARS_KEY = 'dz-setup-years'
+function readSetupStep() {
+  try {
+    const n = Number(localStorage.getItem(SETUP_YEARS_KEY))
+    return Number.isInteger(n) && n > 0 && n < SETUP_STEPS.length ? n : 0
+  } catch {
+    return 0
+  }
+}
+/** The years of a step. The last one has every year, past ones included. */
+const setupYears = (step: number) => (SETUP_STEPS[step] === Infinity ? YEARS : YEARS.filter((y) => y >= currentYear() && y <= currentYear() + SETUP_STEPS[step]))
 
 /** Wants → Setups: a row per year, with a button for each of its setups (your birthday month and December). */
 function SetupLinks({ on }: { on: boolean }) {
@@ -655,12 +667,22 @@ function SetupLinks({ on }: { on: boolean }) {
   const birthday = useStore((s) => s.birthday)
   // The years listed follow the ones the plan covers.
   useStore((s) => s.yearRange)
-  const [more, setMore] = useState(false)
+  const [step, setStep] = useState(readSetupStep)
   const months = setupMonths(birthday ? Number(birthday.slice(5, 7)) - 1 : null)
   const next = fromIndex(nextSetup())
-  // From this year on; the open setup's year is always listed too. "More years" has every year, past ones included.
-  const coming = YEARS.filter((y) => y >= currentYear()).slice(0, SETUP_YEARS)
-  const years = more ? YEARS : YEARS.filter((y) => coming.includes(y) || (on && y === period.from))
+  const listed = setupYears(step)
+  // The open setup's year is always listed too.
+  const years = YEARS.filter((y) => listed.includes(y) || (on && y === period.from))
+  // The next step with years that aren't listed yet (a short plan can run out early).
+  const nextStep = SETUP_STEPS.findIndex((_, i) => i > step && setupYears(i).length > listed.length)
+  const showStep = (n: number) => {
+    setStep(n)
+    try {
+      localStorage.setItem(SETUP_YEARS_KEY, String(n))
+    } catch {
+      // Not remembered past this visit.
+    }
+  }
   // The month shown for a birthday that has changed since falls back to the first setup, as on the page.
   const openMonth = months.includes(period.month) ? period.month : months[0]
   const open = (key?: string) => enterKind('wants') && openSetup(key)
@@ -691,15 +713,18 @@ function SetupLinks({ on }: { on: boolean }) {
             })}
           </li>
         ))}
-        {YEARS.length > coming.length && (
-          <li>
-            <button
-              onClick={() => setMore((x) => !x)}
-              aria-expanded={more}
-              className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200"
-            >
-              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${more ? 'rotate-180' : ''}`} /> {more ? 'Fewer years' : 'More years'}
-            </button>
+        {(nextStep > 0 || step > 0) && (
+          <li className="flex">
+            {nextStep > 0 && (
+              <button onClick={() => showStep(nextStep)} className="flex flex-auto items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-left text-[13px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200">
+                <ChevronDown className="h-3.5 w-3.5" /> More years
+              </button>
+            )}
+            {step > 0 && (
+              <button onClick={() => showStep(0)} title="Show only this year" className="flex flex-auto items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-left text-[13px] text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200">
+                <ChevronDown className="h-3.5 w-3.5 rotate-180" /> Show less
+              </button>
+            )}
           </li>
         )}
       </ul>
