@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Clock, Columns3, Heading1, Heading2, List, ListOrdered, Lock, LockOpen, Minus, PenLine, Pilcrow, Rows3, Table, Trash2, type LucideIcon } from 'lucide-react'
 import { STAMP_GAP } from '../../lib/journal'
 import { live } from '../../lib/prefs'
+import { mergeHtml } from '../../lib/mergeText'
 
 /**
  * A writing area of the journal: no box, it reads like part of the page. Select text and a formatting bar pops up
@@ -36,7 +37,11 @@ export function RichText({
   numbered?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  /** What's in the area, as last shown or passed on. */
   const last = useRef<string>(value)
+  /** What's saved now: more than what's shown, if another device's writing came in while typing here. */
+  const saved = useRef<string>(value)
+  saved.current = value
   const typedAt = useRef(stamp ?? 0)
   const [empty, setEmpty] = useState(!value)
   const [slash, setSlash] = useState<{ x: number; y: number; q: string; i: number } | null>(null)
@@ -51,15 +56,17 @@ export function RichText({
   }, [stamp])
 
   // What's saved, shown (also when it changes from another device), but never while typing in it here.
-  useLayoutEffect(() => {
+  const show = () => {
     const el = ref.current
     if (!el) return
+    const value = saved.current
     if (value === last.current && el.innerHTML) return
     if (document.activeElement === el && el.innerHTML) return
     el.innerHTML = cleanHtml(value)
     last.current = value
     setEmpty(isBlank(el))
-  }, [value])
+  }
+  useLayoutEffect(show, [value])
 
   const emit = () => {
     const el = ref.current
@@ -67,11 +74,14 @@ export function RichText({
     const html = isBlank(el) ? '' : el.innerHTML
     setEmpty(isBlank(el))
     if (html === last.current) return
+    // Another device's writing came in since, and isn't shown while typing here: it's kept in what's passed on.
+    const out = saved.current === last.current ? html : mergeHtml(last.current, html, saved.current)
     last.current = html
+    saved.current = out
     if (stamping) {
       typedAt.current = Date.now()
-      change.current(html, typedAt.current)
-    } else change.current(html)
+      change.current(out, typedAt.current)
+    } else change.current(out)
   }
   const emitRef = useRef(emit)
   emitRef.current = emit
@@ -218,6 +228,8 @@ export function RichText({
         }}
         onBlur={() => {
           emit()
+          // Done typing: anything that came in from another device meanwhile shows now.
+          setTimeout(show, 0)
           setTimeout(() => setSlash(null), 150)
         }}
         onPaste={(e) => {

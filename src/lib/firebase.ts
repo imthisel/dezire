@@ -23,9 +23,38 @@ const app = firebaseConfigured ? initializeApp(config) : null
  * Stays signed in on this device until you sign out: the sign-in is kept in the browser's lasting storage
  * (IndexedDB, or localStorage where that isn't available), never only for the open tab.
  */
+const signedInHere = (() => {
+  try {
+    return localStorage.getItem('dizayr-school-owner') !== null
+  } catch {
+    return false
+  }
+})()
+/**
+ * Opening never waits on a weak or dead connection. Firebase checks a kept sign-in with the server before saying who's
+ * signed in, and gives that up to 30 seconds: here, 4 (with no answer the sign-in is kept, as it is when offline). Only
+ * while it starts.
+ */
+const START_WAIT = 4000
+const realFetch = globalThis.fetch
+if (app && signedInHere) {
+  globalThis.fetch = (input, init) => {
+    const call = realFetch.call(globalThis, input, init)
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!/\/(identitytoolkit|securetoken)\.googleapis\.com\//.test(url)) return call
+    return Promise.race([call, new Promise<never>((_, no) => setTimeout(() => no(new TypeError('No answer')), START_WAIT))])
+  }
+}
 export const auth = app
-  ? initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence], popupRedirectResolver: browserPopupRedirectResolver })
+  ? initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      // Its helper page is loaded at the start on phones and Safari, which also holds up opening: only when not signed in
+      // here yet, to have it ready for the sign-in (cloud.ts passes it along whenever it's needed).
+      ...(signedInHere ? {} : { popupRedirectResolver: browserPopupRedirectResolver }),
+    })
   : null
+if (auth && signedInHere) void auth.authStateReady().finally(() => (globalThis.fetch = realFetch))
+export const popupResolver = browserPopupRedirectResolver
 export const googleProvider = new GoogleAuthProvider()
 googleProvider.setCustomParameters({ prompt: 'select_account' })
 
@@ -36,3 +65,12 @@ export const db = app
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
     })
   : null
+
+/** `p`, or an error like the cloud's own ("deadline-exceeded") when there's no answer within `ms`. */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, no) => {
+    t = setTimeout(() => no(Object.assign(new Error('No answer from the server'), { code: 'deadline-exceeded' })), ms)
+  })
+  return Promise.race([p, late]).finally(() => clearTimeout(t))
+}

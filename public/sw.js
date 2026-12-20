@@ -13,7 +13,9 @@
 const SHELL = 'dizayr-shell-v2'
 const RUNTIME = 'dizayr-runtime-v2'
 const PAGE = '/'
-const NETWORK_WAIT = 3500
+// Found by address alone: a "Vary" header would otherwise hide a saved script from the page asking for it.
+const SAVED = { ignoreVary: true }
+const NETWORK_WAIT = 2500
 
 self.addEventListener('install', (event) => {
   event.waitUntil(saveShell().catch(() => {}))
@@ -67,14 +69,29 @@ async function saveShell(res) {
   if (!/<div id="root">/.test(html)) return // not the app's page (an error page, a captive Wi-Fi portal…)
   const cache = await caches.open(SHELL)
   const urls = assetsIn(html)
-  const got = await Promise.all(urls.map((u) => cache.match(u).then((hit) => !!hit || cache.add(u).then(() => true)).catch(() => !u.startsWith('/assets/'))))
+  const got = await Promise.all(urls.map((u) => cache.match(u, SAVED).then((hit) => !!hit || cache.add(u).then(() => true)).catch(() => !u.startsWith('/assets/'))))
   if (got.includes(false)) return
   await cache.put(PAGE, page)
+  await saveFonts(html).catch(() => {})
   const keep = new Set(urls.map((u) => new URL(u, self.location.origin).href))
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname
     if (path.startsWith('/assets/') && !keep.has(req.url)) await cache.delete(req)
   }
+}
+
+/** The fonts too, so the first time offline already looks right. Only the files for Latin letters; others are kept as they're used. */
+async function saveFonts(html) {
+  const href = /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&')
+  if (!href) return
+  const cache = await caches.open(RUNTIME)
+  const hit = await cache.match(href, SAVED)
+  const res = hit && hit.type !== 'opaque' ? hit : await fetch(href)
+  if (!res.ok) return
+  const css = await res.clone().text()
+  if (res !== hit) await cache.put(href, res)
+  const files = new Set([...css.matchAll(/\/\* latin \*\/[^}]*?url\((https:[^)]+)\)/g)].map((m) => m[1]))
+  await Promise.all([...files].map(async (u) => (await cache.match(u, SAVED)) || cache.add(u)))
 }
 
 self.addEventListener('fetch', (event) => {
@@ -97,6 +114,11 @@ self.addEventListener('fetch', (event) => {
 /** The page: network first (with a time limit, for weak connections), then the saved copy. */
 async function page(req) {
   const cache = await caches.open(SHELL)
+  // No connection at all: the saved copy at once.
+  if (!self.navigator.onLine) {
+    const saved = await cache.match(PAGE, SAVED)
+    if (saved) return saved
+  }
   const network = fetch(req).then((res) => {
     if (res.ok) saveShell(res.clone()).catch(() => {})
     return res
@@ -105,11 +127,11 @@ async function page(req) {
   try {
     const res = await Promise.race([network, timeout])
     // A server error with a saved copy to fall back on: the saved copy.
-    if (res && (res.ok || !(await cache.match(PAGE)))) return res
+    if (res && (res.ok || !(await cache.match(PAGE, SAVED)))) return res
   } catch {
     // offline
   }
-  const saved = await cache.match(PAGE)
+  const saved = await cache.match(PAGE, SAVED)
   if (saved) {
     network.catch(() => {})
     return saved
@@ -119,7 +141,7 @@ async function page(req) {
 
 async function cacheFirst(req, name) {
   const cache = await caches.open(name)
-  const hit = await cache.match(req)
+  const hit = await cache.match(req, SAVED)
   if (hit) return hit
   const res = await fetch(req)
   if (res.ok) cache.put(req, res.clone())
@@ -128,7 +150,7 @@ async function cacheFirst(req, name) {
 
 async function staleWhileRevalidate(req, name, event) {
   const cache = await caches.open(name)
-  const hit = await cache.match(req)
+  const hit = await cache.match(req, SAVED)
   const fresh = fetch(req)
     .then((res) => {
       if (res.ok || res.type === 'opaque') cache.put(req, res.clone())
