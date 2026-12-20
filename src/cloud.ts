@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth'
 import { doc, getDoc, getDocFromCache, getDocFromServer, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
-import { auth, db, googleProvider } from './lib/firebase'
+import { auth, db, googleProvider, popupResolver, withTimeout } from './lib/firebase'
 import { savedData, seenData, separateDuplicates, useStore } from './store'
 import { DEFAULT_PREFS } from './lib/prefs'
 import { toast } from './toast'
@@ -53,6 +53,12 @@ const SAVE_DELAY = 800
 /** The part of the app's state that belongs to the account, as it's saved. */
 export const snapshot = () => savedData(useStore.getState())
 
+/** Told when the cloud answers again after being out of reach (the journal saves what's waiting then). */
+const serverBack: (() => void)[] = []
+export const onServerBack = (fn: () => void) => {
+  serverBack.push(fn)
+}
+
 /** Stops the running sync after a last save. Resolves false when changes are left that only this device has. */
 let stopSync: (() => Promise<boolean>) | null = null
 let started = false
@@ -61,10 +67,12 @@ export function startCloud() {
   if (!auth || !db || started) return
   started = true
   // Back from a same-tab sign-in that didn't go through: say so (a successful one arrives through onAuthStateChanged).
-  getRedirectResult(auth).catch((e) => {
+  getRedirectResult(auth, popupResolver).catch((e) => {
     console.error(e)
     toast.error('Sign-in didn’t go through. Please try again.')
   })
+  // Couldn't load with no internet: tried again by itself once it's back.
+  window.addEventListener('online', () => useCloud.getState().loadError && retryLoad())
   onAuthStateChanged(auth, (user) => {
     void stopSync?.()
     stopSync = null
@@ -94,7 +102,7 @@ function keepStorage() {
 }
 
 /** How long to wait for the server at start-up before opening with the copy saved on this device. */
-const SERVER_WAIT = 4000
+const SERVER_WAIT = 2500
 
 /**
  * The account's data: from the server when it answers quickly, otherwise the copy Firebase keeps on this device
@@ -138,6 +146,9 @@ let session = 0
 /** Saves what's left before an update reloads the app (set while a sync runs). */
 let flush: (() => Promise<void>) | null = null
 setBeforeUpdate(() => flush?.() ?? Promise.resolve())
+
+/** A save with no answer after this long is tried again (a connection that went dead without saying so). */
+const SAVE_WAIT = 25_000
 
 /** Back after this long away: ask the server for the latest directly, in case the live connection went quiet meanwhile. */
 const STALE_AFTER = 30_000
@@ -188,6 +199,8 @@ async function connect(user: User) {
   /** Records of unsaved changes from before (or other tabs) that were merged in at start: forgotten once saved. */
   let inherited: string[] = []
   let failures = 0
+  /** The last saves sent: if one's answer never came but the cloud has it, it's known to be this tab's own. */
+  let attempts: { rev: number; sent: unknown }[] = []
   let wasOffline = false
   let warnedTooBig = false
   /** Saves the way firestore.rules expect now (version and revision). Turned off while the rules are still from before. */
@@ -232,7 +245,14 @@ async function connect(user: User) {
   const keep = (local?: unknown) => {
     clearTimeout(keepTimer)
     if (!dirty) return dropPending(recordKey)
-    return keepPending(recordKey, { uid, base: baseSeen ?? null, seen: true, app: __APP_VERSION__, local: local ?? snapshot(), at: Date.now() }).then(() => undefined)
+    const old = inherited.filter((k) => k !== recordKey)
+    return keepPending(recordKey, { uid, base: baseSeen ?? null, seen: true, app: __APP_VERSION__, local: local ?? snapshot(), at: Date.now() }).then(async (kept) => {
+      // The records from before are part of this one now. Left there, something added offline and then deleted on a later
+      // visit (still offline) would come back.
+      if (!kept || !old.length) return
+      inherited = inherited.filter((k) => !old.includes(k))
+      await Promise.all(old.map(dropPending))
+    })
   }
   const keepSoon = () => {
     clearTimeout(keepTimer)
@@ -260,6 +280,7 @@ async function connect(user: User) {
       useCloud.setState({ status: navigator.onLine ? 'saving' : 'offline' })
       try {
         const out = await writeAny(sent, sentSeen)
+        attempts = []
         setBase(out.data)
         // The transaction read the newest copy: this is the latest revision there is.
         seenRev = out.rev ?? 0
@@ -300,7 +321,7 @@ async function connect(user: User) {
         }
         // Nothing is lost: the changes stay on this device until a save goes through.
         await keep(live() ? undefined : sent)
-        if (live()) retryTimer = setTimeout(() => void save(), Math.min(60_000, 2000 * 2 ** Math.min(failures - 1, 5)))
+        if (live()) retryTimer = setTimeout(() => void save(), Math.min(navigator.onLine ? 15_000 : 60_000, 2000 * 2 ** Math.min(failures - 1, 5)))
       }
     }
     saving = run().finally(() => {
@@ -316,17 +337,28 @@ async function connect(user: User) {
   }
 
   /** One save: reads the cloud's copy, merges this device's changes into it, and writes the result with the next revision. */
-  const write = (sent: unknown, seen: unknown, withRev: boolean) =>
-    runTransaction(db!, async (tx): Promise<Saved> => {
+  const write = (sent: unknown, seen: unknown, withRev: boolean) => {
+    /** Given up on (no answer): it must not write any more. */
+    let over = false
+    const work = runTransaction(db!, async (tx): Promise<Saved> => {
+      if (over) throw Object.assign(new Error('Given up'), { code: 'cancelled' })
       const cur = await tx.get(ref)
       const d = cur.exists() ? cur.data() : undefined
       const remote = dataOf(d)
       // Merged even when nothing else changed: what this version of the app doesn't know is then kept from the cloud.
-      const data = remote === undefined ? sent : mergeData(seen, sent, remote)
+      // The cloud's copy is a save of this tab's whose answer never came: what's changed since is judged on that one.
+      const own = d?.clientId === clientId ? attempts.find((a) => a.rev === revOf(d)) : undefined
+      const data = remote === undefined ? sent : mergeData(own ? own.sent : seen, sent, remote)
       const rev = (revOf(d) ?? 0) + 1
+      attempts = [...attempts.filter((a) => a.rev !== rev), { rev, sent }].slice(-3)
       tx.set(ref, withRev ? { data, clientId, updatedAt: serverTimestamp(), v: SAVE_VERSION, rev, app: __APP_VERSION__.slice(0, 40) } : { data, clientId, updatedAt: serverTimestamp() })
       return { data, rev: withRev ? rev : null }
     })
+    return withTimeout(work, SAVE_WAIT).catch((e) => {
+      over = true
+      throw e
+    })
+  }
   /** Saves the way the rules expect: turned down (rules from before or after this version), tried the other way once. */
   const writeAny = async (sent: unknown, seen: unknown): Promise<Saved> => {
     try {
@@ -417,12 +449,22 @@ async function connect(user: User) {
   })
 
   // Live updates from the same account on other devices and tabs. Only the server's word counts (not this device's copy).
+  let away = true
   const unsubRemote = onSnapshot(
     ref,
     { includeMetadataChanges: true },
     (s) => {
+      if (s.metadata.fromCache) away = true
       if (s.metadata.hasPendingWrites || s.metadata.fromCache) return
       confirm()
+      if (away) {
+        // The cloud answers again (the browser doesn't always say when the connection is back): save what's waiting now.
+        away = false
+        failures = 0
+        if (dirty) setTimeout(() => void save(), 0)
+        else if (useCloud.getState().status === 'offline') useCloud.setState({ status: 'saved' })
+        for (const fn of serverBack) fn()
+      }
       if (!s.exists()) {
         seenRev = 0
         // A brand-new account whose first answer came from this device's copy: this device's data starts it.
@@ -459,12 +501,18 @@ async function connect(user: User) {
       void save()
       return
     }
+    if (dirty) {
+      failures = 0
+      void save()
+    }
     if (hiddenAt && Date.now() - hiddenAt > STALE_AFTER) refresh()
     hiddenAt = 0
   }
   const onPageHide = () => dirty && void keep()
   const onOnline = () => {
     failures = 0
+    // Nothing waiting: no longer "offline" (the server is asked for anything newer below).
+    if (!dirty) useCloud.setState({ status: idle() })
     void save()
     refresh()
   }
@@ -527,10 +575,10 @@ export async function signIn() {
   if (!auth) return
   if (sameTab()) return startGoogleRedirect()
   try {
-    await signInWithPopup(auth, googleProvider)
+    await signInWithPopup(auth, googleProvider, popupResolver)
   } catch (e) {
     const code = (e as { code?: string }).code
-    if (code === 'auth/popup-blocked') return isLocal() ? signInWithRedirect(auth, googleProvider) : startGoogleRedirect()
+    if (code === 'auth/popup-blocked') return isLocal() ? signInWithRedirect(auth, googleProvider, popupResolver) : startGoogleRedirect()
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return
     throw e
   }

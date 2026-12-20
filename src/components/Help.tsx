@@ -305,6 +305,10 @@ const ARTICLES: Article[] = [
           While you're signed in, every change is saved to your account within a second or two, and appears on your other devices. With no connection, keep going:
           your changes are kept on the device and uploaded when you're back online.
         </p>
+        <p>
+          If you changed things on two devices while one was offline, the one online saves first and the other's changes are added when it reconnects. In the journal,
+          the writing, tasks and habits of both are kept. Changes are sent while Dizayr is open, so open it once after you're back online.
+        </p>
         <p>The status by your profile picture shows whether everything is saved.</p>
       </>
     ),
