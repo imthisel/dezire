@@ -182,10 +182,18 @@ export function LayoutSection() {
   )
 }
 
-/** The phone's tab bar: which tabs, in which order. More always comes last. */
+/** The phone's tab bar: which tabs, in which order. More always comes last. The same tabs can show as a dock on computers. */
 function TabBarGroup() {
+  const dock = useStore((s) => s.prefs.dock)
   return (
-    <Group title="Tab bar on phones" hint="The buttons along the bottom of the screen on a phone. You can also press and hold the tab bar to change it.">
+    <Group title="Tab bar" hint="The buttons along the bottom of the screen on a phone. You can also press and hold the tab bar to change it.">
+      <ToggleRow
+        id="dock"
+        title="Dock on computers"
+        hint="Your tabs as a small bar at the bottom of the screen on computers and tablets. Alt + 1, 2, 3… opens them too."
+        on={dock}
+        onChange={(on) => useStore.getState().setPrefs({ dock: on })}
+      />
       <div id="set-tab-bar" className="p-3 sm:p-4">
         <TabBarEditor />
       </div>

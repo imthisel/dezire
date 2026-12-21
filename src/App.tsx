@@ -30,6 +30,7 @@ import { SelectionBar } from './components/SelectionBar'
 import { Toasts } from './components/Toasts'
 import { AuthGate } from './components/AuthGate'
 import { MobileNav } from './components/MobileNav'
+import { DeskDock } from './components/DeskDock'
 import { Sidebar } from './components/Sidebar'
 import { ZoomHud } from './components/Zoom'
 import { PlansModal, TrialBanner } from './components/Plans'
@@ -84,12 +85,13 @@ export function Planner() {
         <TrialBanner />
         <HeaderM />
         <Pages />
-        <footer className="px-4 pb-28 text-center text-xs text-zinc-600 sm:pb-10">
+        <footer className="px-4 pb-28 text-center text-xs text-zinc-600 sm:pb-[calc(2.5rem+var(--dock,0rem))]">
           Saved automatically to your Google account{!hideBackup && ' · use Export for an offline backup'}
         </footer>
       </div>
 
       <MobileNavM />
+      <DeskDockM />
       <ClipboardBar />
       <SelectionBar />
       <ZoomHud />
@@ -104,6 +106,7 @@ export function Planner() {
 const SidebarM = memo(Sidebar)
 const HeaderM = memo(Header)
 const MobileNavM = memo(MobileNav)
+const DeskDockM = memo(DeskDock)
 
 /** The page for a view (built once per view, so redrawing around it doesn't redo it). */
 function page(view: View, needs: boolean) {

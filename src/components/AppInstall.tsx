@@ -12,7 +12,7 @@ export function UpdateBanner() {
   return (
     <div
       role="status"
-      className="animate-rise fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[55] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-indigo-400/30 bg-[#11131b]/95 p-3 pl-3.5 shadow-2xl shadow-black/60 backdrop-blur-xl sm:inset-x-auto sm:bottom-6 sm:right-6 sm:mx-0"
+      className="animate-rise fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[55] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-indigo-400/30 bg-[#11131b]/95 p-3 pl-3.5 shadow-2xl shadow-black/60 backdrop-blur-xl sm:inset-x-auto sm:bottom-[calc(1.5rem+var(--dock,0rem))] sm:right-6 sm:mx-0"
     >
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-400 to-emerald-400 shadow-lg shadow-indigo-500/25">
         <Sparkles className="h-5 w-5 text-white" />
