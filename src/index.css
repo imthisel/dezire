@@ -797,3 +797,20 @@ html[data-noglow] [class~="blur-[120px]"] { display: none; }
 /* Numbered slots (Grateful for): the first rows keep their number even while empty, dimmed, ready to fill in */
 .jr-numbered.jr-slots.jr-slots > div:nth-child(-n + 3):has(> br:only-child) { counter-increment: jr-n; }
 .jr-numbered.jr-slots.jr-slots > div:nth-child(-n + 3):has(> br:only-child)::before { content: counter(jr-n) "."; opacity: 0.45; }
+
+/* Bullet points (your own sections): every line is a point; an empty one shows a faint bullet, ready to write on */
+.jr-bulleted > div:not(.jr-stamp),
+.jr-bulleted > p { position: relative; padding-left: 1.4em; }
+.jr-bulleted > div:not(.jr-stamp)::before,
+.jr-bulleted > p::before {
+  content: "";
+  position: absolute;
+  left: 0.35em;
+  top: calc(0.8125em - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-sky-300, #7dd3fc);
+}
+.jr-bulleted > div:has(> br:only-child)::before,
+.jr-bulleted > p:has(> br:only-child)::before { opacity: 0.35; }

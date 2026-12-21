@@ -25,6 +25,7 @@ export function RichText({
   label,
   day,
   numbered,
+  bulleted,
   slots = 0,
 }: {
   value: string
@@ -38,6 +39,8 @@ export function RichText({
   day?: string
   /** Each line is numbered by itself: 1, 2, 3… (blank lines are skipped) */
   numbered?: boolean
+  /** Each line is a bullet point (a new line gets its bullet as soon as it's started) */
+  bulleted?: boolean
   /**
    * With `numbered`: this many numbered rows are always there, ready to fill in (1, 2, 3 for slots = 3). Enter on a row
    * goes to the next empty one; Enter on the last row adds another, as usual, so the list can go past them.
@@ -60,7 +63,9 @@ export function RichText({
   /** The right-click menu: where it opened, the spot clicked (where a table goes), and the table cell clicked, if any. */
   const [ctx, setCtx] = useState<{ x: number; y: number; at: Range | null; cell: HTMLTableCellElement | null } | null>(null)
   // Numbered areas (Grateful for) are one line per item: no tables there.
-  const tables = !numbered
+  const tables = !numbered && !bulleted
+  /** One item per line: numbered or bulleted. */
+  const lined = numbered || bulleted
   const stamping = stamp !== undefined
   // The newest onChange, for listeners set up once.
   const change = useRef(onChange)
@@ -232,7 +237,7 @@ export function RichText({
   return (
     <div ref={wrap} className="relative">
       {empty && placeholder && (
-        <p aria-hidden className={`pointer-events-none absolute top-0 select-none text-[15px] leading-relaxed text-zinc-600 ${numbered ? 'left-[1.9em]' : 'left-0'}`}>
+        <p aria-hidden className={`pointer-events-none absolute top-0 select-none text-[15px] leading-relaxed text-zinc-600 ${numbered ? 'left-[1.9em]' : bulleted ? 'left-[1.4em]' : 'left-0'}`}>
           {numbered && !slots && <span className="absolute -left-[1.9em] w-[1.4em] text-right font-semibold text-rose-300/50">1.</span>}
           {placeholder}
         </p>
@@ -257,14 +262,14 @@ export function RichText({
             if (row instanceof HTMLElement) caretIn(row, true)
             return
           }
-          if (!numbered || !el || el.firstElementChild || textOf(el)) return
+          if (!lined || !el || el.firstElementChild || textOf(el)) return
           el.innerHTML = '<div><br></div>'
           const row = el.querySelector(":scope > div")
           if (row instanceof HTMLElement) caretIn(row, true)
         }}
         onInput={() => {
           // Writing typed straight in the area goes in a row, so it gets its number.
-          if (numbered && ref.current && [...ref.current.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) wrapLoose(ref.current)
+          if (lined && ref.current && [...ref.current.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) wrapLoose(ref.current)
           pad()
           if (tables && ref.current) keepWritable(ref.current)
           afterTyping()
@@ -358,7 +363,7 @@ export function RichText({
           if (next) caretIn(next)
         }}
         style={{ minHeight }}
-        className={`jr-editor text-[15px] leading-relaxed text-zinc-100 outline-none ${numbered ? 'jr-numbered' : ''} ${numbered && slots ? 'jr-slots' : ''}`}
+        className={`jr-editor text-[15px] leading-relaxed text-zinc-100 outline-none ${numbered ? 'jr-numbered' : ''} ${bulleted ? 'jr-bulleted' : ''} ${numbered && slots ? 'jr-slots' : ''}`}
       />
 
       {slash && options.length > 0 && (

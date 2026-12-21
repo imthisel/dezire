@@ -54,16 +54,16 @@ service cloud.firestore {
       allow read: if isOwner(uid) && hasAccess(uid);
       allow create, update: if isOwner(uid) && hasAccess(uid)
         && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.keys().hasOnly(['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'template', 'edited', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'custom', 'template', 'edited', 'updatedAt'])
         && stamped(request.resource.data);
     }
-    // The journal's format (`template`: headings and daily habits, for today on), the format past days had, kept when it
+    // The journal's format (`template`: headings, daily habits and your own sections, for today on), the format past days had, kept when it
     // was changed (`f-YYYY-MM-DD`: the days before that one), and a small summary per month for the calendar (`m-YYYY-MM`).
     match /users/{uid}/journalMeta/{id} {
       allow read: if isOwner(uid) && hasAccess(uid);
       allow create, update: if isOwner(uid) && hasAccess(uid) && stamped(request.resource.data) && (
-        (id == 'template' && request.resource.data.keys().hasOnly(['titles', 'habits', 'editedAt', 'since', 'updatedAt']))
-        || (id.matches('^f-[0-9]{4}-[0-9]{2}-[0-9]{2}$') && request.resource.data.keys().hasOnly(['titles', 'habits', 'updatedAt']))
+        (id == 'template' && request.resource.data.keys().hasOnly(['titles', 'habits', 'sections', 'editedAt', 'since', 'updatedAt']))
+        || (id.matches('^f-[0-9]{4}-[0-9]{2}-[0-9]{2}$') && request.resource.data.keys().hasOnly(['titles', 'habits', 'sections', 'updatedAt']))
         || (id.matches('^m-[0-9]{4}-[0-9]{2}$') && request.resource.data.keys().hasOnly(['days', 'updatedAt']))
       );
     }

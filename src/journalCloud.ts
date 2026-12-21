@@ -221,7 +221,7 @@ const historyRef = (id: string) => doc(db!, ...base(), 'journalHistory', id)
 const norm = (f: DayField, v: unknown) => JSON.stringify(parseField(f, v) ?? null)
 const blank = (f: DayField, v: unknown) => norm(f, v) === norm(f, emptyDay()[f])
 /** Parts worth keeping an earlier version of (not the time stamp or the format copy). */
-const KEEP = new Set<string>(['sleep', 'journal', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra'])
+const KEEP = new Set<string>(['sleep', 'journal', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'custom'])
 
 /**
  * Keeps an earlier version for good: on this device at once, and in the cloud with the next save. The id comes from the
@@ -293,6 +293,21 @@ function mergeField(f: DayField, base: unknown, mine: unknown, theirs: unknown, 
     const out = mergeHtml(base as string | undefined, String(mine ?? ''), String(theirs ?? ''), !mineNewer)
     // Too big for one day put together: the newest (the other is in the history).
     return out.length > TOO_LONG ? (mineNewer ? mine : theirs) : out
+  }
+  // Your own sections: each one put together on its own, writing as writing, a checklist as a list.
+  if (f === 'custom') {
+    const b = (base ?? {}) as Record<string, unknown>
+    const m = (mine ?? {}) as Record<string, unknown>
+    const t = (theirs ?? {}) as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    for (const id of new Set([...Object.keys(m), ...Object.keys(t)])) {
+      const [x, y, z] = [b[id], m[id], t[id]]
+      if (typeof y === 'string' || typeof z === 'string') {
+        const html = mergeHtml(typeof x === 'string' ? x : undefined, typeof y === 'string' ? y : '', typeof z === 'string' ? z : '', !mineNewer)
+        out[id] = html.length > TOO_LONG ? (mineNewer ? y : z) : html
+      } else out[id] = mineNewer ? merge3(x, y, z) : merge3(x, z, y)
+    }
+    return parseField('custom', out)
   }
   const from = base === undefined && f === 'sleep' ? emptyDay().sleep : base
   return parseField(f, mineNewer ? merge3(from, mine, theirs) : merge3(from, theirs, mine))
@@ -707,7 +722,7 @@ async function loadDay(key: string) {
       prev = e.day
     }
   if (uid !== me || get().days[key]) return
-  set((s) => ({ days: { ...s.days, [key]: { day: carryFrom(prev, prevKey, key), exists: false, edited: {} } } }))
+  set((s) => ({ days: { ...s.days, [key]: { day: carryFrom(prev, prevKey, key, templateFor(key).sections), exists: false, edited: {} } } }))
   void checkPrev(key, prevKey)
 }
 
@@ -726,7 +741,7 @@ async function checkPrev(key: string, prevKey: string) {
     if (uid !== me || !d || d.id < prevKey || !e || e.exists || pending.has(key)) return
     // The same day, with changes here the cloud doesn't have yet: this device's copy is the one to go by.
     if (d.id === prevKey && Object.keys(dirtyOf(prevKey)).length) return
-    set((s) => ({ days: { ...s.days, [key]: { ...e, day: carryFrom(parseDay(d.data()), d.id, key) } } }))
+    set((s) => ({ days: { ...s.days, [key]: { ...e, day: carryFrom(parseDay(d.data()), d.id, key, templateFor(key).sections) } } }))
   } catch (e) {
     if (denied(e)) block()
   }
@@ -1190,9 +1205,11 @@ function save() {
       const edited: Record<string, number> = {}
       if (!cloud) {
         // A day's first save writes all of it, so it doesn't depend on the day it was made from.
-        // (Monthly goals only once there are some: rules from before them turn the whole day down.)
+        // (Monthly goals and your own sections only once there are some: rules from before them turn the whole day down.)
         const edits = new Set(fields.map(([f]) => f))
-        for (const f of DAY_FIELDS) if (e.day[f] !== undefined && (f !== 'monthly' || (!monthlyRefused && (e.day.monthly.length || edits.has(f))))) data[f] = e.day[f]
+        for (const f of DAY_FIELDS)
+          if (e.day[f] !== undefined && (f !== 'monthly' || (!monthlyRefused && (e.day.monthly.length || edits.has(f)))) && (f !== 'custom' || Object.keys(e.day.custom).length || edits.has(f)))
+            data[f] = e.day[f]
         for (const [f, at] of fields) edited[f] = at
       } else {
         // The day is in the cloud already: only the parts changed here, put together with what's there.
@@ -1223,11 +1240,13 @@ function save() {
     })
     for (const [ym, days] of Object.entries(months)) tx.set(monthRef(ym), { days, updatedAt: serverTimestamp() }, { merge: true })
 
-    if (tAt) tx.set(templateRef(), { titles: newTemplate.titles, habits: newTemplate.habits, editedAt: newTemplateAt, since, updatedAt: serverTimestamp() })
+    // Your own sections only once there are some (rules from before them turn the format down).
+    const own = (t: Template) => (t.sections.length ? { sections: t.sections } : {})
+    if (tAt) tx.set(templateRef(), { titles: newTemplate.titles, habits: newTemplate.habits, ...own(newTemplate), editedAt: newTemplateAt, since, updatedAt: serverTimestamp() })
     // Formats from before a change.
     for (const [day] of kept) {
       const t = formats.get(day)!
-      tx.set(formatRef(day), { titles: t.titles, habits: t.habits, updatedAt: serverTimestamp() })
+      tx.set(formatRef(day), { titles: t.titles, habits: t.habits, ...own(t), updatedAt: serverTimestamp() })
     }
     // Earlier versions, and what this save is sending, are on this device before anything in the cloud changes.
     for (const { key } of jobs) keepDay(key)
