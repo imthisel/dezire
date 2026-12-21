@@ -1073,7 +1073,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
         <Title {...title('extra')} size="lg" />
         <Title {...title('extraSub')} size="sub" />
         <div className="mt-4" data-write>
-          <RichText key={`${day}-x`} label="Extras" value={d.extra} onChange={(extra) => edit({ extra })} placeholder="Anything you like: notes, lists… type / for a table." minHeight={200} />
+          <RichText key={`${day}-x`} label="Extras" value={d.extra} onChange={(extra) => edit({ extra })} placeholder="Anything you like: notes, lists… right-click (or type /) to add a table." minHeight={200} />
         </div>
       </Card>
 

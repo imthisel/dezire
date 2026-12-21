@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Clock, Columns3, Heading1, Heading2, List, ListOrdered, Lock, LockOpen, Minus, PenLine, Pilcrow, Rows3, Table, Trash2, type LucideIcon } from 'lucide-react'
+import { Clock, Columns3, CornerDownLeft, Heading1, Heading2, List, ListOrdered, Lock, LockOpen, Minus, PenLine, Pilcrow, Rows3, Table, Trash2, type LucideIcon } from 'lucide-react'
 import { STAMP_GAP } from '../../lib/journal'
 import { live } from '../../lib/prefs'
 import { mergeHtml } from '../../lib/mergeText'
@@ -52,6 +52,10 @@ export function RichText({
   const [empty, setEmpty] = useState(!value)
   const [slash, setSlash] = useState<{ x: number; y: number; q: string; i: number } | null>(null)
   const [tableAt, setTableAt] = useState<{ x: number; y: number } | null>(null)
+  /** The right-click menu: where it opened, the spot clicked (where a table goes), and the table cell clicked, if any. */
+  const [ctx, setCtx] = useState<{ x: number; y: number; at: Range | null; cell: HTMLTableCellElement | null } | null>(null)
+  // Numbered areas (Grateful for) are one line per item: no tables there.
+  const tables = !numbered
   const stamping = stamp !== undefined
   // The newest onChange, for listeners set up once.
   const change = useRef(onChange)
@@ -202,6 +206,53 @@ export function RichText({
     emit()
   }
 
+  /** A table of `rows` × `cols` where the right-click was: in place of an empty line, or after the line (or table) clicked. */
+  const insertTable = (rows: number, cols: number) => {
+    const el = ref.current
+    if (!el) return
+    const at = ctx?.at
+    setCtx(null)
+    el.focus()
+    // The top-level piece of the area the click was in.
+    let top: Node | null = null
+    if (at && el.contains(at.startContainer)) {
+      if (at.startContainer === el) top = el.childNodes[Math.max(0, at.startOffset - 1)] ?? null
+      else {
+        top = at.startContainer
+        while (top.parentNode && top.parentNode !== el) top = top.parentNode
+      }
+    } else top = el.lastChild
+    const table = makeTable(rows, cols)
+    const emptyLine = top instanceof HTMLElement && /^(DIV|P)$/.test(top.tagName) && !top.classList.contains('jr-stamp') && !textOf(top) && !top.querySelector('table,hr')
+    if (emptyLine) (top as HTMLElement).replaceWith(table)
+    else if (top) (top as ChildNode).after(table)
+    else el.appendChild(table)
+    lineAfter(table)
+    caretIn(table.rows[0].cells[0], true)
+    emit()
+  }
+
+  /** The right-click menu's table tools, on the cell that was clicked. */
+  const inTable = (fn: (cell: HTMLTableCellElement) => void) => {
+    const cell = ctx?.cell
+    setCtx(null)
+    const el = ref.current
+    if (!el || !cell?.isConnected || !el.contains(cell)) return
+    fn(cell)
+    keepWritable(el)
+    emit()
+  }
+
+  /** A new line right under the table, with the caret in it. */
+  const writeBelow = (cell: HTMLTableCellElement) => {
+    const t = cell.closest('table')
+    if (!t) return
+    const line = document.createElement('div')
+    line.appendChild(document.createElement('br'))
+    t.after(line)
+    caretIn(line, true)
+  }
+
   return (
     <div className="relative">
       {empty && placeholder && (
@@ -223,6 +274,7 @@ export function RichText({
         onFocus={() => {
           // A numbered list starts with its first row, so the first line gets its number too.
           const el = ref.current
+          if (el && tables) keepWritable(el)
           if (slots && el && !textOf(el)) {
             pad()
             const row = el.querySelector(':scope > div')
@@ -238,9 +290,23 @@ export function RichText({
           // Writing typed straight in the area goes in a row, so it gets its number.
           if (numbered && ref.current && [...ref.current.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) wrapLoose(ref.current)
           pad()
+          if (tables && ref.current) keepWritable(ref.current)
           afterTyping()
           emit()
           checkSlash()
+        }}
+        onContextMenu={(e) => {
+          // Shift + right-click, or a long press on a touch screen: the browser's own menu (spelling, copy, paste).
+          if (!tables || e.shiftKey || (e.nativeEvent as PointerEvent).pointerType === 'touch') return
+          e.preventDefault()
+          const at = rangeAt(e.clientX, e.clientY)
+          const cell = cellOf(at?.startContainer ?? (e.target as Node))
+          if (at) {
+            const sel = window.getSelection()
+            sel?.removeAllRanges()
+            sel?.addRange(at)
+          }
+          setCtx({ x: e.clientX, y: e.clientY, at, cell: cell && ref.current?.contains(cell) ? cell : null })
         }}
         onClick={(e) => {
           const st = (e.target as HTMLElement).closest<HTMLElement>('.jr-stamp')
@@ -345,6 +411,27 @@ export function RichText({
         </div>
       )}
 
+      {ctx && (
+        <ContextMenu
+          x={ctx.x}
+          y={ctx.y}
+          close={() => setCtx(null)}
+          insert={insertTable}
+          actions={
+            ctx.cell
+              ? [
+                  { icon: CornerDownLeft, label: 'Write below the table', run: () => inTable(writeBelow) },
+                  { icon: Rows3, label: 'Add a row below', run: () => inTable(addRow) },
+                  { icon: Columns3, label: 'Add a column to the right', run: () => inTable(addColumn) },
+                  { icon: Minus, label: 'Remove this row', run: () => inTable(removeRow) },
+                  { icon: Minus, label: 'Remove this column', run: () => inTable(removeColumn) },
+                  { icon: Trash2, label: 'Delete the table', run: () => inTable((c) => c.closest('table')?.remove()), danger: true },
+                ]
+              : []
+          }
+        />
+      )}
+
       {stampMenu && <StampMenu at={stampMenu} change={changeStamp} close={() => setStampMenu(null)} />}
 
       {tableAt && (
@@ -366,6 +453,116 @@ export function RichText({
           <TBtn icon={Trash2} label="Delete the table" onClick={() => table((c) => c.closest('table')?.remove())} />
         </div>
       )}
+    </div>
+  )
+}
+
+type MenuAction = { icon: LucideIcon; label: string; run: () => void; danger?: boolean }
+
+const GRID_ROWS = 6
+const GRID_COLS = 6
+
+/**
+ * The right-click menu of a writing area: a grid to pick a table's size (hover, then click), and inside a table its
+ * tools. Shift + right-click still gives the browser's own menu.
+ */
+function ContextMenu({ x, y, close, insert, actions }: { x: number; y: number; close: () => void; insert: (rows: number, cols: number) => void; actions: MenuAction[] }) {
+  const [size, setSize] = useState<{ r: number; c: number }>({ r: 3, c: 3 })
+  const box = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ left: x, top: y })
+
+  // Kept on screen: flipped up or left when it would run off an edge.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    setPos({
+      left: x + w + 8 > window.innerWidth ? Math.max(8, x - w) : x,
+      top: y + h + 8 > window.innerHeight ? Math.max(8, y - h) : y,
+    })
+  }, [x, y])
+
+  useEffect(() => {
+    const away = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
+      if (e.type === 'pointerdown' && box.current?.contains(e.target as Node)) return
+      close()
+    }
+    window.addEventListener('pointerdown', away)
+    window.addEventListener('keydown', away)
+    window.addEventListener('scroll', away, true)
+    window.addEventListener('resize', away)
+    window.addEventListener('blur', away)
+    return () => {
+      window.removeEventListener('pointerdown', away)
+      window.removeEventListener('keydown', away)
+      window.removeEventListener('scroll', away, true)
+      window.removeEventListener('resize', away)
+      window.removeEventListener('blur', away)
+    }
+  }, [close])
+
+  return (
+    <div
+      ref={box}
+      role="menu"
+      aria-label="Writing tools"
+      onMouseDown={(e) => e.preventDefault()}
+      onContextMenu={(e) => e.preventDefault()}
+      style={pos}
+      className="animate-fade fixed z-[80] w-60 rounded-xl border border-white/10 bg-[#14161e]/95 p-1 shadow-2xl shadow-black/60 backdrop-blur-xl"
+    >
+      <div className="flex items-baseline justify-between px-2.5 pb-1.5 pt-1.5">
+        <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+          <Table className="h-3 w-3" /> Insert table
+        </p>
+        <p className="text-[11px] font-medium tabular-nums text-zinc-300" aria-live="polite">
+          {size.r} × {size.c}
+        </p>
+      </div>
+      <div
+        className="grid gap-[3px] px-2.5 pb-2"
+        style={{ gridTemplateColumns: `repeat(${GRID_COLS}, minmax(0, 1fr))` }}
+        onMouseLeave={() => setSize({ r: 3, c: 3 })}
+      >
+        {Array.from({ length: GRID_ROWS * GRID_COLS }, (_, i) => {
+          const r = Math.floor(i / GRID_COLS) + 1
+          const c = (i % GRID_COLS) + 1
+          const on = r <= size.r && c <= size.c
+          return (
+            <button
+              key={i}
+              type="button"
+              role="menuitem"
+              aria-label={`Table, ${r} rows by ${c} columns`}
+              onMouseEnter={() => setSize({ r, c })}
+              onFocus={() => setSize({ r, c })}
+              onClick={() => insert(r, c)}
+              className={`aspect-square rounded-[4px] border transition-colors duration-75 ${on ? 'border-indigo-400/70 bg-indigo-500/30' : 'border-white/10 bg-white/[0.03]'}`}
+            />
+          )
+        })}
+      </div>
+      <p className="px-2.5 pb-1.5 text-[11px] leading-snug text-zinc-500">Point to pick the size, then click.</p>
+
+      {actions.length > 0 && (
+        <div className="mt-0.5 border-t border-white/[0.07] pt-1">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              role="menuitem"
+              onClick={a.run}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition ${a.danger ? 'text-red-300 hover:bg-red-500/10' : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'}`}
+            >
+              <a.icon className="h-4 w-4 shrink-0 opacity-70" />
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="mt-0.5 border-t border-white/[0.07] px-2.5 pb-1 pt-1.5 text-[10px] text-zinc-600">Shift + right-click for the usual menu</p>
     </div>
   )
 }
@@ -443,6 +640,40 @@ function caretIn(el: HTMLElement, start = false) {
   const sel = window.getSelection()
   sel?.removeAllRanges()
   sel?.addRange(r)
+}
+function makeTable(rows: number, cols: number) {
+  const t = document.createElement('table')
+  const body = t.appendChild(document.createElement('tbody'))
+  for (let i = 0; i < rows; i++) {
+    const tr = body.appendChild(document.createElement('tr'))
+    for (let j = 0; j < cols; j++) tr.appendChild(blankCell())
+  }
+  return t
+}
+/** Makes sure a line to write on follows `el` (a table or divider), so the writing can go on under it. */
+function lineAfter(el: Element) {
+  const next = el.nextElementSibling
+  if (next && /^(DIV|P|H\d)$/.test(next.tagName) && !next.classList.contains('jr-stamp')) return
+  const line = document.createElement('div')
+  line.appendChild(document.createElement('br'))
+  el.after(line)
+}
+/** A table or divider at the very end of the area always has a line under it, so there's somewhere to keep writing. */
+function keepWritable(root: HTMLElement) {
+  const last = root.lastElementChild
+  if (last && (last.tagName === 'TABLE' || last.tagName === 'HR')) lineAfter(last)
+}
+/** The caret position under a point on the screen. */
+function rangeAt(x: number, y: number): Range | null {
+  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
+  const pos = doc.caretPositionFromPoint?.(x, y)
+  if (pos) {
+    const r = document.createRange()
+    r.setStart(pos.offsetNode, pos.offset)
+    r.collapse(true)
+    return r
+  }
+  return document.caretRangeFromPoint?.(x, y) ?? null
 }
 const blankCell = (tag = 'td') => {
   const c = document.createElement(tag)
