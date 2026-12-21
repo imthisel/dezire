@@ -186,7 +186,7 @@ export function LayoutSection() {
 function TabBarGroup() {
   const dock = useStore((s) => s.prefs.dock)
   return (
-    <Group title="Tab bar" hint="The buttons along the bottom of the screen on a phone. You can also press and hold the tab bar to change it.">
+    <Group title="Tab bar" hint="The buttons along the bottom of the screen. Add as many as you like: phones show the first four, the dock on computers shows them all. On a phone, you can also press and hold the tab bar to change it.">
       <ToggleRow
         id="dock"
         title="Dock on computers"

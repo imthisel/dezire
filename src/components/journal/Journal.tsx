@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Clock,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   Flame,
@@ -37,11 +38,12 @@ import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, startOfWeek, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, GOOD_SLEEP, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { DEFAULT_TITLES, GOOD_SLEEP, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
 import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
 import { Checklist } from './Checklist'
+import { Modal } from '../Modal'
 import { oneOf, useView } from '../../views'
 
 /** Sent on `window` to open the journal on today (the side menu's "Today"). */
@@ -1088,7 +1090,81 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
         <br className="max-sm:hidden" />{' '}
         Changes to headings and daily habits apply from today on; earlier days keep the ones they had.
       </p>
+
+      <ClearDay day={day} d={d} today={today} />
     </>
+  )
+}
+
+/** Everything that can be written or ticked on a day (not its headings or the list of habits, which are its format). */
+const PROGRESS = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra'] as const satisfies readonly (keyof Day)[]
+
+const isBlank = (d: Day) => {
+  const e = emptyDay()
+  return PROGRESS.every((k) => JSON.stringify(d[k]) === JSON.stringify(e[k]))
+}
+
+/**
+ * Clearing a day, at the very bottom of it: a quiet link, then a dialog that says exactly what goes, with the button
+ * that does it on the far side. An Undo follows for a few seconds. Not shown when the day has nothing in it.
+ */
+function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
+  const [asking, setAsking] = useState(false)
+  if (isBlank(d)) return null
+  const name = day === today ? 'today' : longDate(day)
+
+  function clear() {
+    const before = Object.fromEntries(PROGRESS.map((k) => [k, d[k]])) as Partial<Day>
+    const e = emptyDay()
+    editDay(day, Object.fromEntries(PROGRESS.map((k) => [k, e[k]])) as Partial<Day>)
+    setAsking(false)
+    toast.action(`Cleared ${name}.`, 'Undo', () => editDay(day, before))
+  }
+
+  return (
+    <div className="flex justify-center pb-4">
+      <button
+        type="button"
+        onClick={() => setAsking(true)}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-600 transition hover:bg-red-500/10 hover:text-red-300 focus-visible:bg-red-500/10 focus-visible:text-red-300 focus-visible:outline-none"
+      >
+        <Eraser className="h-3.5 w-3.5" /> Clear this day
+      </button>
+      {asking && (
+        <Modal
+          title="Clear this day?"
+          subtitle={day === today ? 'Today' : longDate(day)}
+          onClose={() => setAsking(false)}
+          width="max-w-md"
+          footer={
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                autoFocus
+                onClick={() => setAsking(false)}
+                className="h-11 rounded-xl border border-white/10 px-5 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.06] sm:h-10"
+              >
+                Cancel
+              </button>
+              <button onClick={clear} className="h-11 rounded-xl bg-red-500 px-5 text-sm font-semibold text-white transition hover:bg-red-400 sm:h-10">
+                Clear day
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-sm leading-relaxed text-zinc-300">
+            <p>All progress recorded for this date will be removed:</p>
+            <ul className="grid gap-1 pl-1 text-[13px] text-zinc-400">
+              {['Sleep and naps', 'Journal entry', 'Grateful for', 'To-dos, weekly and monthly goals, including any carried over', 'Daily habit check-ins', 'Extras'].map((x) => (
+                <li key={x} className="flex gap-2">
+                  <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-500" /> {x}
+                </li>
+              ))}
+            </ul>
+            <p className="text-[13px] text-zinc-500">Your headings and list of habits stay as they are. Entries on other dates are not affected.</p>
+          </div>
+        </Modal>
+      )}
+    </div>
   )
 }
 

@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, Award, CalendarCheck, NotebookPen, Gem, GraduationCap, Menu, Minus, Mountain, Plus, Receipt, RotateCcw, Rocket, ShoppingBasket, Sparkles, Star, type LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Award, CalendarCheck, Car, Flag, Monitor, NotebookPen, Gem, GraduationCap, Menu, Minus, Mountain, Plus, Receipt, RotateCcw, Rocket, ShoppingBasket, Sparkles, Star, type LucideIcon } from 'lucide-react'
+import { Fragment, type ReactNode } from 'react'
 import { DEFAULT_PREFS, TAB_IDS, TAB_MAX, type NavId, type TabId } from '../lib/prefs'
 import { useStore } from '../store'
 import { Modal } from './Modal'
@@ -8,6 +8,8 @@ import { Modal } from './Modal'
 export const TAB_LOOK: Record<TabId, { label: string; icon: LucideIcon; hint: string }> = {
   wants: { label: 'Wants', icon: Sparkles, hint: 'Your Wants overview' },
   needs: { label: 'Needs', icon: ShoppingBasket, hint: 'Your everyday budget' },
+  goals: { label: 'Goals', icon: Flag, hint: 'Your yearly goals' },
+  setups: { label: 'Setups', icon: Car, hint: 'Your next setup' },
   life: { label: 'Life', icon: Mountain, hint: 'Your life goals' },
   school: { label: 'School', icon: GraduationCap, hint: 'Subjects and deadlines' },
   grades: { label: 'Grades', icon: Award, hint: 'Your grade tracker' },
@@ -21,7 +23,7 @@ export const TAB_LOOK: Record<TabId, { label: string; icon: LucideIcon; hint: st
 
 /** The setting that takes a tab's page out of the menus (a hidden page doesn't get a tab either). */
 export const HIDDEN_BY: Partial<Record<TabId, NavId>> = {
-  life: 'life', school: 'school', grades: 'school', expenses: 'expenses', calendar: 'calendar', journal: 'journal', assets: 'assets', favorites: 'favorites', plan: 'plan',
+  setups: 'setups', life: 'life', school: 'school', grades: 'school', expenses: 'expenses', calendar: 'calendar', journal: 'journal', assets: 'assets', favorites: 'favorites', plan: 'plan',
 }
 
 /** Opens the tab bar editor from anywhere (the More menu, Settings). */
@@ -31,14 +33,18 @@ export const editTabBar = () => window.dispatchEvent(new Event(EDIT_TABS_EVENT))
 const setTabs = (tabBar: TabId[]) => useStore.getState().setPrefs({ tabBar })
 
 /**
- * Choosing the phone's tab bar: a live copy of the bar on top, then the tabs in it (move up / down, remove)
- * and every other page (add). More is always last and opens everything else.
+ * Choosing the tab bar: a live copy of the phone's bar on top, then the tabs in it (move up / down, remove)
+ * and every other page (add). As many as you like: a phone shows the first `TAB_MAX` (then More, which opens
+ * everything else), the dock on computers shows them all. A line in the list marks where the phone's bar ends.
  */
 export function TabBarEditor() {
   const tabBar = useStore((s) => s.prefs.tabBar)
   const hiddenNav = useStore((s) => s.prefs.hiddenNav)
   const isHidden = (id: TabId) => !!HIDDEN_BY[id] && hiddenNav.includes(HIDDEN_BY[id]!)
-  const full = tabBar.length >= TAB_MAX
+  const dock = useStore((s) => s.prefs.dock)
+  // Where the phone's bar ends: after the TAB_MAX-th tab that isn't hidden.
+  const visible = tabBar.filter((id) => !isHidden(id))
+  const cut = visible.length > TAB_MAX ? visible[TAB_MAX] : null
   const others = TAB_IDS.filter((id) => !tabBar.includes(id))
   const isDefault = tabBar.join() === DEFAULT_PREFS.tabBar.join()
 
@@ -50,13 +56,13 @@ export function TabBarEditor() {
 
   return (
     <div className="space-y-5">
-      <Preview tabs={tabBar.filter((id) => !isHidden(id))} />
+      <Preview tabs={visible.slice(0, TAB_MAX)} />
 
       <section>
         <h4 className="mb-2 flex items-baseline justify-between px-1 text-xs font-semibold uppercase tracking-wider text-zinc-500">
           In your tab bar
           <span className="font-medium normal-case tracking-normal tabular-nums text-zinc-500">
-            {tabBar.length} of {TAB_MAX}
+            Phones show the first {TAB_MAX}
           </span>
         </h4>
         {tabBar.length === 0 ? (
@@ -64,23 +70,30 @@ export function TabBarEditor() {
         ) : (
           <ul className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.02]">
             {tabBar.map((id, i) => (
-              <PageRow
-                key={id}
-                id={id}
-                note={isHidden(id) ? 'Hidden in Customize menu, so it isn’t shown' : undefined}
-                lead={
-                  <RoundBtn label={`Remove ${TAB_LOOK[id].label}`} cls="bg-rose-500 text-white" onClick={() => setTabs(tabBar.filter((x) => x !== id))}>
-                    <Minus className="h-3.5 w-3.5" strokeWidth={3} />
-                  </RoundBtn>
-                }
-              >
-                <IconBtn label={`Move ${TAB_LOOK[id].label} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>
-                  <ArrowUp className="h-4 w-4" />
-                </IconBtn>
-                <IconBtn label={`Move ${TAB_LOOK[id].label} later`} disabled={i === tabBar.length - 1} onClick={() => move(i, 1)}>
-                  <ArrowDown className="h-4 w-4" />
-                </IconBtn>
-              </PageRow>
+              <Fragment key={id}>
+                {id === cut && (
+                  <li className="flex items-center gap-2 bg-white/[0.02] px-3 py-1.5 text-[11px] font-medium text-zinc-500">
+                    <Monitor className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{dock ? 'Below this line: on computers only, in the dock' : 'Below this line: on computers only, once the dock is on'}</span>
+                  </li>
+                )}
+                <PageRow
+                  id={id}
+                  note={isHidden(id) ? 'Hidden in Customize menu, so it isn’t shown' : undefined}
+                  lead={
+                    <RoundBtn label={`Remove ${TAB_LOOK[id].label}`} cls="bg-rose-500 text-white" onClick={() => setTabs(tabBar.filter((x) => x !== id))}>
+                      <Minus className="h-3.5 w-3.5" strokeWidth={3} />
+                    </RoundBtn>
+                  }
+                >
+                  <IconBtn label={`Move ${TAB_LOOK[id].label} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>
+                    <ArrowUp className="h-4 w-4" />
+                  </IconBtn>
+                  <IconBtn label={`Move ${TAB_LOOK[id].label} later`} disabled={i === tabBar.length - 1} onClick={() => move(i, 1)}>
+                    <ArrowDown className="h-4 w-4" />
+                  </IconBtn>
+                </PageRow>
+              </Fragment>
             ))}
           </ul>
         )}
@@ -89,7 +102,6 @@ export function TabBarEditor() {
       {others.length > 0 && (
         <section>
           <h4 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-zinc-500">More pages</h4>
-          {full && <p className="mb-2 px-1 text-xs text-amber-200/80">The tab bar is full. Remove a tab to add another.</p>}
           <ul className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.02]">
             {others.map((id) => {
               const hidden = isHidden(id)
@@ -97,10 +109,10 @@ export function TabBarEditor() {
                 <PageRow
                   key={id}
                   id={id}
-                  dim={full || hidden}
+                  dim={hidden}
                   note={hidden ? 'Hidden in Customize menu' : undefined}
                   lead={
-                    <RoundBtn label={`Add ${TAB_LOOK[id].label}`} cls="bg-emerald-500 text-white" disabled={full || hidden} onClick={() => setTabs([...tabBar, id])}>
+                    <RoundBtn label={`Add ${TAB_LOOK[id].label}`} cls="bg-emerald-500 text-white" disabled={hidden} onClick={() => setTabs([...tabBar, id])}>
                       <Plus className="h-3.5 w-3.5" strokeWidth={3} />
                     </RoundBtn>
                   }
@@ -206,7 +218,7 @@ export function TabBarSheet({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Edit tab bar"
-      subtitle="Pick the pages you use most. More is always last and opens everything else."
+      subtitle="Pick the pages you use most. Phones show the first four, then More; the dock on computers shows them all."
       onClose={onClose}
       width="max-w-md"
       footer={

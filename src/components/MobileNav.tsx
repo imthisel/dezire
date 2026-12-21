@@ -1,9 +1,9 @@
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Menu, type LucideIcon } from 'lucide-react'
-import { goTo, useActiveSection } from '../nav'
+import { goTo, openSetup, useActiveSection } from '../nav'
 import { inNeedsMode, useStore } from '../store'
-import type { TabId } from '../lib/prefs'
+import { TAB_MAX, type TabId } from '../lib/prefs'
 import { CopyModeModal, ModesModal, enterKind } from './Modes'
 import { EDIT_TABS_EVENT, HIDDEN_BY, TAB_LOOK, TabBarSheet } from './TabBarEditor'
 
@@ -13,10 +13,21 @@ export function useTabBar() {
   const hiddenNav = useStore((s) => s.prefs.hiddenNav)
   const tabBar = useStore((s) => s.prefs.tabBar)
   const needsMode = useStore(inNeedsMode)
+  const inSetups = useStore((s) => s.assetPeriod.mode === 'month')
   const tabs = tabBar.filter((id) => !(HIDDEN_BY[id] && hiddenNav.includes(HIDDEN_BY[id]!)))
-  // Months and Goals are part of the overview, which is Wants or Needs depending on the mode in use.
-  const home = active === 'overview' || active === 'years' || active === 'goals'
-  const isOn = (id: TabId) => (id === 'wants' ? home && !needsMode : id === 'needs' ? home && needsMode : active === id)
+  // Months and Goals are part of the overview, which is Wants or Needs depending on the mode in use
+  // (with a Yearly goals tab, that tab is the one lit while reading the Wants goals).
+  const goalsTab = tabs.includes('goals')
+  const home = active === 'overview' || active === 'years' || (active === 'goals' && (needsMode || !goalsTab))
+  // Setups are shown on the Assets page: with a Setups tab, Assets is lit only for the assets themselves.
+  const setupsTab = tabs.includes('setups')
+  const isOn = (id: TabId) =>
+    id === 'wants' ? home && !needsMode
+    : id === 'needs' ? home && needsMode
+    : id === 'goals' ? active === 'goals' && !needsMode
+    : id === 'setups' ? active === 'assets' && inSetups
+    : id === 'assets' ? active === 'assets' && !(setupsTab && inSetups)
+    : active === id
   return { tabs, isOn }
 }
 
@@ -26,8 +37,9 @@ export function openTab(id: TabId, noNeeds: () => void) {
     if (enterKind('needs')) goTo('overview')
     else noNeeds()
   } else if (id === 'wants') enterKind('wants') && goTo('overview')
+  else if (id === 'setups') enterKind('wants') && openSetup()
   // These pages belong to Wants, as in the side menu.
-  else if (id === 'life' || id === 'assets' || id === 'favorites' || id === 'plan') enterKind('wants') && goTo(id)
+  else if (id === 'goals' || id === 'life' || id === 'assets' || id === 'favorites' || id === 'plan') enterKind('wants') && goTo(id)
   else goTo(id)
 }
 
@@ -37,7 +49,8 @@ export function openTab(id: TabId, noNeeds: () => void) {
  */
 export function MobileNav() {
   const drawer = useStore((s) => s.drawer)
-  const { tabs, isOn } = useTabBar()
+  const { tabs: all, isOn } = useTabBar()
+  const tabs = all.slice(0, TAB_MAX)
   const [modal, setModal] = useState<null | 'needs' | 'copy' | 'edit'>(null)
 
   useEffect(() => {
