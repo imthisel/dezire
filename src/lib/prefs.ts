@@ -147,7 +147,7 @@ export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
 ]
 export const EVENT_LENGTHS = [15, 30, 45, 60, 90, 120]
 export const REMINDER_LEADS = [5, 10, 15, 30, 60]
-export const TAB_IDS: TabId[] = ['wants', 'needs', 'goals', 'setups', 'life', 'school', 'grades', 'expenses', 'calendar', 'journal', 'assets', 'favorites', 'plan']
+export const TAB_IDS: TabId[] = ['wants', 'needs', 'goals', 'setups', 'school', 'grades', 'expenses', 'calendar', 'journal', 'assets', 'favorites', 'plan']
 /** Tabs a phone shows besides More: any more and the labels get too cramped. The dock on computers shows every tab. */
 export const TAB_MAX = 4
 export const NAV_IDS: NavId[] = ['life', 'favorites', 'calendar', 'journal', 'school', 'expenses', 'setups', 'assets', 'plan']
@@ -252,8 +252,12 @@ export function moveSideBlock(order: SideBlock[], id: SideBlock, to: number): Si
   return rest
 }
 
-/** A saved tab bar, cleaned up: unknown or repeated tabs dropped. Nothing saved: the default. */
+/**
+ * A saved tab bar, cleaned up: unknown or repeated tabs dropped. Nothing saved: the default.
+ * Life goals no longer have a tab (they're in the side menu): a Life tab saved before becomes Yearly goals, in its place.
+ */
 export function parseTabBar(raw: unknown): TabId[] {
   if (!Array.isArray(raw)) return DEFAULT_PREFS.tabBar
-  return raw.filter((t, i): t is TabId => TAB_IDS.includes(t as TabId) && raw.indexOf(t) === i)
+  const ids = raw.map((t) => (t === 'life' ? 'goals' : t))
+  return ids.filter((t, i): t is TabId => TAB_IDS.includes(t as TabId) && ids.indexOf(t) === i)
 }

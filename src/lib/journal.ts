@@ -265,11 +265,32 @@ const PARTS: Record<DayField, string> = {
 }
 export const PART_COUNT = new Set(Object.values(PARTS)).size
 
-/** `touched`: the fields edited on that day (things carried over from the day before don't count). */
+const listFilled = (list: Check[]) => list.some((c) => c.text.trim() || c.sub.some((s) => s.text.trim()))
+/** Whether a part of the day has anything in it now. A part that was edited but is empty again (cleared) isn't progress. */
+const FILLED: Record<string, (d: Day) => boolean> = {
+  sleep: (d) => !!(d.sleep.bed || d.sleep.wake || d.sleep.naps.length),
+  journal: (d) => hasWriting(d.journal),
+  grateful: (d) => hasWriting(d.grateful),
+  todo: (d) => listFilled(d.todo),
+  weekly: (d) => listFilled(d.weekly),
+  monthly: (d) => listFilled(d.monthly),
+  habits: (d) => d.habitsDone.length > 0,
+  extra: (d) => hasWriting(d.extra),
+  // Changing the headings or habits is the format, not the day's progress.
+  format: () => false,
+}
+
+/** Nothing written, ticked or filled in on the day (its format aside): a new day, or one that was cleared. */
+export const dayIsBlank = (d: Day) => !Object.values(FILLED).some((f) => f(d))
+
+/**
+ * `touched`: the fields edited on that day (things carried over from the day before don't count). A part counts as
+ * done when it was edited that day and still has something in it, so a cleared day shows no progress.
+ */
 export function summaryOf(day: Day, template: Template, touched: Iterable<string>): Summary {
   const p = habitProgress(template.habits, day.habitsDone)
   const parts = new Set<string>()
-  for (const f of touched) if (f in PARTS) parts.add(PARTS[f as DayField])
+  for (const f of touched) if (f in PARTS && FILLED[PARTS[f as DayField]](day)) parts.add(PARTS[f as DayField])
   // `b`: bedtime, as minutes from noon (so 11pm and 1am sit next to each other), -1 when not filled in.
   const b = day.sleep.bed ? (minutesOf(day.sleep.bed) + 720) % 1440 : -1
   return { s: totalSleep(day.sleep) ?? -1, w: hasWriting(day.journal) || hasWriting(day.grateful) ? 1 : 0, hd: p.ticked, ht: p.total, a: parts.size, b }
