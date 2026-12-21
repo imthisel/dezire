@@ -9,6 +9,7 @@ import { card } from './Dashboard'
 import { toast } from '../toast'
 import { byTime, fmtTime, isEvent, occurrencesIn, taskColor, type Occurrence } from '../lib/tasks'
 import { LinkToggle } from './CalendarLink'
+import { oneOf, useView } from '../views'
 
 /*
  * School → Calendar: every task on the day it's due, so a busy week (or a free one) is easy to see.
@@ -40,23 +41,7 @@ const subjectColor = (school: SchoolData, name: string) => findSubject(school, n
 const bar = (color: string) => (KIND_COLORS[color] ?? KIND_COLORS.slate).bar
 
 function useStored<T extends string>(key: string, fallback: T, options: readonly T[]) {
-  const [v, setV] = useState<T>(() => {
-    try {
-      const x = localStorage.getItem(key) as T | null
-      return x && options.includes(x) ? x : fallback
-    } catch {
-      return fallback
-    }
-  })
-  const set = (x: T) => {
-    setV(x)
-    try {
-      localStorage.setItem(key, x)
-    } catch {
-      // Not remembered: fine.
-    }
-  }
-  return [v, set] as const
+  return useView<T>(key, fallback, oneOf(options))
 }
 
 /** The same day of the month `by` months away (the 31st becomes the 30th, or the 28th, when that month is shorter). */
@@ -84,8 +69,8 @@ export function SchoolCalendar({ school, tasks, today, isOpen, onTick }: {
   isOpen: (t: SchoolTask) => boolean
   onTick: (id: string) => void
 }) {
-  const [mode, setMode] = useStored<Mode>('dizayr-school-cal-mode', 'month', ['month', 'week'] as const)
-  const [done, setDone] = useStored('dizayr-school-cal-done', 'show', ['show', 'hide'] as const)
+  const [mode, setMode] = useStored<Mode>('school-cal-mode', 'month', ['month', 'week'] as const)
+  const [done, setDone] = useStored('school-cal-done', 'show', ['show', 'hide'] as const)
   const [day, setDay] = useState(today)
   const [dir, setDir] = useState(0)
   const [dragId, setDragId] = useState<string | null>(null)

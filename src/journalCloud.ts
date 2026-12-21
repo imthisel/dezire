@@ -15,6 +15,7 @@ import {
   where,
   writeBatch,
   type DocumentData,
+  type DocumentSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore'
 import { db, withTimeout } from './lib/firebase'
@@ -166,6 +167,27 @@ let again = false
 let epoch = 0
 let warned = false
 const waiting = new Set<() => void>()
+
+/**
+ * A save the cloud turned down (the rules don't allow it, e.g. firestore.rules not published since a new part of the day
+ * was added) is not the same as the cloud being out of reach: this device still reads the cloud and takes in every other
+ * device's changes. Only what was turned down waits here, and everything else keeps syncing:
+ * - `solo`: after a save of several things was turned down, they go one per save, to find which one the cloud won't take.
+ * - `parked`: what was turned down on its own (a day's key, TEMPLATE for the format, `f:` + day for a format from before).
+ *   Kept on this device and tried again now and then (waiting longer each time), and when back on screen or online.
+ */
+const parked = new Set<string>()
+const TEMPLATE = 'template'
+let solo = false
+/**
+ * A day with monthly goals was turned down (rules from before monthly goals: they turn the whole day down). Days are then
+ * sent without them, so everything else on them still syncs; the monthly goals wait here (still marked as not sent) and
+ * are tried again with the others that were turned down.
+ */
+let monthlyRefused = false
+let parkedAt = 0
+let parkWait = 20_000
+let parkTimer: ReturnType<typeof setTimeout> | undefined
 
 const SAVE_DELAY = 700
 /** Days written in one go (a transaction allows 500 writes: each day is one, plus its month). */
@@ -510,6 +532,12 @@ function stopJournal() {
   historyWait = 0
   blocked = false
   probeWait = 20_000
+  parked.clear()
+  solo = false
+  monthlyRefused = false
+  parkedAt = 0
+  parkWait = 20_000
+  clearTimeout(parkTimer)
   clearTimeout(saveTimer)
   clearTimeout(retryTimer)
   clearTimeout(probeTimer)
@@ -564,7 +592,7 @@ function unblock() {
   if (!blocked) return
   blocked = false
   probeWait = 20_000
-  set({ blocked: false })
+  set({ blocked: parked.size > 0 })
   attachTemplate()
   for (const key of dayWatch.keys()) {
     attachDay(key)
@@ -584,28 +612,59 @@ const probeNow = () => blocked && Date.now() - lastProbe > 30_000 && probe()
 function attachTemplate() {
   if (!uid || !db || blocked) return
   templateWatch?.()
-  templateWatch = onSnapshot(
-    templateRef(),
-    (snap) => {
-      const cloudAt = snap.exists() ? Number(snap.data().editedAt) || 0 : 0
-      // A change here not sent yet: the next save puts the two together.
-      if (templateAt || templateSent) return
-      // An older copy than the one here (Firebase's own copy on this device can be behind).
-      if (cloudAt < templateSeen) return
-      if (!snap.exists() && snap.metadata.fromCache) return
-      templateKnown = true
-      const from = snap.exists() && typeof snap.data().since === 'string' ? (snap.data().since as string) : ''
-      // Changed on another device on a new day: a format from before was kept there, so past days on screen look again.
-      if (from !== since && from) {
-        formatChecked.clear()
-        for (const key of dayWatch.keys()) void resolveFormat(key)
-      }
-      since = from || since
-      set({ template: snap.exists() ? parseTemplate(snap.data()) : DEFAULT_TEMPLATE })
-      keepTemplate(cloudAt)
-    },
-    (e) => (denied(e) ? block() : console.error('Journal format', e)),
-  )
+  templateWatch = onSnapshot(templateRef(), takeTemplate, (e) => (denied(e) ? block() : console.error('Journal format', e)))
+}
+
+/** The cloud's format (from the live connection, or asked for directly). */
+function takeTemplate(snap: DocumentSnapshot) {
+  const cloudAt = snap.exists() ? Number(snap.data().editedAt) || 0 : 0
+  // A change here not sent yet: the next save puts the two together.
+  if (templateAt || templateSent) return
+  // An older copy than the one here (Firebase's own copy on this device can be behind).
+  if (cloudAt < templateSeen) return
+  if (!snap.exists() && snap.metadata.fromCache) return
+  templateKnown = true
+  const from = snap.exists() && typeof snap.data().since === 'string' ? (snap.data().since as string) : ''
+  // Changed on another device on a new day: a format from before was kept there, so past days on screen look again.
+  if (from !== since && from) {
+    formatChecked.clear()
+    for (const key of dayWatch.keys()) void resolveFormat(key)
+  }
+  since = from || since
+  set({ template: snap.exists() ? parseTemplate(snap.data()) : DEFAULT_TEMPLATE })
+  keepTemplate(cloudAt)
+}
+
+/**
+ * Asks the server directly for everything on screen (the days, the format, the calendar), in case the live connection
+ * went quiet without saying so: phones pause an app that's in the background, and coming back it can take a while for
+ * the connection to notice. Used when the app is back on screen after a while, and when the connection comes back.
+ */
+function refreshWatched() {
+  if (!uid || !db || blocked || !navigator.onLine) return
+  const me = uid
+  const ignore = (e: unknown) => (denied(e) && uid === me ? block() : undefined)
+  for (const key of [...dayWatch.keys()])
+    getDocFromServer(dayRef(key))
+      .then((snap) => {
+        if (uid !== me || !snap.exists()) return
+        const data = snap.data()
+        return loadDay(key).then(() => uid === me && take(key, data))
+      })
+      .catch(ignore)
+  getDocFromServer(templateRef())
+    .then((snap) => uid === me && takeTemplate(snap))
+    .catch(ignore)
+  for (const ym of [...monthWatch.keys()])
+    getDocFromServer(monthRef(ym))
+      .then((snap) => uid === me && snap.exists() && takeMonth(ym, parseSummaries(snap.data().days)))
+      .catch(ignore)
+  for (const y of [...yearWatch.keys()])
+    getDocsFromServer(query(collection(db, ...base(), 'journalMeta'), where(documentId(), '>=', `m-${y}-01`), where(documentId(), '<=', `m-${y}-12`)))
+      .then((res) => {
+        if (uid === me) for (const d of res.docs) takeMonth(d.id.slice(2), parseSummaries(d.data().days))
+      })
+      .catch(ignore)
 }
 
 /** Changes the format: today and every day after it follow it; days before today keep theirs. On a past day, only that day changes. */
@@ -961,6 +1020,51 @@ function settle() {
     for (const w of waiting) w()
     waiting.clear()
   } else if (!navigator.onLine) set({ status: 'offline' })
+  else if ((parked.size || monthlyRefused) && !inflight) {
+    // Only what the cloud turned down is left: it's kept here, and nothing else is waiting on it.
+    set({ status: 'local' })
+    for (const w of waiting) w()
+    waiting.clear()
+  }
+}
+
+/**
+ * The cloud turned a save down (see `parked`). Several things at once: they're sent one by one to find which. One thing:
+ * it waits here and is tried again later, while everything else keeps going. The live connection stays as it is, so
+ * this device still gets every change made on the others.
+ */
+function refuse(days: string[], template: boolean, kept: string[], withMonthly: boolean) {
+  if (days.length + (template ? 1 : 0) + kept.length > 1) solo = true
+  else if (withMonthly && !monthlyRefused) {
+    // Most likely the rules from before monthly goals: the rest of each day goes without them.
+    monthlyRefused = true
+    parkedAt = Date.now()
+    console.warn('Journal: the cloud turned down monthly goals (publish the latest firestore.rules). The rest of the journal keeps syncing; they wait on this device.')
+    set({ blocked: true })
+    clearTimeout(parkTimer)
+    parkTimer = setTimeout(unpark, parkWait)
+    parkWait = Math.min(parkWait * 2, 10 * 60_000)
+  } else {
+    for (const key of days) parked.add(key)
+    if (template) parked.add(TEMPLATE)
+    for (const day of kept) parked.add(`f:${day}`)
+    parkedAt = Date.now()
+    console.warn('Journal: the cloud turned a save down (are the latest firestore.rules published?). Kept on this device, tried again later.', days, template, kept)
+    set({ blocked: true })
+    clearTimeout(parkTimer)
+    parkTimer = setTimeout(unpark, parkWait)
+    parkWait = Math.min(parkWait * 2, 10 * 60_000)
+  }
+  saveTimer = setTimeout(save, 50)
+}
+
+/** Tries again what the cloud turned down. */
+function unpark() {
+  clearTimeout(parkTimer)
+  if ((!parked.size && !monthlyRefused) || !uid) return
+  parked.clear()
+  monthlyRefused = false
+  save()
 }
 
 function save() {
@@ -986,26 +1090,36 @@ function save() {
   // What goes in this save: the days waiting (up to a size the cloud takes in one go), the format, formats from before.
   const jobs: { key: string; e: Entry; fields: [DayField, number][] }[] = []
   let bytes = 0
-  for (const [key, fields] of pending) {
+  for (const [key, all] of pending) {
+    if (parked.has(key)) continue
     const e = s.days[key]
     if (!e) {
       pending.delete(key)
       continue
     }
+    const fields = [...all].filter(([f]) => !(monthlyRefused && f === 'monthly'))
+    if (!fields.length) continue
     const size = JSON.stringify(e.day).length * 2
-    if (jobs.length && (jobs.length >= BATCH_DAYS || bytes + size > BATCH_BYTES)) break
+    if (jobs.length && (solo || jobs.length >= BATCH_DAYS || bytes + size > BATCH_BYTES)) break
     bytes += size
-    jobs.push({ key, e, fields: [...fields] })
+    jobs.push({ key, e, fields })
   }
-  const tAt = templateAt
+  // One thing per save while finding what the cloud turns down (see `solo`).
+  const tAt = parked.has(TEMPLATE) || (solo && jobs.length) ? 0 : templateAt
   const tpl = s.template
   const tplKnown = templateKnown
-  const kept = [...formatsDirty].filter(([day]) => !formatsSending.has(day) && formats.has(day)).slice(0, 20)
+  const kept =
+    solo && (jobs.length || tAt)
+      ? []
+      : [...formatsDirty].filter(([day]) => !formatsSending.has(day) && formats.has(day) && !parked.has(`f:${day}`)).slice(0, solo ? 1 : 20)
   if (!jobs.length && !tAt && !kept.length) return settle()
 
   // Sent: from "not sent" to "not confirmed".
   for (const { key, fields } of jobs) {
-    pending.delete(key)
+    // Only the parts going in this save: one left out (monthly goals the cloud turns down) stays waiting.
+    const p = pending.get(key)
+    for (const [f] of fields) p?.delete(f)
+    if (!p?.size) pending.delete(key)
     for (const [f, at] of fields) {
       const k = `${key}|${f}`
       const x = sent.get(k)
@@ -1040,6 +1154,8 @@ function save() {
   }
 
   type Done = { key: string; merged: Record<string, unknown> }
+  /** This save writes monthly goals (to know what to leave out if the cloud turns it down). */
+  let withMonthly = false
   inflight++
   const work = runTransaction(db, async (tx) => {
     if (over || epoch !== mine) throw Object.assign(new Error('Given up'), { code: 'cancelled' })
@@ -1048,6 +1164,7 @@ function save() {
     const tSnap = tAt ? await tx.get(templateRef()) : null
     const done: Done[] = []
     let both = false
+    withMonthly = false
     const months: Record<string, Record<string, Summary>> = {}
 
     // The format: changes made on two devices are put together too.
@@ -1075,7 +1192,7 @@ function save() {
         // A day's first save writes all of it, so it doesn't depend on the day it was made from.
         // (Monthly goals only once there are some: rules from before them turn the whole day down.)
         const edits = new Set(fields.map(([f]) => f))
-        for (const f of DAY_FIELDS) if (e.day[f] !== undefined && (f !== 'monthly' || e.day.monthly.length || edits.has(f))) data[f] = e.day[f]
+        for (const f of DAY_FIELDS) if (e.day[f] !== undefined && (f !== 'monthly' || (!monthlyRefused && (e.day.monthly.length || edits.has(f))))) data[f] = e.day[f]
         for (const [f, at] of fields) edited[f] = at
       } else {
         // The day is in the cloud already: only the parts changed here, put together with what's there.
@@ -1096,6 +1213,7 @@ function save() {
         tried.set(k, [...(tried.get(k) ?? []).filter((t) => t.at !== edited[f]), { at: edited[f], v: e.day[f] }].slice(-3))
       }
       if (key === today && tplKnown) data.template = newTemplate
+      if ('monthly' in data) withMonthly = true
       tx.set(dayRef(key), { ...data, edited, updatedAt: serverTimestamp() }, { merge: true })
       const merged: Record<string, unknown> = { ...(cloud ?? {}), ...data, edited: { ...cloudEdited, ...edited } }
       delete merged.updatedAt
@@ -1151,8 +1269,17 @@ function save() {
       }
       if (both) combined()
       sendHistory()
+      // Everything the cloud had turned down has gone through: back to saving as usual.
+      if (!parked.size && !monthlyRefused) {
+        if (!unsent()) {
+          solo = false
+          parkWait = 20_000
+          clearTimeout(parkTimer)
+        }
+        if (get().blocked && !blocked) set({ blocked: false })
+      }
       // What was edited meanwhile, or the next days of a big restore: right after.
-      if (unsent() && (again || more)) saveTimer = setTimeout(save, 50)
+      if (unsent() && (again || more || solo)) saveTimer = setTimeout(save, 50)
       again = false
       settle()
     })
@@ -1171,7 +1298,13 @@ function save() {
         keepDay(key)
       }
       if (tAt && !templateAt) templateAt = tAt
-      if (denied(e)) return block()
+      if (denied(e))
+        return refuse(
+          jobs.map((j) => j.key),
+          !!tAt,
+          kept.map(([day]) => day),
+          withMonthly,
+        )
       failures++
       const code = (e as { code?: string }).code ?? ''
       const offline = !navigator.onLine || code === 'unavailable' || code === 'deadline-exceeded'
@@ -1214,23 +1347,39 @@ if (typeof window !== 'undefined') {
     if (unsent()) save()
   }
   window.addEventListener('pagehide', leave)
+  let hiddenAt = 0
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') leave()
-    else {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now()
+      leave()
+    } else {
       probeNow()
       back()
+      // Back after a while (a phone pauses an app in the background): the latest from the server, not only what the
+      // live connection says, which can be a while noticing it was cut.
+      if (hiddenAt && Date.now() - hiddenAt > 30_000) refreshWatched()
+      hiddenAt = 0
     }
   })
   // The connection is back (the browser says so, the app is on screen again, or the cloud answers): send what's waiting now.
   const back = () => {
     failures = 0
     if (blocked) return
+    // What the cloud turned down: tried again now too (at most every half minute).
+    if ((parked.size || monthlyRefused) && Date.now() - parkedAt > 30_000) unpark()
     if (unsent()) save()
     void refreshNew()
     if (uid) void fetchRecent(uid)
   }
-  window.addEventListener('online', () => (blocked ? probe() : back()))
-  onServerBack(back)
+  window.addEventListener('online', () => {
+    if (blocked) return probe()
+    back()
+    refreshWatched()
+  })
+  onServerBack(() => {
+    back()
+    refreshWatched()
+  })
   window.addEventListener('offline', () => !blocked && (pending.size || inflight) && set({ status: 'offline' }))
 }
 

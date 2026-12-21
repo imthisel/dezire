@@ -2,9 +2,11 @@ import { FIRST_YEAR, MIN_START } from './time'
 import { DEFAULT_SIDE_COLORS, parseSideColors, type SideColors } from './sideColors'
 
 /**
- * Settings. Two kinds, because some choices belong to the person and some to the screen in front of them:
- * - `Prefs` follow the account: saved with the plan and the same on every device.
- * - `DevicePrefs` stay on this device: a big text size on a phone shouldn't change the laptop.
+ * Settings. Two kinds:
+ * - `Prefs` follow the account: saved with the plan and the same on every device, the installed app and the website alike.
+ *   That's nearly everything, including how things look and the choices pages remember (`views`).
+ * - `DevicePrefs` stay on this device, only where they can't mean anything elsewhere: reminders (each device asks for
+ *   permission to notify), when a backup was last downloaded here, and the quick hide-amounts switch.
  */
 
 export type Accent = 'indigo' | 'violet' | 'blue' | 'teal' | 'rose' | 'orange'
@@ -59,9 +61,6 @@ export type Prefs = {
   yearStart: number
   /** The last year your plan covers. 0 = automatic: always `AUTO_AHEAD` years after the current one (see lib/time). */
   yearEnd: number
-}
-
-export type DevicePrefs = {
   textSize: TextSize
   /** Almost no animation, even if the system doesn't ask for that */
   calm: boolean
@@ -70,15 +69,27 @@ export type DevicePrefs = {
   /** The soft coloured light behind the pages */
   glow: boolean
   startPage: StartPage
-  /** Amounts hidden, for using the app around other people */
-  masked: boolean
   /** Always open with amounts hidden */
   maskOnOpen: boolean
+  backupEvery: BackupEvery
+  /** Choices the pages remember (a view, a layout, what's folded open): see `useView` in store.ts. */
+  views: Views
+}
+
+/** A page's remembered choice, by name (e.g. 'journal-layout'): plain values only, kept small. */
+export type Views = Record<string, ViewValue>
+export type ViewValue = string | number | boolean | null | ViewValue[] | { [k: string]: ViewValue }
+
+/** Settings that used to stay on each device, now with the account: a device's own value is kept until the account has one. */
+export const MOVED_TO_ACCOUNT = ['textSize', 'calm', 'solid', 'glow', 'startPage', 'maskOnOpen', 'backupEvery'] as const
+
+export type DevicePrefs = {
+  /** Amounts hidden, for using the app around other people */
+  masked: boolean
   /** Reminders before timed events and tasks */
   reminders: boolean
   /** Minutes before */
   reminderLead: number
-  backupEvery: BackupEvery
   /** When a backup was last downloaded here (ms) */
   lastBackup: number | null
 }
@@ -105,19 +116,20 @@ export const DEFAULT_PREFS: Prefs = {
   timeTasksOnSchool: false,
   yearStart: FIRST_YEAR,
   yearEnd: 0,
-}
-
-export const DEFAULT_DEVICE: DevicePrefs = {
   textSize: 'default',
   calm: false,
   solid: false,
   glow: true,
   startPage: 'last',
-  masked: false,
   maskOnOpen: false,
+  backupEvery: 0,
+  views: {},
+}
+
+export const DEFAULT_DEVICE: DevicePrefs = {
+  masked: false,
   reminders: false,
   reminderLead: 15,
-  backupEvery: 0,
   lastBackup: null,
 }
 
@@ -169,7 +181,33 @@ export function parsePrefs(raw: unknown): Prefs {
     timeTasksOnSchool: bool(r.timeTasksOnSchool, d.timeTasksOnSchool),
     yearStart: year(r.yearStart, MIN_START, 9999, d.yearStart),
     yearEnd: r.yearEnd === 0 ? 0 : year(r.yearEnd, MIN_START, 9999, d.yearEnd),
+    textSize: oneOf(r.textSize, ['small', 'default', 'large'] as const, d.textSize),
+    calm: bool(r.calm, d.calm),
+    solid: bool(r.solid, d.solid),
+    glow: bool(r.glow, d.glow),
+    startPage: oneOf(r.startPage, START_PAGES, d.startPage),
+    maskOnOpen: bool(r.maskOnOpen, d.maskOnOpen),
+    backupEvery: oneOf(r.backupEvery, [0, 7, 30] as const, d.backupEvery),
+    views: parseViews(r.views),
   }
+}
+
+const VIEW_NAME = /^[a-z0-9:_-]{1,60}$/i
+const VIEWS_MAX = 20_000
+/** Remembered page choices, cleaned up: plain values under short names, and not too much of it. */
+export function parseViews(raw: unknown): Views {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const plain = (v: unknown, depth: number): boolean =>
+    v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (depth < 4 && typeof v === 'object' && Object.values(v as object).every((x) => plain(x, depth + 1)))
+  const out: Views = {}
+  let size = 0
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VIEW_NAME.test(k) || v === undefined || !plain(v, 0)) continue
+    size += k.length + JSON.stringify(v).length
+    if (size > VIEWS_MAX) break
+    out[k] = v as ViewValue
+  }
+  return out
 }
 
 /** Cleans up this device's settings. Anything missing gets its default. */
@@ -177,16 +215,9 @@ export function parseDevice(raw: unknown): DevicePrefs {
   const r = record(raw)
   const d = DEFAULT_DEVICE
   return {
-    textSize: oneOf(r.textSize, ['small', 'default', 'large'] as const, d.textSize),
-    calm: bool(r.calm, d.calm),
-    solid: bool(r.solid, d.solid),
-    glow: bool(r.glow, d.glow),
-    startPage: oneOf(r.startPage, START_PAGES, d.startPage),
     masked: bool(r.masked, d.masked),
-    maskOnOpen: bool(r.maskOnOpen, d.maskOnOpen),
     reminders: bool(r.reminders, d.reminders),
     reminderLead: oneOf(r.reminderLead, REMINDER_LEADS, d.reminderLead),
-    backupEvery: oneOf(r.backupEvery, [0, 7, 30] as const, d.backupEvery),
     lastBackup: Number(r.lastBackup) > 0 ? Number(r.lastBackup) : null,
   }
 }

@@ -13,27 +13,11 @@ import { VIEW_KEY } from '../Schedule'
 import { ActionRow, Button, Group, Row, Segmented, Select, ToggleRow } from './ui'
 import { YearFields, setYears } from '../YearRange'
 import { MAX_SPAN, resolveRange } from '../../lib/time'
+import { useView } from '../../views'
 
-/** A choice the pages remember in this browser themselves (the calendar's view, the expense period). */
-function useRemembered<T extends string>(key: string, fallback: T, encode: (v: T) => string, decode: (raw: string) => unknown, ok: (v: unknown) => boolean) {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key)
-      const v = raw === null ? null : decode(raw)
-      return ok(v) ? (v as T) : fallback
-    } catch {
-      return fallback
-    }
-  })
-  const set = (v: T) => {
-    setValue(v)
-    try {
-      localStorage.setItem(key, encode(v))
-    } catch {
-      // Not remembered; fine.
-    }
-  }
-  return [value, set] as const
+/** A choice the pages remember themselves (the calendar's view, the expense period), with the account (see views.ts). */
+function useRemembered<T extends string>(key: string, fallback: T, _encode: (v: T) => string, _decode: (raw: string) => unknown, ok: (v: unknown) => boolean) {
+  return useView<T>(key, fallback, ok)
 }
 
 type RateState = 'idle' | 'busy' | 'done'
@@ -213,6 +197,7 @@ export function CalendarSection() {
 
 export function NotificationsSection() {
   const device = useStore((s) => s.device)
+  const backupEvery = useStore((s) => s.prefs.backupEvery)
   const budgetWarnings = useStore((s) => s.prefs.budgetWarnings)
   const confirmations = useStore((s) => s.prefs.confirmations)
   const { setDevice, setPrefs } = useStore.getState()
@@ -256,11 +241,11 @@ export function NotificationsSection() {
       <Group title="Messages in the app">
         <ToggleRow id="confirmations" title="Confirmation messages" hint="The short messages in the corner after you do something, like “Added to expenses”. Errors, warnings and reminders still show. Ctrl+Z still undoes." on={confirmations} onChange={(on) => setPrefs({ confirmations: on })} />
         <ToggleRow id="budget-warnings" title="Budget warnings" hint="Say so when an item goes over its month’s budget or money left. It’s still marked red on the month." on={budgetWarnings} onChange={(on) => setPrefs({ budgetWarnings: on })} />
-        <Row id="backup-reminder" title="Backup reminder" hint="A nudge to download a copy of your plan. On this device.">
+        <Row id="backup-reminder" title="Backup reminder" hint="A nudge to download a copy of your plan.">
           <Select<BackupEvery>
             label="Backup reminder"
-            value={device.backupEvery}
-            onChange={(backupEvery) => setDevice({ backupEvery })}
+            value={backupEvery}
+            onChange={(backupEvery) => setPrefs({ backupEvery })}
             options={[
               { id: 0, label: 'Off' },
               { id: 7, label: 'Every week' },
@@ -275,30 +260,28 @@ export function NotificationsSection() {
 
 export function PrivacySection() {
   const device = useStore((s) => s.device)
+  const maskOnOpen = useStore((s) => s.prefs.maskOnOpen)
   const privacyButton = useStore((s) => s.prefs.privacyButton)
   const { setDevice, setPrefs } = useStore.getState()
 
   function forget() {
-    if (!confirm('Forget the calendar view, expense period, hidden task kinds and other small choices remembered on this device? Your plan isn’t touched.')) return
-    try {
-      const keep = new Set(['dizayr-goal-planner-v1', 'dizayr-app-version', 'dizayr-reminders-sent'])
-      for (const k of Object.keys(localStorage)) if (k.startsWith('dizayr-') && !keep.has(k)) localStorage.removeItem(k)
-      toast.success('Forgotten.')
-    } catch {
-      toast.error('Couldn’t reach this browser’s storage.')
-    }
+    if (!confirm('Forget the calendar view, expense period, hidden task kinds and other small choices pages remember, on all your devices? Your plan isn’t touched.')) return
+    // The settings Dizayr keeps in its own state stay (they're in Settings); only what pages remember by themselves goes.
+    const views = useStore.getState().prefs.views
+    setPrefs({ views: Object.fromEntries(Object.entries(views).filter(([k]) => k.startsWith('s:'))) })
+    toast.success('Forgotten.')
   }
 
   return (
     <>
       <Group title="Hide your money" hint="For using Dizayr around other people. Amounts show as ₱•••••• everywhere, until you turn this off or tap into a box to edit it.">
         <ToggleRow id="masked" title="Hide amounts" hint="On this device." on={device.masked} onChange={(masked) => setDevice({ masked })} />
-        <ToggleRow id="mask-open" title="Always open with amounts hidden" hint="Starts hidden each time you open the app here." on={device.maskOnOpen} onChange={(maskOnOpen) => setDevice({ maskOnOpen })} />
+        <ToggleRow id="mask-open" title="Always open with amounts hidden" hint="Starts hidden each time you open the app, on every device." on={maskOnOpen} onChange={(maskOnOpen) => setPrefs({ maskOnOpen })} />
         <ToggleRow title="Hide amounts button" hint="Keep this switch in the header, one tap away." on={privacyButton} onChange={(on) => setPrefs({ privacyButton: on })} />
       </Group>
 
-      <Group title="This device">
-        <ActionRow id="forget" icon={Eraser} title="Forget choices on this device" hint="Calendar view, expense period and other small things remembered here. Your plan isn’t touched." onClick={forget} />
+      <Group title="Remembered choices">
+        <ActionRow id="forget" icon={Eraser} title="Forget remembered choices" hint="Calendar view, expense period and other small things pages remember, on all your devices. Your plan isn’t touched." onClick={forget} />
       </Group>
     </>
   )

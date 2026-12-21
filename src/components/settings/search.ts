@@ -57,7 +57,7 @@ export const SEARCH: { id: string; section: SettingsSection; title: string; word
 
   { id: 'masked', section: 'privacy', title: 'Hide amounts', words: 'privacy blur money private public secret numbers' },
   { id: 'mask-open', section: 'privacy', title: 'Always open with amounts hidden', words: 'privacy start' },
-  { id: 'forget', section: 'privacy', title: 'Forget choices on this device', words: 'clear local storage remembered reset' },
+  { id: 'forget', section: 'privacy', title: 'Forget remembered choices', words: 'clear local storage remembered reset views' },
 
   { id: 'list-kinds', section: 'lists', title: 'Kinds of items', words: 'category property vehicle investment edit' },
   { id: 'list-areas', section: 'lists', title: 'Goal areas', words: 'edit yearly goals' },

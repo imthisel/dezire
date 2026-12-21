@@ -3,7 +3,7 @@ import { Eye, EyeClosed } from 'lucide-react'
 import { useStore } from '../store'
 import { toast } from '../toast'
 
-/** Whether overview card `id` is blurred (remembered on this device). */
+/** Whether overview card `id` is blurred (remembered with the account, on every device). */
 export const useBlurred = (id: string) => useStore((s) => s.blurred.includes(id))
 
 const stopPeek = () => useStore.getState().peeking !== null && useStore.setState({ peeking: null })

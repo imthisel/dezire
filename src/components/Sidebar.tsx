@@ -31,6 +31,7 @@ import { ICON_LOOKS, type IconLook } from '../lib/sideColors'
 import { JOURNAL_TODAY_EVENT } from './journal/Journal'
 import { useJournal } from '../journalCloud'
 import { hoursLabel } from '../lib/journal'
+import { isFlags, readView, setView, useView } from '../views'
 
 /** Wide screens keep the sidebar docked on the left; smaller ones slide it over the page. */
 export const useDocked = () => useMedia('(min-width: 1024px)')
@@ -551,22 +552,10 @@ const useBlockLook = (block: SideBlock): IconLook => ICON_LOOKS[useStore((s) => 
 /** The colour an open page's icon takes inside a block: the block's own. */
 const BlockText = createContext<string | null>(null)
 
-/** Which blocks are folded open, remembered on this device. Unset: only the one in use is open (or its default). */
-const OPEN_KEY = 'dz-sidebar-open'
-function readOpen(): Partial<Record<FoldKind, boolean>> {
-  try {
-    return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}') ?? {}
-  } catch {
-    return {}
-  }
-}
-function saveOpen(kind: FoldKind, open: boolean) {
-  try {
-    localStorage.setItem(OPEN_KEY, JSON.stringify({ ...readOpen(), [kind]: open }))
-  } catch {
-    // Private mode or storage full: it just won't be remembered.
-  }
-}
+/** Which blocks are folded open, remembered with the account (every device). Unset: only the one in use is open (or its default). */
+const OPEN_KEY = 'sidebar-open'
+const readOpen = (): Partial<Record<FoldKind, boolean>> => readView(OPEN_KEY, {}, isFlags) as Partial<Record<FoldKind, boolean>>
+const saveOpen = (kind: FoldKind, open: boolean) => setView(OPEN_KEY, { ...readOpen(), [kind]: open })
 
 /**
  * Wants, Needs, the Income plan, Time, School or Spending: a block that folds open and shut from its header, so the sidebar stays tidy.
@@ -658,16 +647,9 @@ function SubGroup({ label, children }: { label: string; children: ReactNode }) {
 
 /** Years after this one listed under Setups: none, then each press of "More years" shows 5 more, 10 more, and all of them. */
 const SETUP_STEPS = [0, 5, 15, Infinity]
-/** How many are shown, remembered on this device. */
-const SETUP_YEARS_KEY = 'dz-setup-years'
-function readSetupStep() {
-  try {
-    const n = Number(localStorage.getItem(SETUP_YEARS_KEY))
-    return Number.isInteger(n) && n > 0 && n < SETUP_STEPS.length ? n : 0
-  } catch {
-    return 0
-  }
-}
+/** How many are shown, remembered with the account (every device). */
+const SETUP_YEARS_KEY = 'setup-years'
+const okStep = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) < SETUP_STEPS.length
 /** The years of a step. The last one has every year, past ones included. */
 const setupYears = (step: number) => (SETUP_STEPS[step] === Infinity ? YEARS : YEARS.filter((y) => y >= currentYear() && y <= currentYear() + SETUP_STEPS[step]))
 
@@ -677,7 +659,7 @@ function SetupLinks({ on }: { on: boolean }) {
   const birthday = useStore((s) => s.birthday)
   // The years listed follow the ones the plan covers.
   useStore((s) => s.yearRange)
-  const [step, setStep] = useState(readSetupStep)
+  const [step, setStep] = useView<number>(SETUP_YEARS_KEY, 0, okStep)
   const months = setupMonths(birthday ? Number(birthday.slice(5, 7)) - 1 : null)
   const next = fromIndex(nextSetup())
   const listed = setupYears(step)
@@ -687,11 +669,6 @@ function SetupLinks({ on }: { on: boolean }) {
   const nextStep = SETUP_STEPS.findIndex((_, i) => i > step && setupYears(i).length > listed.length)
   const showStep = (n: number) => {
     setStep(n)
-    try {
-      localStorage.setItem(SETUP_YEARS_KEY, String(n))
-    } catch {
-      // Not remembered past this visit.
-    }
   }
   // The month shown for a birthday that has changed since falls back to the first setup, as on the page.
   const openMonth = months.includes(period.month) ? period.month : months[0]

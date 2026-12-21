@@ -43,7 +43,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
   const KindIcon = item.category === 'vehicle' ? VEHICLE_TYPES[vehicleTypeOf(item)].icon : kindIcon(kind)
   const isCut = clipboard?.mode === 'cut' && clipboard.item.id === item.id
   const selected = useSelected(item.id)
-  // Blurred: its name and price can't be read (remembered on this device)
+  // Blurred: its name and price can't be read (remembered with the account, on every device)
   const blurId = `item:${item.id}`
   const blurred = useBlurred(blurId)
   const blurCls = blurred ? 'select-none blur-[6px] saturate-50' : ''

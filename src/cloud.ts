@@ -431,6 +431,8 @@ async function connect(user: User) {
     // What's in the cloud: the next save merges against it.
     setBase(remote)
     if (!sameData(data, remote)) markDirty()
+    // Settings the account has no copy of yet (they used to stay on each device): this device's, sent up.
+    else if (!sameData(snapshot().prefs, (seenData(remote) as { prefs?: unknown } | undefined)?.prefs)) markDirty()
     else if (inherited.length) void Promise.all(inherited.map(dropPending)).then(() => (inherited = []))
   } else if (!snap.metadata.fromCache) {
     // First sign-in: whatever was already in this browser becomes the account's starting data.
