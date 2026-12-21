@@ -7,7 +7,8 @@ import { useSortable } from '../../sortable'
  * A checklist where each task can have sub-tasks.
  * Enter adds the next task, Backspace in an empty task removes it, Tab makes a task a sub-task of the one above
  * (Shift+Tab takes it back out). Drag a task by its grip to put it in order.
- * Ticking a task ticks its sub-tasks; ticking every sub-task ticks the task.
+ * A task is ticked on its own, whatever its sub-tasks are (some can stay open). Ticking the last open sub-task ticks the
+ * task too, as a shortcut; unticking a sub-task leaves the task as it is.
  */
 export function Checklist({ items, onChange, placeholder = 'Add a task', label, lateNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The small note under a task that wasn't done in time, from when that was */ lateNote?: (late: string) => string }) {
   const [focus, setFocus] = useState<string | null>(null)
@@ -31,9 +32,9 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
             if (n) sub.push(n)
           }
         }
-        // Every sub-task ticked ticks the task; one unticked unticks it.
-        const changedDone = sub.length > 0 && sub.length === c.sub.length && sub.some((s, i) => s.done !== c.sub[i].done)
-        out.push({ ...c, sub, done: changedDone ? sub.every((s) => s.done) : c.done })
+        // Ticking the last open sub-task ticks the task; unticking one never unticks it.
+        const allTicked = sub.length > 0 && sub.length === c.sub.length && sub.every((s) => s.done) && !c.sub.every((s) => s.done)
+        out.push({ ...c, sub, done: c.done || allTicked })
         continue
       }
       out.push(c)
@@ -41,7 +42,7 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
     onChange(out)
   }
 
-  const toggle = (c: Check) => update(c.id, (x) => ({ ...x, done: !x.done, sub: x.sub.map((s) => ({ ...s, done: !x.done })) }))
+  const toggle = (c: Check) => update(c.id, (x) => ({ ...x, done: !x.done }))
 
   /** Where an id is: its task's index, and its index among the sub-tasks (-1 for a task). */
   const find = (id: string): [number, number] => {
