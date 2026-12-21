@@ -38,7 +38,7 @@ import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, startOfWeek, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, GOOD_SLEEP, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
 import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
@@ -1099,26 +1099,29 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
 /** Everything that can be written or ticked on a day (not its headings or the list of habits, which are its format). */
 const PROGRESS = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra'] as const satisfies readonly (keyof Day)[]
 
-const isBlank = (d: Day) => {
-  const e = emptyDay()
-  return PROGRESS.every((k) => JSON.stringify(d[k]) === JSON.stringify(e[k]))
-}
-
 /**
  * Clearing a day, at the very bottom of it: a quiet link, then a dialog that says exactly what goes, with the button
- * that does it on the far side. An Undo follows for a few seconds. Not shown when the day has nothing in it.
+ * that does it on the far side. An Undo follows for a few seconds. It can be used as often as you like.
  */
 function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
   const [asking, setAsking] = useState(false)
-  if (isBlank(d)) return null
   const name = day === today ? 'today' : longDate(day)
+  const blank = dayIsBlank(d)
+  const marked = useJournal((s) => isActive(s.months[day.slice(0, 7)]?.[day.slice(8)]))
+
+  // A day with nothing in it that the calendar still shows as worked on (cleared before cleared days stopped counting):
+  // saved again, so its summary is worked out afresh, here and in the cloud.
+  useEffect(() => {
+    if (blank && marked) editDay(day, { extra: d.extra })
+  }, [blank, marked, day, d.extra])
 
   function clear() {
     const before = Object.fromEntries(PROGRESS.map((k) => [k, d[k]])) as Partial<Day>
     const e = emptyDay()
     editDay(day, Object.fromEntries(PROGRESS.map((k) => [k, e[k]])) as Partial<Day>)
     setAsking(false)
-    toast.action(`Cleared ${name}.`, 'Undo', () => editDay(day, before))
+    if (blank) toast.info(`${name === 'today' ? 'Today' : name} is already clear.`)
+    else toast.action(`Cleared ${name}.`, 'Undo', () => editDay(day, before))
   }
 
   return (
