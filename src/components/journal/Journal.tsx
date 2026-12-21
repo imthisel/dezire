@@ -1049,7 +1049,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
           <div data-write>
             <Title {...title('grateful')} size="h3" />
             <div className="mt-2">
-              <RichText key={`${day}-g`} label="Grateful for" numbered value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Something you’re grateful for today…" minHeight={phone ? 72 : 120} />
+              <RichText key={`${day}-g`} label="Grateful for" numbered slots={3} value={d.grateful} onChange={(grateful) => edit({ grateful })} placeholder="Something you’re grateful for today…" minHeight={phone ? 72 : 120} />
             </div>
           </div>
           {GOALS.map((g) => (

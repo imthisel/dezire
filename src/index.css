@@ -789,3 +789,6 @@ html[data-noglow] [class~="blur-[120px]"] { display: none; }
 .jr-numbered > p:has(> br:only-child) { counter-increment: none; }
 /* The line being started shows the number it will get */
 .jr-numbered:focus-within > div:has(> br:only-child):last-child::before { content: counter(jr-n, decimal) "."; opacity: 0; }
+/* Numbered slots (Grateful for): the first rows keep their number even while empty, dimmed, ready to fill in */
+.jr-numbered.jr-slots.jr-slots > div:nth-child(-n + 3):has(> br:only-child) { counter-increment: jr-n; }
+.jr-numbered.jr-slots.jr-slots > div:nth-child(-n + 3):has(> br:only-child)::before { content: counter(jr-n) "."; opacity: 0.45; }
