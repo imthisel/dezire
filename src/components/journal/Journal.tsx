@@ -1,6 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  List,
+  ListChecks,
+  StickyNote,
+  Trash2,
   BedDouble,
   CalendarDays,
   Check,
@@ -38,7 +44,7 @@ import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, startOfWeek, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, type Check as CheckItem, type Day, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, SECTIONS_MAX, type Check as CheckItem, type Day, type Section, type SectionKind, type Sleep, type Template, type Titles } from '../../lib/journal'
 import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
@@ -1077,6 +1083,8 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
         </div>
       </Card>
 
+      <OwnSections day={day} d={d} tpl={tpl} setTpl={setTpl} edit={edit} phone={phone} off={off('extra')} />
+
       {phone && past && <p className="px-2 text-center text-[12px] text-zinc-500">Changing a past day’s headings or habits only changes that day.</p>}
       {phone && !past && onePage && <p className="px-2 text-center text-[12px] text-zinc-500">Extras and goals that aren’t done carry over to the next day.</p>}
       {phone && !past && !onePage && (tab === 'goals' || tab === 'extra') && (
@@ -1097,7 +1105,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
 }
 
 /** Everything that can be written or ticked on a day (not its headings or the list of habits, which are its format). */
-const PROGRESS = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra'] as const satisfies readonly (keyof Day)[]
+const PROGRESS = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'custom'] as const satisfies readonly (keyof Day)[]
 
 /**
  * Clearing a day, at the very bottom of it: a quiet link, then a dialog that says exactly what goes, with the button
@@ -1157,7 +1165,7 @@ function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
           <div className="space-y-3 text-sm leading-relaxed text-zinc-300">
             <p>All progress recorded for this date will be removed:</p>
             <ul className="grid gap-1 pl-1 text-[13px] text-zinc-400">
-              {['Sleep and naps', 'Journal entry', 'Grateful for', 'To-dos, weekly and monthly goals, including any carried over', 'Daily habit check-ins', 'Extras'].map((x) => (
+              {['Sleep and naps', 'Journal entry', 'Grateful for', 'To-dos, weekly and monthly goals, including any carried over', 'Daily habit check-ins', 'Extras', 'Your own sections'].map((x) => (
                 <li key={x} className="flex gap-2">
                   <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-500" /> {x}
                 </li>
@@ -1168,6 +1176,281 @@ function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
         </Modal>
       )}
     </div>
+  )
+}
+
+// ---- Your own sections ----
+
+const KIND_LOOK: Record<SectionKind, { label: string; hint: string; icon: LucideIcon; tint: string; chip: string }> = {
+  checklist: { label: 'Checklist', hint: 'Things to tick off', icon: ListChecks, tint: 'from-emerald-400 to-teal-500', chip: 'bg-emerald-400/15 text-emerald-300' },
+  bullets: { label: 'Bullet points', hint: 'Quick points, one per line', icon: List, tint: 'from-sky-400 to-blue-500', chip: 'bg-sky-400/15 text-sky-300' },
+  notes: { label: 'Notes', hint: 'Write freely', icon: StickyNote, tint: 'from-fuchsia-400 to-purple-500', chip: 'bg-fuchsia-400/15 text-fuchsia-300' },
+}
+const KINDS: SectionKind[] = ['checklist', 'bullets', 'notes']
+
+/**
+ * Sections you make yourself, under Extras: a name and what it holds (a checklist, bullet points or notes), nothing else
+ * to set up. Each has a small menu to move it, keep what's in it from day to day, or remove it (with Undo).
+ * Like the headings, they're part of the format: today and later days get them; earlier days keep what they had.
+ */
+function OwnSections({ day, d, tpl, setTpl, edit, phone, off }: { day: string; d: Day; tpl: Template; setTpl: (t: Template) => void; edit: (patch: Partial<Day>) => void; phone: boolean; off: boolean }) {
+  const [fresh, setFresh] = useState<string | null>(null)
+  const sections = tpl.sections
+  const setSections = (next: Section[]) => setTpl({ ...tpl, sections: next })
+  const setContent = (id: string, v: CheckItem[] | string) => edit({ custom: { ...d.custom, [id]: v } })
+
+  function add(kind: SectionKind, name: string) {
+    const sec: Section = { id: newId(), title: name.trim() || KIND_LOOK[kind].label, kind }
+    setSections([...sections, sec])
+    setFresh(sec.id)
+  }
+
+  function remove(sec: Section) {
+    const before = sections
+    setSections(sections.filter((x) => x.id !== sec.id))
+    toast.action(`Removed “${plain(sec.title)}”.`, 'Undo', () => setSections(before))
+  }
+
+  function move(i: number, by: -1 | 1) {
+    const next = [...sections]
+    ;[next[i], next[i + by]] = [next[i + by], next[i]]
+    setSections(next)
+  }
+
+  return (
+    <>
+      {sections.map((sec, i) => (
+        <OwnSection
+          key={sec.id}
+          sec={sec}
+          day={day}
+          value={d.custom[sec.id]}
+          phone={phone}
+          off={off}
+          focus={fresh === sec.id}
+          onFocused={() => setFresh(null)}
+          onChange={(v) => setContent(sec.id, v)}
+          onSection={(next) => setSections(sections.map((x) => (x.id === sec.id ? next : x)))}
+          onMove={(by) => move(i, by)}
+          first={i === 0}
+          last={i === sections.length - 1}
+          onRemove={() => remove(sec)}
+        />
+      ))}
+      {!off && sections.length < SECTIONS_MAX && <AddSection onAdd={add} />}
+    </>
+  )
+}
+
+/** Text of a heading (they're kept with their formatting). */
+const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() || 'Section'
+
+function OwnSection({ sec, day, value, phone, off, focus, onFocused, onChange, onSection, onMove, first, last, onRemove }: {
+  sec: Section
+  day: string
+  value: CheckItem[] | string | undefined
+  phone: boolean
+  off: boolean
+  focus: boolean
+  onFocused: () => void
+  onChange: (v: CheckItem[] | string) => void
+  onSection: (s: Section) => void
+  onMove: (by: -1 | 1) => void
+  first: boolean
+  last: boolean
+  onRemove: () => void
+}) {
+  const look = KIND_LOOK[sec.kind]
+  const id = `journal-own-${sec.id}`
+  const items = Array.isArray(value) ? value : []
+  const text = typeof value === 'string' ? value : ''
+
+  // A section just made: on screen, ready to write in.
+  useEffect(() => {
+    if (!focus) return
+    const el = document.getElementById(id)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setTimeout(() => el?.querySelector<HTMLElement>('[data-rich="block"], textarea, input')?.focus({ preventScroll: true }), 300)
+    onFocused()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus])
+
+  return (
+    <Card id={id} off={off} icon={look.icon} tint={look.tint}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Title value={sec.title} onChange={(title) => onSection({ ...sec, title })} fallback={look.label} size="lg" />
+        </div>
+        <SectionMenu sec={sec} first={first} last={last} onSection={onSection} onMove={onMove} onRemove={onRemove} />
+      </div>
+      <div className="mt-3" data-write>
+        {sec.kind === 'checklist' ? (
+          <>
+            <Progress items={items} />
+            <div className="mt-1">
+              <Checklist label={plain(sec.title)} items={items} onChange={onChange} placeholder="Add an item" />
+            </div>
+          </>
+        ) : (
+          <RichText
+            key={`${day}-${sec.id}`}
+            label={plain(sec.title)}
+            bulleted={sec.kind === 'bullets'}
+            value={text}
+            onChange={(html) => onChange(html)}
+            placeholder={sec.kind === 'bullets' ? 'Write a point, then Enter for the next one…' : 'Write anything… type / for headings, lists and tables.'}
+            minHeight={sec.kind === 'bullets' ? (phone ? 72 : 96) : phone ? 120 : 160}
+          />
+        )}
+      </div>
+    </Card>
+  )
+}
+
+/** A section's ⋯ menu: move it, keep what's in it from day to day, remove it. */
+function SectionMenu({ sec, first, last, onSection, onMove, onRemove }: { sec: Section; first: boolean; last: boolean; onSection: (s: Section) => void; onMove: (by: -1 | 1) => void; onRemove: () => void }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', away)
+    window.addEventListener('keydown', away)
+    return () => {
+      window.removeEventListener('pointerdown', away)
+      window.removeEventListener('keydown', away)
+    }
+  }, [open])
+  const keepHint = sec.kind === 'checklist' ? 'Every item stays, ticked or not' : 'What you wrote stays for tomorrow'
+  const run = (fn: () => void) => () => {
+    fn()
+    setOpen(false)
+  }
+  return (
+    <div ref={box} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-label="Section options"
+        aria-expanded={open}
+        className={`grid h-8 w-8 place-items-center rounded-lg transition ${open ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'}`}
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+      {open && (
+        <div role="menu" className="animate-fade absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-white/10 bg-[#14161e] p-1 shadow-2xl shadow-black/60">
+          <MenuBtn icon={ArrowUp} label="Move up" off={first} onClick={run(() => onMove(-1))} />
+          <MenuBtn icon={ArrowDown} label="Move down" off={last} onClick={run(() => onMove(1))} />
+          <div className="mx-1 my-1 h-px bg-white/[0.07]" />
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={!!sec.keep}
+            onClick={() => onSection({ ...sec, keep: !sec.keep || undefined })}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
+          >
+            <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-zinc-200">Carry over to the next day</span>
+              <span className="block text-[12px] leading-snug text-zinc-500">
+                {sec.keep ? keepHint : sec.kind === 'checklist' ? 'Off: only unfinished items stay' : 'Off: starts empty each day'}
+              </span>
+            </span>
+            <span className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-md border transition ${sec.keep ? 'border-indigo-400 bg-indigo-500 text-white' : 'border-zinc-500'}`}>
+              {sec.keep && <Check className="h-3 w-3" strokeWidth={3.5} />}
+            </span>
+          </button>
+          <div className="mx-1 my-1 h-px bg-white/[0.07]" />
+          <MenuBtn icon={Trash2} label="Remove section" danger onClick={run(onRemove)} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MenuBtn({ icon: Icon, label, onClick, off, danger }: { icon: LucideIcon; label: string; onClick: () => void; off?: boolean; danger?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={off}
+      onClick={onClick}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition disabled:pointer-events-none disabled:opacity-30 ${danger ? 'text-red-300 hover:bg-red-500/10' : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'}`}
+    >
+      <Icon className="h-4 w-4 shrink-0 opacity-70" />
+      {label}
+    </button>
+  )
+}
+
+/** Adding a section: one button, then a name (if you like) and a pick of three. One click and it's there. */
+function AddSection({ onAdd }: { onAdd: (kind: SectionKind, name: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const close = () => {
+    setOpen(false)
+    setName('')
+  }
+
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="group flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/[0.12] px-4 py-4 text-sm font-medium text-zinc-400 transition hover:border-indigo-400/40 hover:bg-indigo-500/[0.04] hover:text-indigo-200"
+      >
+        <span className="grid h-6 w-6 place-items-center rounded-lg bg-white/[0.05] transition group-hover:bg-indigo-500/20">
+          <Plus className="h-3.5 w-3.5" />
+        </span>
+        Add your own section
+      </button>
+    )
+
+  return (
+    <section className={`${card} animate-fade p-4 sm:p-5`} onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-[15px] font-semibold text-white">New section</h3>
+        <button type="button" onClick={close} aria-label="Cancel" className="-mr-1 grid h-8 w-8 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-white">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <input
+        autoFocus
+        value={name}
+        maxLength={60}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Name it, like “Workout” or “Ideas” (optional)"
+        className="mt-3 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3.5 text-[15px] text-white outline-none transition placeholder:text-zinc-600 focus:border-indigo-400/60"
+      />
+      <p className="mb-2 mt-4 text-[12px] font-medium text-zinc-500">What goes in it?</p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {KINDS.map((k) => {
+          const l = KIND_LOOK[k]
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                onAdd(k, name)
+                close()
+              }}
+              className="group flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 text-left transition hover:border-white/20 hover:bg-white/[0.05] active:scale-[0.98] sm:flex-col sm:items-start sm:gap-2.5"
+            >
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${l.chip}`}>
+                <l.icon className="h-[18px] w-[18px]" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-white">{l.label}</span>
+                <span className="block text-[12px] leading-snug text-zinc-500">{l.hint}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="mt-3 text-[11px] text-zinc-600">It shows on today and every day after. You can rename it any time by clicking its name.</p>
+    </section>
   )
 }
 

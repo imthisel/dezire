@@ -11,7 +11,9 @@ import { startOfWeek } from './expenses'
  * - things to do, weekly goals and monthly goals that aren't done. Ticked ones are cleared the next day, once the week is
  *   over (it ends on Saturday, unless the week starts on another day in Settings), and once the month is over. What wasn't
  *   done by then stays, with a small note of when it's from (`late`), until it is.
- * - the format (headings, subheadings, the list of daily habits) is shared, so every day from today on follows the newest one.
+ * - your own sections: a checklist's unfinished items stay (as to-dos do); bullet points and notes start empty, unless
+ *   the section is set to carry over
+ * - the format (headings, subheadings, the list of daily habits, your own sections) is shared, so every day from today on follows the newest one.
  *   A past day keeps the format it had (a copy is saved with it while it's today).
  */
 
@@ -38,7 +40,11 @@ export type Titles = {
   extra: string
   extraSub: string
 }
-export type Template = { titles: Titles; habits: Habit[] }
+/** A section of your own: a checklist, bullet points, or free notes. `keep`: what's in it carries over to the next day. */
+export type SectionKind = 'checklist' | 'bullets' | 'notes'
+export type Section = { id: string; title: string; kind: SectionKind; keep?: boolean }
+export const SECTIONS_MAX = 20
+export type Template = { titles: Titles; habits: Habit[]; sections: Section[] }
 
 export type Day = {
   sleep: Sleep
@@ -53,6 +59,8 @@ export type Day = {
   /** Ids of the daily habits (and their sub-tasks) ticked this day */
   habitsDone: string[]
   extra: string
+  /** Your own sections' contents, by section id: a checklist's items, or rich text (bullet points, notes). */
+  custom: Record<string, Check[] | string>
   /** The format this day had, kept once it's in the past. Missing: it follows the current one. */
   template?: Template
 }
@@ -80,7 +88,7 @@ export const DEFAULT_TITLES: Titles = {
   extraSub: 'Notes, lists and tables that stay with you from day to day.',
 }
 
-export const DEFAULT_TEMPLATE: Template = { titles: DEFAULT_TITLES, habits: [] }
+export const DEFAULT_TEMPLATE: Template = { titles: DEFAULT_TITLES, habits: [], sections: [] }
 
 export const emptyDay = (): Day => ({
   sleep: { bed: '', wake: '', naps: [] },
@@ -92,6 +100,7 @@ export const emptyDay = (): Day => ({
   monthly: [],
   habitsDone: [],
   extra: '',
+  custom: {},
 })
 
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
@@ -103,13 +112,21 @@ const closeList = (list: Check[], lastDay: string): Check[] =>
     .map((c) => ({ ...c, sub: c.sub.filter((s) => !s.done && s.text.trim()).map((s) => ({ ...s })), late: c.late ?? lastDay }))
 
 /** The new day `key`, carrying over what stays from `prev`, the last day written before it (`prevKey`). */
-export function carryFrom(prev: Day | null, prevKey: string, key: string): Day {
+export function carryFrom(prev: Day | null, prevKey: string, key: string, sections: Section[] = []): Day {
   const d = emptyDay()
   if (!prev) return d
   const sameWeek = startOfWeek(prevKey) === startOfWeek(key)
   const sameMonth = prevKey.slice(0, 7) === key.slice(0, 7)
+  const custom: Day['custom'] = {}
+  for (const sec of sections) {
+    const v = prev.custom[sec.id]
+    if (v === undefined) continue
+    if (Array.isArray(v)) custom[sec.id] = sec.keep ? structuredClone(v) : closeList(v, prevKey)
+    else if (sec.keep) custom[sec.id] = v
+  }
   return {
     ...d,
+    custom,
     todo: closeList(prev.todo, prevKey),
     weekly: sameWeek ? structuredClone(prev.weekly) : closeList(prev.weekly, prevKey),
     monthly: sameMonth ? structuredClone(prev.monthly) : closeList(prev.monthly, prevKey),
@@ -156,7 +173,33 @@ export function parseTemplate(v: unknown): Template {
   const t = r.titles && typeof r.titles === 'object' ? (r.titles as Record<string, unknown>) : {}
   const titles = { ...DEFAULT_TITLES }
   for (const k of Object.keys(titles) as (keyof Titles)[]) if (typeof t[k] === 'string') titles[k] = str(t[k], 3000)
-  return { titles, habits: parseHabits(r.habits) }
+  return { titles, habits: parseHabits(r.habits), sections: parseSections(r.sections) }
+}
+
+const KINDS: SectionKind[] = ['checklist', 'bullets', 'notes']
+function parseSections(v: unknown): Section[] {
+  if (!Array.isArray(v)) return []
+  const seen = new Set<string>()
+  return v
+    .filter((x) => x && typeof x === 'object')
+    .map((x) => {
+      const r = x as Record<string, unknown>
+      const kind = KINDS.includes(r.kind as SectionKind) ? (r.kind as SectionKind) : 'notes'
+      return { id: str(r.id, 40) || newId(), title: str(r.title, 3000), kind, ...(r.keep === true ? { keep: true } : {}) }
+    })
+    .filter((s) => !seen.has(s.id) && !!seen.add(s.id))
+    .slice(0, SECTIONS_MAX)
+}
+
+function parseCustom(v: unknown): Day['custom'] {
+  const out: Day['custom'] = {}
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out
+  for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 60)) {
+    if (!/^[\w-]{1,40}$/.test(k)) continue
+    if (Array.isArray(x)) out[k] = parseChecks(x)
+    else if (typeof x === 'string') out[k] = str(x, HTML_MAX)
+  }
+  return out
 }
 
 export function parseSleep(v: unknown): Sleep {
@@ -184,12 +227,13 @@ export function parseField<K extends DayField>(k: K, v: unknown): Day[K] {
     monthly: () => parseChecks(v),
     habitsDone: () => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 1000) : []),
     extra: () => str(v, HTML_MAX),
+    custom: () => parseCustom(v),
     template: () => (v && typeof v === 'object' ? parseTemplate(v) : undefined),
   }
   return out[k]() as Day[K]
 }
 
-export const DAY_FIELDS: DayField[] = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'template']
+export const DAY_FIELDS: DayField[] = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'custom', 'template']
 
 export function parseDay(v: unknown): Day {
   const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
@@ -261,6 +305,7 @@ const PARTS: Record<DayField, string> = {
   monthly: 'monthly',
   habitsDone: 'habits',
   extra: 'extra',
+  custom: 'custom',
   template: 'format',
 }
 export const PART_COUNT = new Set(Object.values(PARTS)).size
@@ -276,6 +321,7 @@ const FILLED: Record<string, (d: Day) => boolean> = {
   monthly: (d) => listFilled(d.monthly),
   habits: (d) => d.habitsDone.length > 0,
   extra: (d) => hasWriting(d.extra),
+  custom: (d) => Object.values(d.custom).some((v) => (Array.isArray(v) ? listFilled(v) : hasWriting(v))),
   // Changing the headings or habits is the format, not the day's progress.
   format: () => false,
 }
