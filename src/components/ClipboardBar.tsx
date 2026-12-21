@@ -19,7 +19,7 @@ export function ClipboardBar() {
   const Icon = clip.mode === 'cut' ? Scissors : Copy
 
   return (
-    <div className="animate-rise fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-indigo-400/30 bg-[#11131c]/95 py-2.5 pl-4 pr-2.5 shadow-2xl shadow-black/60 backdrop-blur-xl sm:bottom-6">
+    <div className="animate-rise fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-indigo-400/30 bg-[#11131c]/95 py-2.5 pl-4 pr-2.5 shadow-2xl shadow-black/60 backdrop-blur-xl sm:bottom-[calc(1.5rem+var(--dock,0rem))]">
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-500/20 text-indigo-200">
         <Icon className="h-4 w-4" />
       </span>

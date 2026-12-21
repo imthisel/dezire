@@ -53,6 +53,8 @@ export type Prefs = {
   sideColors: SideColors
   /** The phone tab bar's tabs, left to right (up to `TAB_MAX`; More follows them) */
   tabBar: TabId[]
+  /** The tab bar's tabs also as a small dock at the bottom on computers and tablets */
+  dock: boolean
   /** School deadlines also show on the Calendar page */
   schoolOnCalendar: boolean
   /** Time's to-dos also show on School's calendar (events stay on Time's Calendar) */
@@ -112,6 +114,7 @@ export const DEFAULT_PREFS: Prefs = {
   sideOrder: ['wants', 'needs', 'plan', 'calendar', 'journal', 'school', 'expenses'],
   sideColors: DEFAULT_SIDE_COLORS,
   tabBar: ['wants', 'needs', 'school', 'expenses'],
+  dock: false,
   schoolOnCalendar: false,
   timeTasksOnSchool: false,
   yearStart: FIRST_YEAR,
@@ -177,6 +180,7 @@ export function parsePrefs(raw: unknown): Prefs {
     sideOrder: parseSideOrder(r.sideOrder),
     sideColors: parseSideColors(r.sideColors),
     tabBar: parseTabBar(r.tabBar),
+    dock: bool(r.dock, d.dock),
     schoolOnCalendar: bool(r.schoolOnCalendar, d.schoolOnCalendar),
     timeTasksOnSchool: bool(r.timeTasksOnSchool, d.timeTasksOnSchool),
     yearStart: year(r.yearStart, MIN_START, 9999, d.yearStart),

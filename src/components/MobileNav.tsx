@@ -7,16 +7,37 @@ import type { TabId } from '../lib/prefs'
 import { CopyModeModal, ModesModal, enterKind } from './Modes'
 import { EDIT_TABS_EVENT, HIDDEN_BY, TAB_LOOK, TabBarSheet } from './TabBarEditor'
 
+/** The tabs picked for the tab bar (minus pages hidden in Settings), and whether each is the page being looked at. */
+export function useTabBar() {
+  const active = useActiveSection()
+  const hiddenNav = useStore((s) => s.prefs.hiddenNav)
+  const tabBar = useStore((s) => s.prefs.tabBar)
+  const needsMode = useStore(inNeedsMode)
+  const tabs = tabBar.filter((id) => !(HIDDEN_BY[id] && hiddenNav.includes(HIDDEN_BY[id]!)))
+  // Months and Goals are part of the overview, which is Wants or Needs depending on the mode in use.
+  const home = active === 'overview' || active === 'years' || active === 'goals'
+  const isOn = (id: TabId) => (id === 'wants' ? home && !needsMode : id === 'needs' ? home && needsMode : active === id)
+  return { tabs, isOn }
+}
+
+/** Opens a tab's page. `noNeeds`: called when Needs is picked but there's no Needs mode yet, to offer setting one up. */
+export function openTab(id: TabId, noNeeds: () => void) {
+  if (id === 'needs') {
+    if (enterKind('needs')) goTo('overview')
+    else noNeeds()
+  } else if (id === 'wants') enterKind('wants') && goTo('overview')
+  // These pages belong to Wants, as in the side menu.
+  else if (id === 'life' || id === 'assets' || id === 'favorites' || id === 'plan') enterKind('wants') && goTo(id)
+  else goTo(id)
+}
+
 /**
  * Bottom tab bar on phones: the tabs you picked (Wants, Needs, School, Expenses by default), then More for the rest.
  * Press and hold the bar (or More → Edit tab bar, or Settings → Layout) to choose them.
  */
 export function MobileNav() {
-  const active = useActiveSection()
   const drawer = useStore((s) => s.drawer)
-  const hiddenNav = useStore((s) => s.prefs.hiddenNav)
-  const tabBar = useStore((s) => s.prefs.tabBar)
-  const needsMode = useStore(inNeedsMode)
+  const { tabs, isOn } = useTabBar()
   const [modal, setModal] = useState<null | 'needs' | 'copy' | 'edit'>(null)
 
   useEffect(() => {
@@ -59,22 +80,8 @@ export function MobileNav() {
     },
   }
 
-  const tabs = tabBar.filter((id) => !(HIDDEN_BY[id] && hiddenNav.includes(HIDDEN_BY[id]!)))
-  // Months and Goals are part of the overview, which is Wants or Needs depending on the mode in use.
-  const home = active === 'overview' || active === 'years' || active === 'goals'
-  const isOn = (id: TabId) => (id === 'wants' ? home && !needsMode : id === 'needs' ? home && needsMode : active === id)
   const inMore = !tabs.some(isOn)
-
-  function open(id: TabId) {
-    if (id === 'needs') {
-      // No Needs mode yet: offer to set one up.
-      if (enterKind('needs')) goTo('overview')
-      else setModal('needs')
-    } else if (id === 'wants') enterKind('wants') && goTo('overview')
-    // These pages belong to Wants, as in the side menu.
-    else if (id === 'life' || id === 'assets' || id === 'favorites' || id === 'plan') enterKind('wants') && goTo(id)
-    else goTo(id)
-  }
+  const open = (id: TabId) => openTab(id, () => setModal('needs'))
 
   return (
     <>

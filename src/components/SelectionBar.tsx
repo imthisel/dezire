@@ -39,7 +39,7 @@ export function SelectionBar() {
   if (!picking && items.length < 2) return null
   const total = items.reduce((s, p) => s + p.item.price, 0)
   // Sits above the clipboard bar when that's showing
-  const place = clip ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))] sm:bottom-[5.5rem]' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-6'
+  const place = clip ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))] sm:bottom-[calc(5.5rem+var(--dock,0rem))]' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-[calc(1.5rem+var(--dock,0rem))]'
 
   if (picking) {
     const none = items.length === 0
