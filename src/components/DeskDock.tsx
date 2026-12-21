@@ -51,21 +51,22 @@ export function DeskDock() {
           >
             {tabs.map((id, i) => {
               const t = TAB_LOOK[id]
+              const name = t.name ?? t.label
               const current = isOn(id)
               return (
                 <button
                   key={id}
                   onClick={() => openTab(id, () => setModal('needs'))}
                   aria-current={current ? 'page' : undefined}
-                  aria-label={t.label}
+                  aria-label={name}
                   aria-keyshortcuts={i < 9 ? `Alt+${i + 1}` : undefined}
                   className={`group relative flex h-9 items-center justify-center gap-1.5 rounded-xl text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
                     current ? 'bg-indigo-500/15 px-3 text-indigo-200' : 'w-9 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
                   }`}
                 >
                   <t.icon className="h-[18px] w-[18px] shrink-0" strokeWidth={current ? 2.3 : 2} />
-                  {current && <span className="animate-fade whitespace-nowrap">{t.label}</span>}
-                  {!current && <Tip label={t.label} keys={i < 9 ? `Alt ${i + 1}` : undefined} />}
+                  {current && <span className="animate-fade whitespace-nowrap">{name}</span>}
+                  {!current && <Tip label={name} keys={i < 9 ? `Alt ${i + 1}` : undefined} />}
                 </button>
               )
             })}

@@ -4,13 +4,13 @@ import { DEFAULT_PREFS, TAB_IDS, TAB_MAX, type NavId, type TabId } from '../lib/
 import { useStore } from '../store'
 import { Modal } from './Modal'
 
-/** How each tab looks. */
-export const TAB_LOOK: Record<TabId, { label: string; icon: LucideIcon; hint: string }> = {
+/** How each tab looks. `label`: on the phone's bar, where room is short. `name`: everywhere else (the editor, the dock). */
+export const TAB_LOOK: Record<TabId, { label: string; name?: string; icon: LucideIcon; hint: string }> = {
   wants: { label: 'Wants', icon: Sparkles, hint: 'Your Wants overview' },
   needs: { label: 'Needs', icon: ShoppingBasket, hint: 'Your everyday budget' },
-  goals: { label: 'Goals', icon: Flag, hint: 'Your yearly goals' },
+  goals: { label: 'Goals', name: 'Yearly goals', icon: Flag, hint: 'This year’s goals, on the Overview' },
   setups: { label: 'Setups', icon: Car, hint: 'Your next setup' },
-  life: { label: 'Life', icon: Mountain, hint: 'Your life goals' },
+  life: { label: 'Life', name: 'Life goals', icon: Mountain, hint: 'The goals for your whole life' },
   school: { label: 'School', icon: GraduationCap, hint: 'Subjects and deadlines' },
   grades: { label: 'Grades', icon: Award, hint: 'Your grade tracker' },
   expenses: { label: 'Expenses', icon: Receipt, hint: 'Money spent, day by day' },
@@ -81,15 +81,15 @@ export function TabBarEditor() {
                   id={id}
                   note={isHidden(id) ? 'Hidden in Customize menu, so it isn’t shown' : undefined}
                   lead={
-                    <RoundBtn label={`Remove ${TAB_LOOK[id].label}`} cls="bg-rose-500 text-white" onClick={() => setTabs(tabBar.filter((x) => x !== id))}>
+                    <RoundBtn label={`Remove ${TAB_LOOK[id].name ?? TAB_LOOK[id].label}`} cls="bg-rose-500 text-white" onClick={() => setTabs(tabBar.filter((x) => x !== id))}>
                       <Minus className="h-3.5 w-3.5" strokeWidth={3} />
                     </RoundBtn>
                   }
                 >
-                  <IconBtn label={`Move ${TAB_LOOK[id].label} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>
+                  <IconBtn label={`Move ${TAB_LOOK[id].name ?? TAB_LOOK[id].label} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>
                     <ArrowUp className="h-4 w-4" />
                   </IconBtn>
-                  <IconBtn label={`Move ${TAB_LOOK[id].label} later`} disabled={i === tabBar.length - 1} onClick={() => move(i, 1)}>
+                  <IconBtn label={`Move ${TAB_LOOK[id].name ?? TAB_LOOK[id].label} later`} disabled={i === tabBar.length - 1} onClick={() => move(i, 1)}>
                     <ArrowDown className="h-4 w-4" />
                   </IconBtn>
                 </PageRow>
@@ -112,7 +112,7 @@ export function TabBarEditor() {
                   dim={hidden}
                   note={hidden ? 'Hidden in Customize menu' : undefined}
                   lead={
-                    <RoundBtn label={`Add ${TAB_LOOK[id].label}`} cls="bg-emerald-500 text-white" disabled={hidden} onClick={() => setTabs([...tabBar, id])}>
+                    <RoundBtn label={`Add ${TAB_LOOK[id].name ?? TAB_LOOK[id].label}`} cls="bg-emerald-500 text-white" disabled={hidden} onClick={() => setTabs([...tabBar, id])}>
                       <Plus className="h-3.5 w-3.5" strokeWidth={3} />
                     </RoundBtn>
                   }
@@ -175,7 +175,7 @@ function PageRow({ id, lead, note, dim, children }: { id: TabId; lead: ReactNode
         <t.icon className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-sm font-medium ${dim ? 'text-zinc-500' : 'text-white'}`}>{t.label}</span>
+        <span className={`block truncate text-sm font-medium ${dim ? 'text-zinc-500' : 'text-white'}`}>{t.name ?? t.label}</span>
         <span className={`block truncate text-xs ${note ? 'text-amber-200/70' : 'text-zinc-500'}`}>{note ?? t.hint}</span>
       </span>
       {children && <span className="flex shrink-0 items-center gap-0.5">{children}</span>}
