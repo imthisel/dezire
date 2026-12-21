@@ -18,6 +18,7 @@ import { SchoolCalendar } from './SchoolCalendar'
 import { tickSchool as tick } from './CalendarLink'
 import { toast } from '../toast'
 import { useSchoolView } from '../lib/schoolView'
+import { oneOf, useView } from '../views'
 
 // ---- Looks ----
 
@@ -45,26 +46,10 @@ const DUE_TONE = {
   done: 'text-zinc-500',
 }
 
-// ---- Remembered on this device ----
+// ---- Remembered with the account (every device: see views.ts) ----
 
 function useLocal<T extends string>(key: string, fallback: T, options: readonly T[]) {
-  const [v, setV] = useState<T>(() => {
-    try {
-      const x = localStorage.getItem(key) as T | null
-      return x && options.includes(x) ? x : fallback
-    } catch {
-      return fallback
-    }
-  })
-  const set = (x: T) => {
-    setV(x)
-    try {
-      localStorage.setItem(key, x)
-    } catch {
-      // Not remembered: fine.
-    }
-  }
-  return [v, set] as const
+  return useView<T>(key, fallback, oneOf(options))
 }
 
 /** Today's date, kept current while the page stays open (so Done turns over at midnight on Sunday). */
@@ -95,7 +80,7 @@ export function School() {
   const today = useToday()
   const view = useSchoolView((s) => s.view)
   const setView = useSchoolView((s) => s.setView)
-  const [sort, setSort] = useLocal<Sort>('dizayr-school-sort', 'due', ['due', 'manual'] as const)
+  const [sort, setSort] = useLocal<Sort>('school-sort', 'due', ['due', 'manual'] as const)
   const [subject, setSubject] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [when, setWhen] = useState<When>(null)

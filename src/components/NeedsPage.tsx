@@ -16,11 +16,12 @@ import { BOUGHT_TEXT, BringInModal, NOT_BOUGHT_TEXT, NeedsBridge, SendBar, SendT
 import { toast } from '../toast'
 import { BlurAll, BlurToggle, Blurred } from './Blur'
 import { FitText } from './FitText'
+import { isStrings, useView } from '../views'
 
 /** The Needs overview's cards that can be blurred. */
 const BLUR_IDS = ['n-month', 'n-left', 'n-week', 'n-year', 'n-chart', 'n-breakdown']
 
-const OPEN_KEY = 'dizayr-needs-open'
+const OPEN_KEY = 'needs-open'
 const monthKey = (year: number, m: number) => `${year}-${String(m + 1).padStart(2, '0')}`
 const sum = (list: NeedItem[]) => list.reduce((n, e) => n + e.amount, 0)
 const barCls = (pct: number) => (pct > 1 ? 'bg-rose-400' : pct >= 0.85 ? 'bg-amber-300' : 'bg-emerald-400')
@@ -31,24 +32,9 @@ const addTo = (w: Pick<NeedWeek, 'start' | 'end'>) => {
   useStore.getState().openModal({ type: 'need', date: today >= w.start && today <= w.end ? today : w.start })
 }
 
-/** The months opened by hand, remembered on this device. Every month starts minimized. */
+/** The months opened by hand, remembered with the account (every device). Every month starts minimized. */
 function useOpenMonths() {
-  const [open, setOpen] = useState<string[]>(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]')
-      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []
-    } catch {
-      return []
-    }
-  })
-  const save = (next: string[]) => {
-    setOpen(next)
-    try {
-      localStorage.setItem(OPEN_KEY, JSON.stringify(next))
-    } catch {
-      // Not remembered; fine.
-    }
-  }
+  const [open, save] = useView<string[]>(OPEN_KEY, [], isStrings)
   return { open, toggle: (k: string) => save(open.includes(k) ? open.filter((x) => x !== k) : [...open, k]), show: (k: string) => !open.includes(k) && save([...open, k]) }
 }
 

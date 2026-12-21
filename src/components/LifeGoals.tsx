@@ -10,6 +10,7 @@ import { BirthdayInput, useBirthday } from './Birthday'
 import { toast } from '../toast'
 import { useSortable } from '../sortable'
 import { OPEN_EVENT } from '../nav'
+import { oneOf, useView } from '../views'
 
 /*
  * Life goals: the very final ones, what you want your whole life to add up to. Above the yearly goals: each yearly goal
@@ -76,29 +77,13 @@ function useLinked() {
 // ---- The page ----
 
 type ViewMode = 'areas' | 'timeline'
-const VIEW_KEY = 'dz-life-view'
-const readView = (): ViewMode => {
-  try {
-    return localStorage.getItem(VIEW_KEY) === 'timeline' ? 'timeline' : 'areas'
-  } catch {
-    return 'areas'
-  }
-}
 
 export function LifeGoals() {
   const goals = useStore((s) => s.life.goals)
   const areas = useGoalAreas()
   const linked = useLinked()
   const me = useAge()
-  const [view, setViewState] = useState<ViewMode>(readView)
-  const setView = (v: ViewMode) => {
-    setViewState(v)
-    try {
-      localStorage.setItem(VIEW_KEY, v)
-    } catch {
-      /* not remembered */
-    }
-  }
+  const [view, setView] = useView<ViewMode>('life-view', 'areas', oneOf(['areas', 'timeline']))
   const [filter, setFilter] = useState<GoalArea | 'all'>('all')
   // The filter's area may have been deleted meanwhile.
   const area = filter !== 'all' && areas.some((a) => a.id === filter) ? filter : 'all'

@@ -16,7 +16,7 @@ import {
 } from './lib/expenses'
 import { parseLinks } from './lib/links'
 import { isSent, modeKind, parseNeeds, spentDay, starterNeeds, unlinkedCopy, unlinkedMonths, wantsCategory } from './lib/needs'
-import { DEFAULT_DEVICE, DEFAULT_PREFS, live, parseDevice, parsePrefs, type DevicePrefs, type Prefs } from './lib/prefs'
+import { DEFAULT_DEVICE, DEFAULT_PREFS, MOVED_TO_ACCOUNT, live, parseDevice, parsePrefs, type DevicePrefs, type Prefs } from './lib/prefs'
 import { DEFAULT_SCHOOL, parseSchool, type School } from './lib/school'
 import { EMPTY_WALLET, parseWallet, type Wallet } from './lib/wallet'
 import { cleanForward, guessEmoji, parseForward, type Forward, type ForwardPatch } from './lib/forward'
@@ -292,7 +292,7 @@ const warned = (key: string, price: number, months: Record<string, MonthData>, e
   return warning && live.budgetWarnings ? { ok: true, warning } : OK
 }
 
-interface State {
+export interface State {
   months: Record<string, MonthData>
   /** Main currency (what amounts are in) and the alternative one they're also shown in */
   currency: Currencies
@@ -1771,7 +1771,8 @@ export const useStore = create<State>()(
         return {
           ...current,
           ...p,
-          prefs: parsePrefs(p.prefs),
+          // Settings that used to stay on each device (in `device`) follow the account now: this device's are kept.
+          prefs: parsePrefs({ ...movedFrom(p.device), ...(p.prefs && typeof p.prefs === 'object' ? p.prefs : {}) }),
           device: parseDevice(p.device),
           school: parseSchool(p.school),
           forward: parseForward(p.forward),
@@ -2052,8 +2053,27 @@ export function readSaved(data: unknown, cur: State): Partial<State> | null {
   const { [active]: inUse, ...others } = byMode
   const modeState = { modes: list, modeId: active, modeData: others, months: inUse.months, layouts: inUse.layouts, setupNotes: inUse.setupNotes, setupFavorites: inUse.setupFavorites, yearNotes: inUse.yearNotes }
   // Saved before settings followed the account: keep what's here.
-  const prefs = d.prefs === undefined ? cur.prefs : parsePrefs(d.prefs)
+  const prefs = d.prefs === undefined ? cur.prefs : withLocalPrefs(d.prefs, cur.prefs)
   return { ...spending, ...modeState, prefs, kinds, goals, life, goalNotes: parseYearNotes(d.goalNotes), goalAreas, sources: parseSources(d.sources), birthday, currency: d.currency && typeof d.currency === 'object' ? parseCurrencies(d.currency) : parseCurrencies({ ...cur.currency, alt: { ...cur.currency.alt, rate: d.usdRate ?? cur.currency.alt.rate } }) } satisfies Partial<State>
+}
+
+/** Settings from before they followed the account (kept in `device`). */
+function movedFrom(device: unknown): Partial<Prefs> {
+  if (!device || typeof device !== 'object') return {}
+  const d = device as Record<string, unknown>
+  return Object.fromEntries(MOVED_TO_ACCOUNT.filter((k) => d[k] !== undefined).map((k) => [k, d[k]])) as Partial<Prefs>
+}
+
+/**
+ * The account's settings, with what the account doesn't have yet kept from here: settings that used to stay on each
+ * device (saved by a version from before they moved), and choices remembered on this device that the account has no
+ * copy of. They're saved with the next change, so every device ends up with the same.
+ */
+function withLocalPrefs(raw: unknown, cur: Prefs): Prefs {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const out = parsePrefs(r)
+  const kept = Object.fromEntries(MOVED_TO_ACCOUNT.filter((k) => !(k in r)).map((k) => [k, cur[k]]))
+  return { ...out, ...kept, views: { ...cur.views, ...out.views } }
 }
 
 /** The part of the app's state that belongs to the account, exactly as it's saved to the cloud. */
@@ -2454,18 +2474,18 @@ export function useAlt() {
 if (typeof document !== 'undefined') {
   const root = document.documentElement
   // Set before the first draw, so the page doesn't flash the defaults.
-  const opening = useStore.getState().device
-  if (opening.maskOnOpen && !opening.masked) useStore.setState((s) => ({ device: { ...s.device, masked: true } }))
-  if (opening.startPage !== 'last') useStore.setState({ view: opening.startPage })
+  const opening = useStore.getState()
+  if (opening.prefs.maskOnOpen && !opening.device.masked) useStore.setState((s) => ({ device: { ...s.device, masked: true } }))
+  if (opening.prefs.startPage !== 'last') useStore.setState({ view: opening.prefs.startPage })
   const sync = () => {
     const { currency, prefs, device } = useStore.getState()
     Object.assign(live, { weekStart: prefs.weekStart, clock: prefs.clock, masked: device.masked, budgetWarnings: prefs.budgetWarnings, confirmations: prefs.confirmations, eventLength: prefs.eventLength })
     root.toggleAttribute('data-alt-off', !currency.alt.show)
     root.dataset.accent = prefs.accent
-    root.dataset.text = device.textSize
-    root.toggleAttribute('data-calm', device.calm)
-    root.toggleAttribute('data-solid', device.solid)
-    root.toggleAttribute('data-noglow', !device.glow)
+    root.dataset.text = prefs.textSize
+    root.toggleAttribute('data-calm', prefs.calm)
+    root.toggleAttribute('data-solid', prefs.solid)
+    root.toggleAttribute('data-noglow', !prefs.glow)
   }
   sync()
   useStore.subscribe(sync)

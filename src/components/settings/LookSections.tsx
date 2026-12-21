@@ -41,8 +41,8 @@ const CHARTS = [
 
 export function AppearanceSection() {
   const accent = useStore((s) => s.prefs.accent)
-  const device = useStore((s) => s.device)
-  const { setPrefs, setDevice } = useStore.getState()
+  const prefs = useStore((s) => s.prefs)
+  const { setPrefs } = useStore.getState()
 
   return (
     <>
@@ -75,12 +75,12 @@ export function AppearanceSection() {
 
       <SideIconsGroup />
 
-      <Group title="On this device" hint="These stay on this device, so a phone and a laptop can differ.">
+      <Group title="Text and effects" hint="Follow your account to all your devices.">
         <Row id="text-size" title="Text size" hint="Scales the whole app.">
           <Segmented<TextSize>
             label="Text size"
-            value={device.textSize}
-            onChange={(textSize) => setDevice({ textSize })}
+            value={prefs.textSize}
+            onChange={(textSize) => setPrefs({ textSize })}
             options={[
               { id: 'small', label: 'Small' },
               { id: 'default', label: 'Normal' },
@@ -88,9 +88,9 @@ export function AppearanceSection() {
             ]}
           />
         </Row>
-        <ToggleRow id="glow" title="Background glow" hint="The soft coloured light behind the pages." on={device.glow} onChange={(glow) => setDevice({ glow })} />
-        <ToggleRow id="calm" title="Reduce motion" hint="Turns off animations and sliding." on={device.calm} onChange={(calm) => setDevice({ calm })} />
-        <ToggleRow id="solid" title="Turn off blur" hint="Solid menus instead of frosted glass. Can feel smoother on older devices." on={device.solid} onChange={(solid) => setDevice({ solid })} />
+        <ToggleRow id="glow" title="Background glow" hint="The soft coloured light behind the pages." on={prefs.glow} onChange={(glow) => setPrefs({ glow })} />
+        <ToggleRow id="calm" title="Reduce motion" hint="Turns off animations and sliding." on={prefs.calm} onChange={(calm) => setPrefs({ calm })} />
+        <ToggleRow id="solid" title="Turn off blur" hint="Solid menus instead of frosted glass. Can feel smoother on older devices." on={prefs.solid} onChange={(solid) => setPrefs({ solid })} />
       </Group>
     </>
   )
@@ -98,7 +98,6 @@ export function AppearanceSection() {
 
 export function LayoutSection() {
   const prefs = useStore((s) => s.prefs)
-  const device = useStore((s) => s.device)
   const sidebar = useStore((s) => s.sidebar)
   const dashMode = useStore((s) => s.dashMode)
   const kinds = useStore((s) => s.kinds)
@@ -132,8 +131,8 @@ export function LayoutSection() {
       <TabBarGroup />
 
       <Group title="Opening pages">
-        <Row id="start-page" title="Open the app on" hint="On this device.">
-          <Select<StartPage> label="Open the app on" value={device.startPage} onChange={(startPage) => s.setDevice({ startPage })} options={START_PAGES} />
+        <Row id="start-page" title="Open the app on">
+          <Select<StartPage> label="Open the app on" value={prefs.startPage} onChange={(startPage) => s.setPrefs({ startPage })} options={START_PAGES} />
         </Row>
         <Row id="dash-mode" title="Overview shows">
           <Segmented<'plan' | 'year'>

@@ -9,6 +9,7 @@ import { card } from './Dashboard'
 import { toast } from '../toast'
 import { useSortable } from '../sortable'
 import { OPEN_EVENT } from '../nav'
+import { isFlags, readView, setView } from '../views'
 
 const WEEKS_PER_MONTH = 52 / 12
 
@@ -44,7 +45,7 @@ export type IncomeApi = {
   fmt: (n: number, compact?: boolean) => string
   /** The second currency, if shown */
   alt: ((n: number, compact?: boolean) => string) | null
-  /** Remember which plans are open on this device */
+  /** Remember which plans are open (with the account, on every device) */
   remember: boolean
   /** Start with the first plan open (the About page's playground) */
   openFirst?: boolean
@@ -64,22 +65,10 @@ function PlanMoneyInput({ value, onChange, ...rest }: ComponentProps<typeof Mone
   return <MoneyInput {...rest} symbol={m.symbol} value={value === null ? null : Math.round(m.toShown(value))} onChange={(v) => onChange(v === null ? null : m.fromShown(v))} />
 }
 
-// Which plans are open, remembered on this device. Not set = the default (open only when it's the only plan).
-const OPEN_KEY = 'dz-plan-open'
-function readOpen(): Record<string, boolean> {
-  try {
-    return JSON.parse(localStorage.getItem(OPEN_KEY) || '{}') ?? {}
-  } catch {
-    return {}
-  }
-}
-function saveOpen(id: string, open: boolean) {
-  try {
-    localStorage.setItem(OPEN_KEY, JSON.stringify({ ...readOpen(), [id]: open }))
-  } catch {
-    /* private mode: just not remembered */
-  }
-}
+// Which plans are open, remembered with the account (every device). Not set = the default (open only when it's the only plan).
+const OPEN_KEY = 'plan-open'
+const readOpen = (): Record<string, boolean> => readView(OPEN_KEY, {}, isFlags) as Record<string, boolean>
+const saveOpen = (id: string, open: boolean) => setView(OPEN_KEY, { ...readOpen(), [id]: open })
 
 /** Opens when the sidebar jumps to `id` (see goTo). */
 function useOpenOn(id: string, open: () => void) {

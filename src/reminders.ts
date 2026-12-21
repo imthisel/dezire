@@ -103,7 +103,8 @@ export function useBackgroundJobs() {
 
   // Backup reminder, once when the app opens.
   useEffect(() => {
-    const { backupEvery, lastBackup } = useStore.getState().device
+    const { backupEvery } = useStore.getState().prefs
+    const { lastBackup } = useStore.getState().device
     if (!backupEvery || (lastBackup && Date.now() - lastBackup < backupEvery * DAY)) return
     const timer = setTimeout(() => toast.action(lastBackup ? 'It’s time for a new backup of your plan.' : 'You haven’t downloaded a backup of your plan yet.', 'Download', downloadBackup), 2500)
     return () => clearTimeout(timer)

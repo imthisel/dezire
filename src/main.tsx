@@ -6,6 +6,7 @@ import './index.css'
 import App from './App'
 import { recoverFromMissingFiles, startApp } from './appUpdate'
 import { startHistory } from './history'
+import { startViews } from './views'
 import { isGoogleReturn } from './googleRedirect'
 import { SigningIn } from './components/SigningIn'
 
@@ -26,6 +27,9 @@ function start() {
 
   // Ctrl+Z / Ctrl+Shift+Z for any change to your plan.
   if (!isAdmin && !isSignInReturn) startHistory()
+
+  // Settings and the choices pages remember, kept with the account so every device shows the same.
+  if (!isAdmin && !isSignInReturn) startViews()
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

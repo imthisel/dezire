@@ -19,6 +19,8 @@ import { TaskKinds } from './TaskKinds'
 import { TaskMenu, openTaskMenu } from './TaskMenu'
 import { toast } from '../toast'
 import { LinkToggle, SchoolDueChip, dueColor, openSchoolTask, tickSchool, useSchoolByDay, type SchoolDue } from './CalendarLink'
+import { readView, setView } from '../views'
+import type { ViewValue } from '../lib/prefs'
 
 type CalView = 'day' | '3day' | 'week' | 'month'
 const VIEWS: { id: CalView; label: string; short: string; key: string }[] = [
@@ -27,27 +29,15 @@ const VIEWS: { id: CalView; label: string; short: string; key: string }[] = [
   { id: 'week', label: 'Week', short: 'Week', key: 'W' },
   { id: 'month', label: 'Month', short: 'Month', key: 'M' },
 ]
-export const VIEW_KEY = 'dizayr-calendar-view'
-const HIDDEN_KEY = 'dizayr-hidden-task-kinds'
+export const VIEW_KEY = 'calendar-view'
+const HIDDEN_KEY = 'calendar-hidden-kinds'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const clampDay = (k: string) => (k < MIN_DATE ? MIN_DATE : k > MAX_DATE ? MAX_DATE : k)
 
-function read<T>(key: string, fallback: T, ok: (v: unknown) => boolean): T {
-  try {
-    const v = JSON.parse(localStorage.getItem(key) ?? 'null')
-    return ok(v) ? (v as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-function save(key: string, v: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(v))
-  } catch {
-    // Not remembered; fine.
-  }
-}
+/** Remembered with the account, so every device shows the same (see views.ts). */
+const read = <T,>(key: string, fallback: T, ok: (v: unknown) => boolean): T => readView(key, fallback as ViewValue, ok) as T
+const save = (key: string, v: unknown) => setView(key, v as ViewValue)
 
 /** The days a view shows around `anchor`. */
 function daysOf(view: CalView, anchor: string): string[] {

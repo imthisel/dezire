@@ -18,6 +18,7 @@ import { toast } from '../toast'
 import { useLinkSources, type LinkSource } from './Spent'
 import { WalletCard } from './Wallet'
 import { FitText } from './FitText'
+import { oneOf, readView, setView } from '../views'
 
 const KINDS: { id: PeriodKind; label: string }[] = [
   { id: 'week', label: 'Week' },
@@ -25,16 +26,9 @@ const KINDS: { id: PeriodKind; label: string }[] = [
   { id: 'year', label: 'Year' },
 ]
 const NAMES: Record<PeriodKind, string> = { week: 'week', month: 'month', year: 'year' }
-export const PERIOD_KEY = 'dizayr-expense-period'
+export const PERIOD_KEY = 'expense-period'
 
-const readKind = (): PeriodKind => {
-  try {
-    const v = localStorage.getItem(PERIOD_KEY)
-    return v === 'week' || v === 'month' || v === 'year' ? v : 'month'
-  } catch {
-    return 'month'
-  }
-}
+const readKind = (): PeriodKind => readView<PeriodKind>(PERIOD_KEY, 'month', oneOf(['week', 'month', 'year']))
 
 /** Filters on the list: a day picked on the chart, a category, a place, and search text. */
 type Filters = { day: string | null; cat: string | null; place: string | null; q: string }
@@ -52,11 +46,7 @@ export function Expenses() {
   const [settings, setSettings] = useState<SettingsTab | null>(null)
 
   function setKind(kind: PeriodKind) {
-    try {
-      localStorage.setItem(PERIOD_KEY, kind)
-    } catch {
-      // Not remembered; fine.
-    }
+    setView(PERIOD_KEY, kind)
     // Keep looking at the same time: today if it's in view, otherwise the start of what's showing.
     setPeriod(periodOf(kind, inPeriod(today, period) ? today : period.start))
     setFilters((x) => ({ ...x, day: null }))

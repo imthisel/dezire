@@ -42,6 +42,7 @@ import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, us
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
 import { Checklist } from './Checklist'
+import { oneOf, useView } from '../../views'
 
 /** Sent on `window` to open the journal on today (the side menu's "Today"). */
 export const JOURNAL_TODAY_EVENT = 'dz-journal-today'
@@ -406,17 +407,9 @@ const TABS: { id: Tab; label: string; icon: LucideIcon; on: string }[] = [
 
 /**
  * Phones, how the day's sections are laid out (they're the same sections either way, only shown differently):
- * 1 = all on one page, and the buttons scroll to each. 2 = one at a time. Remembered on this device.
+ * 1 = all on one page, and the buttons scroll to each. 2 = one at a time. Remembered with the account (every device).
  */
 type Layout = 1 | 2
-const LAYOUT_KEY = 'dz-journal-layout'
-const readLayout = (): Layout => {
-  try {
-    return localStorage.getItem(LAYOUT_KEY) === '2' ? 2 : 1
-  } catch {
-    return 1
-  }
-}
 
 function LayoutSwitch({ layout, setLayout }: { layout: Layout; setLayout: (l: Layout) => void }) {
   return (
@@ -623,18 +616,10 @@ const DONE_BG = ['', 'bg-cyan-500/[0.12] border-cyan-400/25', 'bg-cyan-500/[0.18
 const HEAT = ['', 'bg-cyan-500/30', 'bg-cyan-500/50', 'bg-cyan-400/75', 'bg-cyan-300']
 
 function CalendarCard({ day, today, onPick, first, folded }: { day: string; today: string; onPick: (k: string) => void; first: number; folded?: boolean }) {
-  const [mode, setMode] = useState<'month' | 'year'>(() => (localStorage.getItem('dz-journal-cal') === 'year' ? 'year' : 'month'))
+  const [mode, switchMode] = useView<'month' | 'year'>('journal-cal', 'month', oneOf(['month', 'year']))
   const [view, setView] = useState({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)) - 1 })
   // Moving to another day (arrows, Today) brings its month into view.
   useEffect(() => setView({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)) - 1 }), [day])
-  const switchMode = (m: 'month' | 'year') => {
-    setMode(m)
-    try {
-      localStorage.setItem('dz-journal-cal', m)
-    } catch {
-      // Not remembered.
-    }
-  }
   const uid = useJournal((s) => s.uid)
   const thisYear = Number(today.slice(0, 4))
   useEffect(() => (uid ? watchYear(view.y) : undefined), [uid, view.y])
@@ -995,15 +980,7 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
 function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: string; today: string; calendar: ReactNode; go: (k: string) => void; phone: boolean; tab: Tab; setTab: (t: Tab) => void }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
-  const [layout, setLayoutState] = useState(readLayout)
-  const setLayout = (l: Layout) => {
-    setLayoutState(l)
-    try {
-      localStorage.setItem(LAYOUT_KEY, String(l))
-    } catch {
-      // Not remembered past this visit.
-    }
-  }
+  const [layout, setLayout] = useView<Layout>('journal-layout', 1, oneOf([1, 2]))
   if (!entry)
     return (
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
