@@ -111,12 +111,15 @@ function mergeLists(base: unknown[] | undefined, local: unknown[], remote: unkno
   const has = (list: unknown[], x: unknown) => list.some((y) => sameData(x, y))
   const out = base ? remote.filter((x) => !(has(base, x) && !has(local, x))) : [...remote]
   for (const x of local) if (!(base && has(base, x)) && !has(out, x)) out.push(x)
-  // The order can be the point of the list (the side menu, the tab bar): this device's, unless the cloud's was reordered.
-  // Anything that's only in the cloud goes after.
+  // The order can be the point of the list (the side menu, the tab bar). The cloud's order is kept only when this device
+  // didn't reorder (judged against the base). Reordered here, or the base isn't known: this device's order, the latest
+  // edit made here, as for any value both sides changed. Anything that's only in the cloud goes after.
   const simple = (list: unknown[]) => list.every((x) => typeof x === 'string' || typeof x === 'number') && new Set(list).size === list.length
-  if (base && [base, local, remote].every(simple)) {
-    const shared = (list: unknown[]) => list.filter((x) => base.includes(x) && local.includes(x) && remote.includes(x))
-    if (sameData(shared(remote), shared(base))) return [...local.filter((x) => out.includes(x)), ...out.filter((x) => !local.includes(x))]
+  if ([local, remote].every(simple) && (!base || simple(base))) {
+    const shared = (list: unknown[]) => list.filter((x) => (!base || base.includes(x)) && local.includes(x) && remote.includes(x))
+    const localReordered = !base || !sameData(shared(local), shared(base))
+    const remoteReordered = !!base && !sameData(shared(remote), shared(base))
+    if (localReordered || !remoteReordered) return [...local.filter((x) => out.includes(x)), ...out.filter((x) => !local.includes(x))]
   }
   return out
 }
