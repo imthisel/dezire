@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Clock, Columns3, CornerDownLeft, Heading1, Heading2, List, ListOrdered, Lock, LockOpen, Minus, PenLine, Pilcrow, Rows3, Table, Trash2, type LucideIcon } from 'lucide-react'
+import { Clock, Heading1, Heading2, List, ListOrdered, Lock, LockOpen, Minus, PenLine, Pilcrow, Table, Trash2, type LucideIcon } from 'lucide-react'
 import { STAMP_GAP } from '../../lib/journal'
 import { live } from '../../lib/prefs'
 import { mergeHtml } from '../../lib/mergeText'
+import { CELL_COLORS, insertRow, makeTable } from './tables'
+import { MenuRow, TABLE_UI, TableTools, tableActions, targetOf, type CellSel, type TableAction } from './TableTools'
 
 /**
  * A writing area of the journal: no box, it reads like part of the page. Select text and a formatting bar pops up
@@ -51,7 +53,10 @@ export function RichText({
   const typedAt = useRef(stamp ?? 0)
   const [empty, setEmpty] = useState(!value)
   const [slash, setSlash] = useState<{ x: number; y: number; q: string; i: number } | null>(null)
-  const [tableAt, setTableAt] = useState<{ x: number; y: number } | null>(null)
+  /** The writing area's box: the table tools draw their guides and toolbar in it. */
+  const wrap = useRef<HTMLDivElement>(null)
+  /** Cells picked by dragging across them, or Shift-clicking. */
+  const [cellSel, setCellSel] = useState<CellSel>(null)
   /** The right-click menu: where it opened, the spot clicked (where a table goes), and the table cell clicked, if any. */
   const [ctx, setCtx] = useState<{ x: number; y: number; at: Range | null; cell: HTMLTableCellElement | null } | null>(null)
   // Numbered areas (Grateful for) are one line per item: no tables there.
@@ -151,23 +156,6 @@ export function RichText({
     emitRef.current()
   }
 
-  // Table tools, above the table the caret is in.
-  useEffect(() => {
-    const update = () => {
-      const node = window.getSelection()?.anchorNode ?? null
-      const table = node && ref.current?.contains(node) ? cellOf(node)?.closest('table') : null
-      if (!table) return setTableAt(null)
-      const r = table.getBoundingClientRect()
-      setTableAt({ x: r.right, y: r.top })
-    }
-    document.addEventListener('selectionchange', update)
-    window.addEventListener('scroll', update, true)
-    return () => {
-      document.removeEventListener('selectionchange', update)
-      window.removeEventListener('scroll', update, true)
-    }
-  }, [])
-
   /** The "/" menu: open while the line holds just "/" and what's typed after it. */
   const checkSlash = () => {
     const sel = window.getSelection()
@@ -199,11 +187,14 @@ export function RichText({
     emit()
   }
 
-  const table = (fn: (cell: HTMLTableCellElement) => void) => {
-    const cell = cellOf(window.getSelection()?.anchorNode ?? null)
-    if (!cell || !ref.current?.contains(cell)) return
-    fn(cell)
-    emit()
+  /** After a table tool: a line stays under the table, and the change is saved. */
+  const tableDone = () => {
+    if (ref.current) keepWritable(ref.current)
+    emitRef.current()
+  }
+  const dropCells = () => {
+    setCellSel(null)
+    ref.current?.classList.remove('jr-cells')
   }
 
   /** A table of `rows` × `cols` where the right-click was: in place of an empty line, or after the line (or table) clicked. */
@@ -232,29 +223,14 @@ export function RichText({
     emit()
   }
 
-  /** The right-click menu's table tools, on the cell that was clicked. */
-  const inTable = (fn: (cell: HTMLTableCellElement) => void) => {
-    const cell = ctx?.cell
-    setCtx(null)
-    const el = ref.current
-    if (!el || !cell?.isConnected || !el.contains(cell)) return
-    fn(cell)
-    keepWritable(el)
-    emit()
-  }
-
-  /** A new line right under the table, with the caret in it. */
-  const writeBelow = (cell: HTMLTableCellElement) => {
-    const t = cell.closest('table')
-    if (!t) return
-    const line = document.createElement('div')
-    line.appendChild(document.createElement('br'))
-    t.after(line)
-    caretIn(line, true)
-  }
+  // The right-click menu's table tools: on the picked cells when the click was in them, otherwise on the cell clicked.
+  const ctxTable = ctx?.cell?.isConnected ? targetOf(ctx.cell, cellSel) : null
+  const ctxTools = ctxTable
+    ? tableActions(ctxTable, tableDone, dropCells)
+    : null
 
   return (
-    <div className="relative">
+    <div ref={wrap} className="relative">
       {empty && placeholder && (
         <p aria-hidden className={`pointer-events-none absolute top-0 select-none text-[15px] leading-relaxed text-zinc-600 ${numbered ? 'left-[1.9em]' : 'left-0'}`}>
           {numbered && !slots && <span className="absolute -left-[1.9em] w-[1.4em] text-right font-semibold text-rose-300/50">1.</span>}
@@ -375,8 +351,8 @@ export function RichText({
           const i = cells.indexOf(cell)
           let next = cells[i + (e.shiftKey ? -1 : 1)]
           if (!next && !e.shiftKey) {
-            addRow(cell)
-            next = cell.closest('tr')!.nextElementSibling!.firstElementChild as HTMLElement
+            const t = cell.closest('table')!
+            next = insertRow(t, t.rows.length).cells[0] ?? null
             emit()
           }
           if (next) caretIn(next)
@@ -417,47 +393,18 @@ export function RichText({
           y={ctx.y}
           close={() => setCtx(null)}
           insert={insertTable}
-          actions={
-            ctx.cell
-              ? [
-                  { icon: CornerDownLeft, label: 'Write below the table', run: () => inTable(writeBelow) },
-                  { icon: Rows3, label: 'Add a row below', run: () => inTable(addRow) },
-                  { icon: Columns3, label: 'Add a column to the right', run: () => inTable(addColumn) },
-                  { icon: Minus, label: 'Remove this row', run: () => inTable(removeRow) },
-                  { icon: Minus, label: 'Remove this column', run: () => inTable(removeColumn) },
-                  { icon: Trash2, label: 'Delete the table', run: () => inTable((c) => c.closest('table')?.remove()), danger: true },
-                ]
-              : []
-          }
+          actions={ctxTools?.actions ?? []}
+          color={ctxTools?.color}
         />
       )}
 
       {stampMenu && <StampMenu at={stampMenu} change={changeStamp} close={() => setStampMenu(null)} />}
 
-      {tableAt && (
-        <div
-          role="toolbar"
-          aria-label="Table"
-          onMouseDown={(e) => e.preventDefault()}
-          style={{ left: Math.max(8, Math.min(tableAt.x - 220, window.innerWidth - 228)), top: Math.max(8, tableAt.y - 42) }}
-          className="animate-fade fixed z-[70] flex items-center gap-0.5 rounded-xl border border-white/10 bg-[#14161e]/95 p-1 shadow-xl shadow-black/50 backdrop-blur-xl"
-        >
-          <TBtn icon={Rows3} label="Add a row below" onClick={() => table(addRow)} />
-          <TBtn icon={Columns3} label="Add a column to the right" onClick={() => table(addColumn)} />
-          <button type="button" title="Remove this row" onClick={() => table(removeRow)} className="h-8 rounded-lg px-1.5 text-[11px] font-semibold text-zinc-300 hover:bg-white/[0.08] hover:text-white">
-            −Row
-          </button>
-          <button type="button" title="Remove this column" onClick={() => table(removeColumn)} className="h-8 rounded-lg px-1.5 text-[11px] font-semibold text-zinc-300 hover:bg-white/[0.08] hover:text-white">
-            −Col
-          </button>
-          <TBtn icon={Trash2} label="Delete the table" onClick={() => table((c) => c.closest('table')?.remove())} />
-        </div>
-      )}
+      {tables && <TableTools root={ref} wrap={wrap} sel={cellSel} setSel={setCellSel} done={tableDone} />}
     </div>
   )
 }
 
-type MenuAction = { icon: LucideIcon; label: string; run: () => void; danger?: boolean }
 
 const GRID_ROWS = 6
 const GRID_COLS = 6
@@ -466,7 +413,7 @@ const GRID_COLS = 6
  * The right-click menu of a writing area: a grid to pick a table's size (hover, then click), and inside a table its
  * tools. Shift + right-click still gives the browser's own menu.
  */
-function ContextMenu({ x, y, close, insert, actions }: { x: number; y: number; close: () => void; insert: (rows: number, cols: number) => void; actions: MenuAction[] }) {
+function ContextMenu({ x, y, close, insert, actions, color }: { x: number; y: number; close: () => void; insert: (rows: number, cols: number) => void; actions: TableAction[]; color?: (v: string) => void }) {
   const [size, setSize] = useState<{ r: number; c: number }>({ r: 3, c: 3 })
   const box = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
@@ -506,6 +453,7 @@ function ContextMenu({ x, y, close, insert, actions }: { x: number; y: number; c
   return (
     <div
       ref={box}
+      {...{ [TABLE_UI]: '' }}
       role="menu"
       aria-label="Writing tools"
       onMouseDown={(e) => e.preventDefault()}
@@ -548,30 +496,34 @@ function ContextMenu({ x, y, close, insert, actions }: { x: number; y: number; c
 
       {actions.length > 0 && (
         <div className="mt-0.5 border-t border-white/[0.07] pt-1">
-          {actions.map((a) => (
-            <button
-              key={a.label}
-              type="button"
-              role="menuitem"
-              onClick={a.run}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition ${a.danger ? 'text-red-300 hover:bg-red-500/10' : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'}`}
-            >
-              <a.icon className="h-4 w-4 shrink-0 opacity-70" />
-              {a.label}
-            </button>
+          {color && (
+            <div className="flex items-center gap-1 px-2.5 pb-1.5 pt-1" role="group" aria-label="Cell colour">
+              <span className="mr-auto text-[11px] text-zinc-500">Cell colour</span>
+              {CELL_COLORS.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  title={c.label}
+                  aria-label={c.label}
+                  onClick={() => {
+                    color(c.value)
+                    close()
+                  }}
+                  className="grid h-5 w-5 place-items-center rounded-md border border-white/15 transition hover:scale-110"
+                  style={{ background: c.value || undefined }}
+                >
+                  {c.value ? <span className="h-2 w-2 rounded-full" style={{ background: c.swatch }} /> : <span className="h-px w-3.5 rotate-45 bg-red-400/80" />}
+                </button>
+              ))}
+            </div>
+          )}
+          {actions.map((a, i) => (
+            <MenuRow key={a.label} a={i === 0 ? { ...a, gap: false } : a} after={close} />
           ))}
         </div>
       )}
       <p className="mt-0.5 border-t border-white/[0.07] px-2.5 pb-1 pt-1.5 text-[10px] text-zinc-600">Shift + right-click for the usual menu</p>
     </div>
-  )
-}
-
-function TBtn({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
-  return (
-    <button type="button" title={label} aria-label={label} onClick={onClick} className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition hover:bg-white/[0.08] hover:text-white">
-      <Icon className="h-4 w-4" />
-    </button>
   )
 }
 
@@ -641,15 +593,6 @@ function caretIn(el: HTMLElement, start = false) {
   sel?.removeAllRanges()
   sel?.addRange(r)
 }
-function makeTable(rows: number, cols: number) {
-  const t = document.createElement('table')
-  const body = t.appendChild(document.createElement('tbody'))
-  for (let i = 0; i < rows; i++) {
-    const tr = body.appendChild(document.createElement('tr'))
-    for (let j = 0; j < cols; j++) tr.appendChild(blankCell())
-  }
-  return t
-}
 /** Makes sure a line to write on follows `el` (a table or divider), so the writing can go on under it. */
 function lineAfter(el: Element) {
   const next = el.nextElementSibling
@@ -675,36 +618,6 @@ function rangeAt(x: number, y: number): Range | null {
   }
   return document.caretRangeFromPoint?.(x, y) ?? null
 }
-const blankCell = (tag = 'td') => {
-  const c = document.createElement(tag)
-  c.appendChild(document.createElement('br'))
-  return c
-}
-function addRow(cell: HTMLTableCellElement) {
-  const row = cell.closest('tr')!
-  const next = document.createElement('tr')
-  for (let i = 0; i < row.cells.length; i++) next.appendChild(blankCell())
-  row.after(next)
-}
-function addColumn(cell: HTMLTableCellElement) {
-  const i = cell.cellIndex
-  for (const row of cell.closest('table')!.rows) row.cells[i] ? row.cells[i].after(blankCell(row.cells[i].tagName.toLowerCase())) : row.appendChild(blankCell())
-}
-function removeRow(cell: HTMLTableCellElement) {
-  const table = cell.closest('table')!
-  cell.closest('tr')!.remove()
-  if (!table.rows.length) table.remove()
-}
-function removeColumn(cell: HTMLTableCellElement) {
-  const table = cell.closest('table')!
-  const i = cell.cellIndex
-  for (const row of [...table.rows]) {
-    row.cells[i]?.remove()
-    if (!row.cells.length) row.remove()
-  }
-  if (!table.rows.length) table.remove()
-}
-
 // ---- Time stamps ----
 
 /** "11:03am" (or "23:03" on a 24-hour clock). */
@@ -870,7 +783,7 @@ const isBlank = (el: HTMLElement) => !textOf(el) && !el.querySelector('table,hr'
 
 // ---- Cleaning ----
 
-const KEEP = new Set(['DIV', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SPAN', 'FONT', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'BLOCKQUOTE', 'HR', 'SUB', 'SUP', 'MARK'])
+const KEEP = new Set(['DIV', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SPAN', 'FONT', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI', 'TABLE', 'COLGROUP', 'COL', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'BLOCKQUOTE', 'HR', 'SUB', 'SUP', 'MARK'])
 const DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'TITLE', 'HEAD', 'SVG', 'MATH', 'TEMPLATE', 'NOSCRIPT', 'FORM', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'IMG', 'VIDEO', 'AUDIO', 'CANVAS'])
 const STYLES = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'text-align']
 const SAFE_VALUE = /^[#\w\s(),.%-]+$/
@@ -910,6 +823,12 @@ export function cleanHtml(html: string, pasted = false): string {
       const t = node.getAttribute('data-t')
       const lock = node.getAttribute('data-lock')
       for (const a of [...node.attributes]) node.removeAttribute(a.name)
+      // A table's sizes: its width and its columns' (percentages), and rows made taller.
+      if (!pasted) {
+        const size = tag === 'TABLE' || tag === 'COL' ? 'width' : tag === 'TR' ? 'height' : null
+        const v = size ? style?.getPropertyValue(size) : ''
+        if (size && v && /^\d{1,4}(\.\d{1,2})?(%|px)$/.test(v)) keptStyle.push(`${size}: ${v}`)
+      }
       if (keptStyle.length) node.setAttribute('style', keptStyle.join('; '))
       if (tag === 'FONT' && !pasted) {
         if (size && /^[1-7]$/.test(size)) node.setAttribute('size', size)

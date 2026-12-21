@@ -731,6 +731,11 @@ html[data-noglow] [class~="blur-[120px]"] { display: none; }
 .jr-editor td, .jr-editor th { border: 1px solid rgb(255 255 255 / 0.14); padding: 0.4em 0.6em; vertical-align: top; min-width: 3em; }
 .jr-editor tr:first-child td { background: rgb(255 255 255 / 0.03); }
 .jr-editor td:focus-within { background: rgb(91 140 255 / 0.07); }
+/* Merged cells and resized rows: the writing sits at the top of the cell, as in a document */
+.jr-editor td[rowspan], .jr-editor td[colspan] { vertical-align: top; }
+/* Cells picked as a block: the blue box shows them, so the text selection under it is hidden */
+.jr-editor.jr-cells ::selection { background: transparent; }
+.jr-editor.jr-cells { caret-color: transparent; }
 .jr-editor .jr-stamp {
   font-weight: 600; font-variant-numeric: tabular-nums;
   color: var(--color-cyan-300, #67e8f9);
