@@ -26,7 +26,7 @@ export const SEARCH: { id: string; section: SettingsSection; title: string; word
   { id: 'hide-modes', section: 'layout', title: 'Wants and Needs buttons', words: 'hide header switch' },
   { id: 'privacy-button', section: 'layout', title: 'Hide amounts button', words: 'eye header privacy' },
   { id: 'nav', section: 'layout', title: 'Side menu & tab bar', words: 'hide pages life goals favorites calendar expenses assets money income plan navigation sidebar' },
-  { id: 'tab-bar', section: 'layout', title: 'Tab bar on phones', words: 'bottom tabs bar menu mobile phone customize edit choose add remove reorder navigation wants needs life school grades expenses calendar assets favorites income more order' },
+  { id: 'tab-bar', section: 'layout', title: 'Tab bar', words: 'bottom tabs bar menu mobile phone computer dock customize edit choose add remove reorder navigation wants needs yearly goals setups life school grades expenses calendar assets favorites income more order' },
   { id: 'dock', section: 'layout', title: 'Dock on computers', words: 'bottom bar tabs desktop pc laptop computer tablet quick favorites shortcuts keyboard alt dock taskbar' },
   { id: 'sidebar', section: 'layout', title: 'Show the side menu', words: 'sidebar wide screens docked' },
   { id: 'start-page', section: 'layout', title: 'Open the app on', words: 'start home landing first page default' },
