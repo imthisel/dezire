@@ -23,6 +23,7 @@ export function RichText({
   label,
   day,
   numbered,
+  slots = 0,
 }: {
   value: string
   onChange: (html: string, typedAt?: number) => void
@@ -35,6 +36,11 @@ export function RichText({
   day?: string
   /** Each line is numbered by itself: 1, 2, 3… (blank lines are skipped) */
   numbered?: boolean
+  /**
+   * With `numbered`: this many numbered rows are always there, ready to fill in (1, 2, 3 for slots = 3). Enter on a row
+   * goes to the next empty one; Enter on the last row adds another, as usual, so the list can go past them.
+   */
+  slots?: number
 }) {
   const ref = useRef<HTMLDivElement>(null)
   /** What's in the area, as last shown or passed on. */
@@ -65,6 +71,15 @@ export function RichText({
     el.innerHTML = cleanHtml(value)
     last.current = value
     setEmpty(isBlank(el))
+    pad()
+  }
+  /** Tops the rows up to `slots`. */
+  const pad = () => {
+    const el = ref.current
+    if (!el || !numbered || !slots) return
+    if ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) wrapLoose(el)
+    let rows = [...el.children].filter((c) => (c.tagName === 'DIV' || c.tagName === 'P') && !c.classList.contains('jr-stamp')).length
+    for (; rows < slots; rows++) el.insertAdjacentHTML('beforeend', '<div><br></div>')
   }
   useLayoutEffect(show, [value])
 
@@ -191,7 +206,7 @@ export function RichText({
     <div className="relative">
       {empty && placeholder && (
         <p aria-hidden className={`pointer-events-none absolute top-0 select-none text-[15px] leading-relaxed text-zinc-600 ${numbered ? 'left-[1.9em]' : 'left-0'}`}>
-          {numbered && <span className="absolute -left-[1.9em] w-[1.4em] text-right font-semibold text-rose-300/50">1.</span>}
+          {numbered && !slots && <span className="absolute -left-[1.9em] w-[1.4em] text-right font-semibold text-rose-300/50">1.</span>}
           {placeholder}
         </p>
       )}
@@ -208,6 +223,12 @@ export function RichText({
         onFocus={() => {
           // A numbered list starts with its first row, so the first line gets its number too.
           const el = ref.current
+          if (slots && el && !textOf(el)) {
+            pad()
+            const row = el.querySelector(':scope > div')
+            if (row instanceof HTMLElement) caretIn(row, true)
+            return
+          }
           if (!numbered || !el || el.firstElementChild || textOf(el)) return
           el.innerHTML = '<div><br></div>'
           const row = el.querySelector(":scope > div")
@@ -216,6 +237,7 @@ export function RichText({
         onInput={() => {
           // Writing typed straight in the area goes in a row, so it gets its number.
           if (numbered && ref.current && [...ref.current.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) wrapLoose(ref.current)
+          pad()
           afterTyping()
           emit()
           checkSlash()
@@ -262,6 +284,22 @@ export function RichText({
               return
             }
           }
+          // Numbered slots: Enter at the end of a row goes to the next row if it's still empty, instead of adding one.
+          if (slots && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && ref.current) {
+            const sel = window.getSelection()
+            const row = sel?.anchorNode && sel.isCollapsed ? lineOf(ref.current, sel.anchorNode) : null
+            const next = row && row !== ref.current && row.parentElement === ref.current ? row.nextElementSibling : null
+            if (next instanceof HTMLElement && !textOf(next) && !next.querySelector('table,hr') && sel?.rangeCount) {
+              const rest = document.createRange()
+              rest.setStart(sel.anchorNode!, sel.anchorOffset)
+              rest.setEnd(row!, row!.childNodes.length)
+              if (!rest.toString()) {
+                e.preventDefault()
+                caretIn(next, true)
+                return
+              }
+            }
+          }
           // Tab moves between table cells (and adds a row after the last one).
           if (e.key !== 'Tab') return
           const cell = cellOf(window.getSelection()?.anchorNode ?? null)
@@ -278,7 +316,7 @@ export function RichText({
           if (next) caretIn(next)
         }}
         style={{ minHeight }}
-        className={`jr-editor text-[15px] leading-relaxed text-zinc-100 outline-none ${numbered ? 'jr-numbered' : ''}`}
+        className={`jr-editor text-[15px] leading-relaxed text-zinc-100 outline-none ${numbered ? 'jr-numbered' : ''} ${numbered && slots ? 'jr-slots' : ''}`}
       />
 
       {slash && options.length > 0 && (
