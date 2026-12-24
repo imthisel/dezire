@@ -247,6 +247,30 @@ export function removeAccount(w: Wallet, id: string): Wallet {
   }
 }
 
+/** Changes an entry (its amount, account, note or day). Its place among entries made the same day stays. */
+export function updateEntry(w: Wallet, id: string, patch: { amount?: number; account?: string; note?: string; date?: string }): Wallet {
+  return {
+    ...w,
+    entries: w.entries.map((e) => {
+      if (e.id !== id) return e
+      const next = { ...e }
+      if (patch.amount !== undefined) next.amount = round(Math.max(0, Number(patch.amount) || 0))
+      if (patch.account && w.accounts.some((a) => a.id === patch.account)) next.account = patch.account
+      if (patch.note !== undefined) next.note = patch.note.trim().slice(0, MAX_WALLET_NOTE)
+      if (patch.date && isDate(patch.date)) next.date = patch.date
+      return next
+    }),
+  }
+}
+
+/** Renames a source on every entry of `kind` that used it. */
+export function renameNote(w: Wallet, kind: WalletKind, from: string, to: string): Wallet {
+  const f = from.trim().toLowerCase()
+  const t = to.trim().slice(0, MAX_WALLET_NOTE)
+  if (!f || !t || !w.entries.some((e) => e.kind === kind && e.note.toLowerCase() === f)) return w
+  return { ...w, entries: w.entries.map((e) => (e.kind === kind && e.note.toLowerCase() === f ? { ...e, note: t } : e)) }
+}
+
 export const removeEntry = (w: Wallet, id: string): Wallet => ({ ...w, entries: w.entries.filter((e) => e.id !== id) })
 export const restoreEntry = (w: Wallet, e: WalletEntry): Wallet => (w.entries.some((x) => x.id === e.id) ? w : { ...w, entries: [...w.entries, e] })
 

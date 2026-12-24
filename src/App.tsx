@@ -175,7 +175,7 @@ function Modals() {
       {modal.type === 'forward' && <ForwardModal key={modal.editId ?? `new-${modal.title ?? ''}`} editId={modal.editId} title={modal.title} />}
       {modal.type === 'school' && <SchoolTaskModal key={modal.editId ?? `new-${modal.column ?? ''}-${modal.due ?? ''}`} {...modal} />}
       {modal.type === 'pay' && <PayModal key={modal.ids.join()} kind={modal.kind} ids={modal.ids} what={modal.what} />}
-      {modal.type === 'wallet' && <WalletModal key={`${modal.mode}-${modal.account ?? ''}`} mode={modal.mode} account={modal.account} />}
+      {modal.type === 'wallet' && <WalletModal key={`${modal.mode}-${modal.account ?? ''}-${modal.editId ?? ''}`} mode={modal.mode} account={modal.account} editId={modal.editId} />}
       {modal.type === 'life' && <LifeGoalModal key={modal.editId ?? 'new'} editId={modal.editId} text={modal.text} area={modal.area} />}
       {modal.type === 'kinds' && <KindsModal onClose={close} />}
       {modal.type === 'goalAreas' && <GoalAreasModal onClose={close} openId={modal.openId} add={modal.add} />}
