@@ -1,7 +1,7 @@
 import { isDate, todayKey } from './expenses'
 import {
-  MAX_CATEGORY, MAX_GRADE_TITLE, MAX_SUBJECT, findSubject, rememberSubject, subjectOptions, uid,
-  type Grade, type GradeCategory, type School,
+  MAX_CATEGORY, MAX_GRADE_TITLE, MAX_SUBJECT, MAX_TERM, findSubject, rememberSubject, subjectOptions, uid,
+  type Grade, type GradeCategory, type GradeTerm, type School,
 } from './school'
 
 /**
@@ -126,11 +126,11 @@ export function gradeSubjects(s: School): string[] {
 }
 
 /** The plain average of every subject's grade so far (null: no scores anywhere yet). */
-export function overallAverage(s: School): number | null {
+export function overallAverage(s: School, subjects = gradeSubjects(s)): number | null {
   if (!s.grades.length) return null
   let sum = 0
   let n = 0
-  for (const name of gradeSubjects(s)) {
+  for (const name of subjects) {
     const c = report(s, name).current
     if (c === null) continue
     sum += c
@@ -358,3 +358,116 @@ export const TEMPLATES: { id: string; label: string; parts: { name: string; weig
     ],
   },
 ]
+
+// ---- Terms ----
+//
+// Each term (semester, quarter…) has its own subjects, parts and scores. The page works on one term at a time:
+// `termView` gives School with only that term's parts and scores, so everything above works on it unchanged,
+// and `inTerm` puts a change made on that view back into the whole School.
+
+export const MAIN_TERM = 'main'
+const FIRST_TERM: GradeTerm = { id: MAIN_TERM, name: 'Term 1', createdAt: 0 }
+
+/** The terms, in order (just the first one until another is added). */
+export const termsOf = (s: School): GradeTerm[] => (s.terms?.length ? s.terms : [FIRST_TERM])
+export const termOf = (x: { term?: string }) => x.term ?? MAIN_TERM
+/** The term `id`, or the first one when it's gone (deleted on another device). */
+export const pickTerm = (s: School, id: string) => termsOf(s).find((t) => t.id === id) ?? termsOf(s)[0]
+
+/** School with only term `id`'s parts and scores. */
+export function termView(s: School, id: string): School {
+  if (!s.terms?.length && id === MAIN_TERM) return s
+  return { ...s, gradeCats: s.gradeCats.filter((c) => termOf(c) === id), grades: s.grades.filter((g) => termOf(g) === id) }
+}
+
+const tag = <T extends { term?: string }>(x: T, id: string): T => {
+  if (id !== MAIN_TERM) return x.term === id ? x : { ...x, term: id }
+  if (x.term === undefined) return x
+  const { term: _, ...rest } = x
+  return rest as T
+}
+
+/** Makes a change to term `id` only: `fn` gets and returns that term's view (see termView). */
+export function inTerm(s: School, id: string, fn: (view: School) => School): School {
+  const view = termView(s, id)
+  const out = fn(view)
+  if (out === view) return s
+  if (view === s) return out
+  return {
+    ...out,
+    terms: s.terms,
+    gradeCats: [...s.gradeCats.filter((c) => termOf(c) !== id), ...out.gradeCats.map((c) => tag(c, id))],
+    grades: [...s.grades.filter((g) => termOf(g) !== id), ...out.grades.map((g) => tag(g, id))],
+  }
+}
+
+/** The subjects shown in term `id`: the ones picked for it, plus any with parts or scores in it. */
+export function termSubjects(s: School, id: string): string[] {
+  const view = termView(s, id)
+  const t = termsOf(s).find((x) => x.id === id)
+  if (!t?.subjects) return gradeSubjects(view)
+  const names: string[] = []
+  const add = (n: string) => !names.some((x) => same(x, n)) && names.push(findSubject(s, n)?.name ?? n)
+  for (const n of t.subjects) if (findSubject(s, n)) add(n)
+  for (const n of [...view.grades.map((g) => g.subject), ...view.gradeCats.map((c) => c.subject)]) add(n)
+  return names
+}
+
+/** Every term with its subjects written down (from the first time there's more than one, each keeps its own list). */
+function fixTerms(s: School): GradeTerm[] {
+  return termsOf(s).map((t) => (t.subjects ? t : { ...t, subjects: termSubjects(s, t.id) }))
+}
+
+/**
+ * Adds a term. It starts with no subjects, or with `from`'s subjects and how their grades are made up
+ * (the parts and weights, not the scores). Returns its id.
+ */
+export function addTerm(s: School, name: string, from?: string): { school: School; id: string } {
+  const id = uid()
+  const terms = fixTerms(s)
+  const src = from ? terms.find((t) => t.id === from) : undefined
+  const term: GradeTerm = {
+    id,
+    name: name.trim().slice(0, MAX_TERM) || `Term ${terms.length + 1}`,
+    createdAt: Date.now(),
+    subjects: src ? termSubjects(s, src.id) : [],
+  }
+  const cats = src ? termView(s, src.id).gradeCats.map((c) => tag({ ...c, id: uid(), at: undefined }, id)) : []
+  return { school: { ...s, terms: [...terms, term], gradeCats: [...s.gradeCats, ...cats.map(({ at: _, ...c }) => c)] }, id }
+}
+
+export function renameTerm(s: School, id: string, name: string): School {
+  const n = name.trim().slice(0, MAX_TERM)
+  if (!n) return s
+  return { ...s, terms: termsOf(s).map((t) => (t.id === id ? { ...t, name: n } : t)) }
+}
+
+/** Deletes a term with its parts and scores (never the last one). */
+export function removeTerm(s: School, id: string): School {
+  const terms = termsOf(s)
+  if (terms.length < 2 || !terms.some((t) => t.id === id)) return s
+  return {
+    ...s,
+    terms: terms.filter((t) => t.id !== id),
+    gradeCats: s.gradeCats.filter((c) => termOf(c) !== id),
+    grades: s.grades.filter((g) => termOf(g) !== id),
+  }
+}
+
+/** Shows or hides a subject in a term (one with scores or parts in it always shows). */
+export function setTermSubject(s: School, id: string, subject: string, on: boolean): School {
+  const base = on ? rememberSubject(s, subject) : s
+  const name = findSubject(base, subject)?.name ?? subject.trim().slice(0, MAX_SUBJECT)
+  const terms = fixTerms(base).map((t) => {
+    if (t.id !== id) return t
+    const list = (t.subjects ?? []).filter((n) => !same(n, name))
+    return { ...t, subjects: on ? [...list, name] : list }
+  })
+  return { ...base, terms }
+}
+
+/** How many parts and scores term `id` has. */
+export function termCounts(s: School, id: string) {
+  const v = termView(s, id)
+  return { scores: v.grades.length, subjects: termSubjects(s, id).length }
+}

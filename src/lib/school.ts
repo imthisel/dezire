@@ -62,7 +62,23 @@ export interface GradeCategory {
   weight: number
   /** Leave out this many of the lowest scores (0 = count them all) */
   drop?: number
+  /** The term (GradeTerm id) it belongs to; missing: the first term ('main') */
+  term?: string
   /** When it was last added or changed (for merging copies from different devices) */
+  at?: number
+}
+
+/**
+ * A term (semester, quarter…) on the Grades page: each has its own subjects, parts and scores, so a new one starts
+ * fresh while the old ones stay to look back on. Scores and parts with no `term` are in the first one, 'main'.
+ */
+export interface GradeTerm {
+  id: string
+  name: string
+  createdAt: number
+  /** The subjects shown in this term (more show up when they have scores in it). Missing: every subject. */
+  subjects?: string[]
+  /** When it was last added or changed here (for merging copies from different devices) */
   at?: number
 }
 
@@ -78,6 +94,8 @@ export interface Grade {
   /** "YYYY-MM-DD" */
   date: string
   createdAt: number
+  /** The term (GradeTerm id) it belongs to; missing: the first term ('main') */
+  term?: string
   /** When it was last added or changed (for merging copies from different devices) */
   at?: number
 }
@@ -89,8 +107,10 @@ export interface School {
   /** Grades page: how each subject's grade is made up, and the scores */
   gradeCats: GradeCategory[]
   grades: Grade[]
+  /** Grades page: the terms, in order. Missing: just the first one */
+  terms?: GradeTerm[]
   /**
-   * What was deleted and when ('t:<task id>', 'c:<column id>', 's:<subject name>', 'gc:<category id>', 'g:<grade id>'), so a device that still has an
+   * What was deleted and when ('t:<task id>', 'c:<column id>', 's:<subject name>', 'gc:<category id>', 'g:<grade id>', 'gt:<term id>'), so a device that still has an
    * old copy can't bring it back, and a device that missed an addition can't wipe it out.
    */
   deleted?: Record<string, number>
@@ -102,6 +122,7 @@ export const MAX_COLUMN = 32
 export const MAX_NOTES = 4000
 export const MAX_GRADE_TITLE = 80
 export const MAX_CATEGORY = 32
+export const MAX_TERM = 32
 
 export const DEFAULT_SCHOOL: School = {
   columns: [
@@ -169,6 +190,7 @@ export function shortDate(k: string) {
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
 const color = (v: unknown, fallback = 'slate') => (typeof v === 'string' && v in KIND_COLORS ? v : fallback)
 const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? { v } : null)
+const termId = (v: unknown) => (typeof v === 'string' && v && v !== 'main' ? { term: v.slice(0, 80) } : {})
 const num = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : null)
 
 /** Cleans up School from a backup file, the cloud or this browser. Anything missing gets its default. */
@@ -235,6 +257,7 @@ export function parseSchool(raw: unknown): School {
       name: str(x.name, MAX_CATEGORY).trim() || 'Untitled',
       weight: num(x.weight, 0, 1000) ?? 0,
       ...(drop ? { drop: Math.round(drop) } : {}),
+      ...termId(x.term),
       ...(at && { at: at.v }),
     })
   }
@@ -258,6 +281,21 @@ export function parseSchool(raw: unknown): School {
       max,
       date: typeof x.date === 'string' && isDate(x.date) ? x.date : todayKey(),
       createdAt: Number(x.createdAt) || Date.now(),
+      ...termId(x.term),
+      ...(at && { at: at.v }),
+    })
+  }
+  const terms: GradeTerm[] = []
+  for (const x of Array.isArray(r.terms) ? (r.terms as Record<string, unknown>[]) : []) {
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || terms.some((t) => t.id === x.id)) continue
+    const at = time(x.at)
+    const names: string[] = []
+    if (Array.isArray(x.subjects)) for (const n of x.subjects) if (typeof n === 'string' && n.trim() && !names.some((m) => same(m, n))) names.push(n.trim().slice(0, MAX_SUBJECT))
+    terms.push({
+      id: x.id.slice(0, 80),
+      name: str(x.name, MAX_TERM).trim() || 'Term',
+      createdAt: Number(x.createdAt) || 0,
+      ...(Array.isArray(x.subjects) && { subjects: names }),
       ...(at && { at: at.v }),
     })
   }
@@ -265,10 +303,10 @@ export function parseSchool(raw: unknown): School {
   if (r.deleted && typeof r.deleted === 'object') {
     for (const [k, v] of Object.entries(r.deleted as Record<string, unknown>)) {
       const t = time(v)
-      if (t && /^(t|c|s|g|gc):/.test(k)) deleted[k] = t.v
+      if (t && /^(t|c|s|g|gc|gt):/.test(k)) deleted[k] = t.v
     }
   }
-  return { columns, tasks, subjects, gradeCats, grades, ...(Object.keys(deleted).length ? { deleted } : {}) }
+  return { columns, tasks, subjects, gradeCats, grades, ...(terms.length && { terms }), ...(Object.keys(deleted).length ? { deleted } : {}) }
 }
 
 // ---- Keeping copies from different devices in step ----
@@ -283,14 +321,16 @@ const columnKey = (c: SchoolColumn) => `c:${c.id}`
 const subjectKey = (x: SchoolSubject) => `s:${x.name.trim().toLowerCase()}`
 const catKey = (c: GradeCategory) => `gc:${c.id}`
 const gradeKey = (g: Grade) => `g:${g.id}`
+const termKey = (t: GradeTerm) => `gt:${t.id}`
 
 const sameTask = (a: SchoolTask, b: SchoolTask) =>
   a.subject === b.subject && a.title === b.title && a.due === b.due && a.notes === b.notes && a.column === b.column && a.doneAt === b.doneAt && a.from === b.from && a.createdAt === b.createdAt
 const sameColumn = (a: SchoolColumn, b: SchoolColumn) => a.name === b.name && a.color === b.color && a.role === b.role
 const sameSubject = (a: SchoolSubject, b: SchoolSubject) => a.name === b.name && a.color === b.color && a.fav === b.fav && a.target === b.target
-const sameCat = (a: GradeCategory, b: GradeCategory) => a.subject === b.subject && a.name === b.name && a.weight === b.weight && a.drop === b.drop
+const sameCat = (a: GradeCategory, b: GradeCategory) => a.subject === b.subject && a.name === b.name && a.weight === b.weight && a.drop === b.drop && a.term === b.term
 const sameGrade = (a: Grade, b: Grade) =>
-  a.subject === b.subject && a.cat === b.cat && a.title === b.title && a.score === b.score && a.max === b.max && a.date === b.date && a.createdAt === b.createdAt
+  a.subject === b.subject && a.cat === b.cat && a.title === b.title && a.score === b.score && a.max === b.max && a.date === b.date && a.createdAt === b.createdAt && a.term === b.term
+const sameTerm = (a: GradeTerm, b: GradeTerm) => a.name === b.name && a.createdAt === b.createdAt && a.subjects?.join('\n') === b.subjects?.join('\n')
 
 /** Deletions are forgotten after this long (by then every device has long caught up). */
 const KEEP_DELETED = 180 * 86400000
@@ -352,8 +392,9 @@ export function stampSchool(prev: School, next: School, now = Date.now()): Schoo
   const subjects = stampList(prev.subjects, next.subjects, subjectKey, sameSubject, (x) => x.at, (x, at) => ({ ...x, at }), now, deleted)
   const gradeCats = stampList(prev.gradeCats, next.gradeCats, catKey, sameCat, (x) => x.at, (x, at) => ({ ...x, at }), now, deleted)
   const grades = stampList(prev.grades, next.grades, gradeKey, sameGrade, (x) => x.at, (x, at) => ({ ...x, at }), now, deleted)
-  if (!tasks.changed && !columns.changed && !subjects.changed && !gradeCats.changed && !grades.changed) return next
-  return { ...next, tasks: tasks.list, columns: columns.list, subjects: subjects.list, gradeCats: gradeCats.list, grades: grades.list, deleted }
+  const terms = stampList(prev.terms ?? [], next.terms ?? [], termKey, sameTerm, (x) => x.at, (x, at) => ({ ...x, at }), now, deleted)
+  if (!tasks.changed && !columns.changed && !subjects.changed && !gradeCats.changed && !grades.changed && !terms.changed) return next
+  return { ...next, tasks: tasks.list, columns: columns.list, subjects: subjects.list, gradeCats: gradeCats.list, grades: grades.list, ...(terms.list.length && { terms: terms.list }), deleted }
 }
 
 function mergeList<T>(local: T[], remote: T[], key: (x: T) => string, stamp: (x: T) => number, has: (x: T) => boolean, deleted: Record<string, number>) {
@@ -388,6 +429,7 @@ export function mergeSchool(local: School, remote: School, now = Date.now()): Sc
   const gradeStamp = (g: Grade) => g.at ?? g.createdAt ?? 0
   const gradeCats = mergeList(local.gradeCats, remote.gradeCats, catKey, (c) => c.at ?? 0, () => true, deleted)
   const grades = mergeList(local.grades, remote.grades, gradeKey, gradeStamp, () => true, deleted)
+  const terms = mergeList(local.terms ?? [], remote.terms ?? [], termKey, (t) => t.at ?? 0, () => true, deleted)
   // Tidy the list of deletions: old ones, and ones for things added back since.
   const alive = new Map<string, number>([
     ...tasks.map((t) => [taskKey(t), taskStamp(t)] as const),
@@ -395,9 +437,10 @@ export function mergeSchool(local: School, remote: School, now = Date.now()): Sc
     ...subjects.map((x) => [subjectKey(x), x.at ?? 0] as const),
     ...gradeCats.map((c) => [catKey(c), c.at ?? 0] as const),
     ...grades.map((g) => [gradeKey(g), gradeStamp(g)] as const),
+    ...terms.map((t) => [termKey(t), t.at ?? 0] as const),
   ])
   for (const [k, v] of Object.entries(deleted)) if (now - v > KEEP_DELETED || (alive.get(k) ?? -1) >= v) delete deleted[k]
-  return parseSchool({ columns, tasks, subjects, gradeCats, grades, deleted })
+  return parseSchool({ columns, tasks, subjects, gradeCats, grades, terms, deleted })
 }
 
 // ---- Changes (each returns a new School, or the same one when nothing changes) ----
@@ -429,7 +472,11 @@ export function updateSubject(s: School, name: string, patch: Partial<SchoolSubj
   // Its grades and how they're weighted follow the new name too.
   const gradeCats = renamed ? base.gradeCats.map((c) => (same(c.subject, name) ? { ...c, subject: to } : c)) : base.gradeCats
   const grades = renamed ? base.grades.map((g) => (same(g.subject, name) ? { ...g, subject: to } : g)) : base.grades
-  return { ...base, subjects, tasks, gradeCats, grades }
+  // So do the terms it's in.
+  const terms = renamed && base.terms
+    ? base.terms.map((t) => (t.subjects?.some((n) => same(n, name)) ? { ...t, subjects: uniq(t.subjects.map((n) => (same(n, name) ? to : n))) } : t))
+    : base.terms
+  return { ...base, subjects, tasks, gradeCats, grades, ...(terms && { terms }) }
 }
 
 /** Forgets a subject (its tasks keep their subject's name, so it comes back if they're edited). */

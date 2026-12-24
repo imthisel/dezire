@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Award, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Crosshair, Layers, ListPlus, Pencil, Plus, Sparkles, Target,
+  AlertTriangle, ArrowDown, ArrowUp, Award, BookOpen, CalendarRange, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Crosshair, Layers, ListPlus, Pencil, Plus, Sparkles, Target,
   Trash2, TrendingUp, X,
 } from 'lucide-react'
 import { useDragId, useSortable } from '../sortable'
@@ -10,9 +10,10 @@ import { addDays, todayKey } from '../lib/expenses'
 import { KIND_COLORS } from '../lib/meta'
 import { MAX_CATEGORY, MAX_GRADE_TITLE, findSubject, shortDate, type Grade, type School as SchoolData } from '../lib/school'
 import {
-  TEMPLATES, addCategory, addGrade, clearSubjectGrades, fmtPct, gradeSubjects, history, moveCategory, moveCategoryTo, needed, nextTitle, overallAverage, parseScore, percent,
-  removeCategory, removeGrades, report, scoreInput, scoreText, setCategories, setTarget, targetOf, updateCategory, updateGrade, type CatReport, type SubjectReport,
+  TEMPLATES, addCategory, addGrade, clearSubjectGrades, fmtPct, history, moveCategory, moveCategoryTo, needed, nextTitle, overallAverage, parseScore, percent,
+  removeCategory, removeGrades, report, scoreInput, scoreText, setCategories, setTarget, targetOf, termSubjects, termView, termsOf, updateCategory, updateGrade, type CatReport, type SubjectReport,
 } from '../lib/grades'
+import { TermBar, TermSubjectsModal, TermsModal, changeTerm, useTerm } from './GradeTerms'
 import { card } from './Dashboard'
 import { SubjectsModal } from './SchoolSubjects'
 import { toast } from '../toast'
@@ -55,7 +56,10 @@ const input =
 const ghostBtn = 'inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-sm text-zinc-300 transition hover:bg-white/5 hover:text-white'
 const iconBtn = 'grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/[0.07] hover:text-white disabled:opacity-30 disabled:hover:bg-transparent'
 
-const change = (fn: (s: SchoolData) => SchoolData) => useStore.getState().changeSchool(fn)
+/** Changes the open term (see GradeTerms). */
+const change = changeTerm
+/** Puts the whole of School back as it was (Undo). */
+const restore = (before: SchoolData) => useStore.getState().changeSchool(() => before)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 // ---- Remembered on this device ----
@@ -79,11 +83,19 @@ function savePick(name: string) {
 // ---- The page ----
 
 export function Grades() {
-  const school = useStore((s) => s.school)
-  const subjects = useMemo(() => gradeSubjects(school), [school])
+  const all = useStore((s) => s.school)
+  const [term] = useTerm()
+  const manyTerms = termsOf(all).length > 1
+  // Everything below works on the open term only.
+  const school = useMemo(() => termView(all, term.id), [all, term.id])
+  const subjects = useMemo(() => termSubjects(all, term.id), [all, term.id])
   const reports = useMemo(() => new Map(subjects.map((n) => [n.toLowerCase(), report(school, n)])), [school, subjects])
   const [pick, setPick] = useState<string | null>(readPick)
   const [managing, setManaging] = useState(false)
+  const [termsOpen, setTermsOpen] = useState(false)
+  const [picking, setPicking] = useState(false)
+  // With more than one term, adding a subject means picking it for this term.
+  const addSubjects = () => (manyTerms ? setPicking(true) : setManaging(true))
   const scoreBox = useRef<HTMLInputElement>(null)
 
   // The subject shown: the one picked last (if it's still here), else the first with scores, else the first.
@@ -114,7 +126,7 @@ export function Grades() {
   }, [])
 
   const stats = useMemo(() => {
-    const overall = overallAverage(school)
+    const overall = overallAverage(school, subjects)
     let withTarget = 0
     let onTarget = 0
     let best: { name: string; value: number } | null = null
@@ -145,9 +157,14 @@ export function Grades() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Grades</h2>
-            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">Your scores and averages, by subject.</p>
+            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">{manyTerms ? `${term.name} · your scores and averages, by subject.` : 'Your scores and averages, by subject.'}</p>
           </div>
-          <button onClick={() => setManaging(true)} title="Your subjects" className={`${ghostBtn} h-10 shrink-0`}>
+          {!manyTerms && (
+            <button onClick={() => setTermsOpen(true)} title="Terms: start a new term, keep the old ones" className={`${ghostBtn} h-10 shrink-0`}>
+              <CalendarRange className="h-4 w-4" /> <span className="hidden sm:inline">Terms</span>
+            </button>
+          )}
+          <button onClick={addSubjects} title={manyTerms ? `Subjects in ${term.name}` : 'Your subjects'} className={`${ghostBtn} h-10 shrink-0`}>
             <BookOpen className="h-4 w-4" /> <span className="hidden sm:inline">Subjects</span>
           </button>
           {current && (
@@ -160,6 +177,8 @@ export function Grades() {
             </button>
           )}
         </div>
+
+        <TermBar onManage={() => setTermsOpen(true)} />
 
         {subjects.length > 0 && (
           <div className="relative mt-4 grid grid-cols-4 gap-1.5 sm:mt-5 sm:gap-3">
@@ -177,15 +196,17 @@ export function Grades() {
       </section>
 
       {subjects.length === 0 ? (
-        <Welcome onSubjects={() => setManaging(true)} />
+        <Welcome onSubjects={addSubjects} />
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start xl:grid-cols-[19rem_minmax(0,1fr)]">
-          <SubjectRail school={school} subjects={subjects} reports={reports} current={current} onPick={choose} onAdd={() => setManaging(true)} />
+          <SubjectRail school={school} subjects={subjects} reports={reports} current={current} onPick={choose} onAdd={addSubjects} />
           {current && <SubjectDetail key={current.toLowerCase()} school={school} subject={current} r={reports.get(current.toLowerCase())!} scoreBox={scoreBox} />}
         </div>
       )}
 
       {managing && <SubjectsModal onClose={() => setManaging(false)} />}
+      {termsOpen && <TermsModal onClose={() => setTermsOpen(false)} />}
+      {picking && <TermSubjectsModal onClose={() => setPicking(false)} onManageAll={() => (setPicking(false), setManaging(true))} />}
     </div>
   )
 }
@@ -912,7 +933,7 @@ function CategoryRow({ c, index, all, drag }: { c: CatReport; index: number; all
           ? `Deleted “${c.cat.name}”. Its ${plural(c.grades.length, 'score')} moved to “${moveTo.name}”.`
           : `Deleted “${c.cat.name}” and its ${plural(c.grades.length, 'score')}.`
         : `Deleted “${c.cat.name}”.`,
-      () => change(() => before),
+      () => restore(before),
     )
   }
   const field =
@@ -1249,7 +1270,7 @@ function DangerZone({ subject, r }: { subject: string; r: SubjectReport }) {
               const before = useStore.getState().school
               change((s) => clearSubjectGrades(s, subject))
               setSure(false)
-              toast.undo(`Cleared the grades for ${subject}.`, () => change(() => before))
+              toast.undo(`Cleared the grades for ${subject}.`, () => restore(before))
             }}
             className="h-8 rounded-lg bg-red-500/80 px-2.5 font-semibold text-white transition hover:bg-red-500"
           >

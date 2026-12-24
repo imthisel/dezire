@@ -12,7 +12,7 @@ import { openSettings } from '../settingsNav'
 import { todayKey } from '../lib/expenses'
 import { happensOn, isDoneOn, isEvent } from '../lib/tasks'
 import { daysBetween } from '../lib/school'
-import { overallAverage } from '../lib/grades'
+import { openTermAverage } from './GradeTerms'
 import { walletState } from '../lib/wallet'
 import { useSortable } from '../sortable'
 import { DEFAULT_PREFS, moveSideBlock, type NavId, type SideBlock } from '../lib/prefs'
@@ -93,7 +93,7 @@ export function Sidebar() {
     .map(Number)
   // Grades: the average across subjects (rounded, so it only redraws on a real change).
   const gradeAvg = useStore((s) => {
-    const a = overallAverage(s.school)
+    const a = openTermAverage(s)
     return a === null ? null : Math.round(a)
   })
   // Money on hand, live (null until it's set up).
