@@ -34,6 +34,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { moveIn, useDragId, useSortable } from '../../sortable'
+import { DropLine, Grip } from '../DropLine'
 import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { card } from '../Dashboard'
@@ -1216,6 +1218,12 @@ function OwnSections({ day, d, tpl, setTpl, edit, phone, off }: { day: string; d
     ;[next[i], next[i + by]] = [next[i + by], next[i]]
     setSections(next)
   }
+  // Hold a section's grip and drag it to put it anywhere among your sections.
+  const drag = useDragId()
+  const moveTo = (id: string, to: number) => {
+    const ids = moveIn(sections.map((x) => x.id), id, to)
+    setSections(ids.map((x) => sections.find((y) => y.id === x)!))
+  }
 
   return (
     <>
@@ -1232,6 +1240,7 @@ function OwnSections({ day, d, tpl, setTpl, edit, phone, off }: { day: string; d
           onChange={(v) => setContent(sec.id, v)}
           onSection={(next) => setSections(sections.map((x) => (x.id === sec.id ? next : x)))}
           onMove={(by) => move(i, by)}
+          sortable={{ index: i, ids: () => sections.map((x) => x.id), drag, onMove: moveTo }}
           first={i === 0}
           last={i === sections.length - 1}
           onRemove={() => remove(sec)}
@@ -1245,7 +1254,7 @@ function OwnSections({ day, d, tpl, setTpl, edit, phone, off }: { day: string; d
 /** Text of a heading (they're kept with their formatting). */
 const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() || 'Section'
 
-function OwnSection({ sec, day, value, phone, off, focus, onFocused, onChange, onSection, onMove, first, last, onRemove }: {
+function OwnSection({ sec, day, value, phone, off, focus, onFocused, onChange, onSection, onMove, sortable, first, last, onRemove }: {
   sec: Section
   day: string
   value: CheckItem[] | string | undefined
@@ -1256,10 +1265,12 @@ function OwnSection({ sec, day, value, phone, off, focus, onFocused, onChange, o
   onChange: (v: CheckItem[] | string) => void
   onSection: (s: Section) => void
   onMove: (by: -1 | 1) => void
+  sortable: { index: number; ids: () => string[]; drag: ReturnType<typeof useDragId>; onMove: (id: string, to: number) => void }
   first: boolean
   last: boolean
   onRemove: () => void
 }) {
+  const sort = useSortable({ id: sec.id, index: sortable.index, ids: sortable.ids, ...sortable.drag, onMove: sortable.onMove })
   const look = KIND_LOOK[sec.kind]
   const id = `journal-own-${sec.id}`
   const items = Array.isArray(value) ? value : []
@@ -1276,11 +1287,12 @@ function OwnSection({ sec, day, value, phone, off, focus, onFocused, onChange, o
   }, [focus])
 
   return (
-    <Card id={id} off={off} icon={look.icon} tint={look.tint}>
+    <Card id={id} off={off} icon={look.icon} tint={look.tint} sort={sort}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <Title value={sec.title} onChange={(title) => onSection({ ...sec, title })} fallback={look.label} size="lg" />
         </div>
+        <Grip grip={sort.handle('section')} label={`Move ${plain(sec.title)}`} />
         <SectionMenu sec={sec} first={first} last={last} onSection={onSection} onMove={onMove} onRemove={onRemove} />
       </div>
       <div className="mt-3" data-write>
@@ -1454,10 +1466,11 @@ function AddSection({ onAdd }: { onAdd: (kind: SectionKind, name: string) => voi
   )
 }
 
-function Card({ id, icon: Icon, tint, fill, off, children }: { id: string; icon: LucideIcon; tint: string; fill?: boolean; /** Not the section showing (phones) */ off?: boolean; children: ReactNode }) {
+function Card({ id, icon: Icon, tint, fill, off, sort, children }: { id: string; icon: LucideIcon; tint: string; fill?: boolean; /** Not the section showing (phones) */ off?: boolean; /** One of your own sections, which can be dragged into another place */ sort?: ReturnType<typeof useSortable>; children: ReactNode }) {
   return (
     <section
       id={id}
+      {...sort?.zone}
       // A click anywhere empty in a section puts you in its writing area (the nearest one), ready to write.
       onClick={(e) => {
         const t = e.target as HTMLElement
@@ -1466,8 +1479,9 @@ function Card({ id, icon: Icon, tint, fill, off, children }: { id: string; icon:
         const area = (t.closest('[data-write]') ?? e.currentTarget).querySelector<HTMLElement>('[data-rich="block"]')
         if (area) focusEnd(area)
       }}
-      className={`${card} scroll-mt-20 p-4 sm:p-6 lg:p-8 ${off ? 'hidden' : fill ? 'flex flex-col' : ''}`}
+      className={`${card} scroll-mt-20 p-4 sm:p-6 lg:p-8 ${off ? 'hidden' : fill ? 'flex flex-col' : ''} ${sort ? 'relative' : ''} ${sort?.dragging ? 'opacity-40' : ''}`}
     >
+      {sort && <DropLine at={sort.dropAt} />}
       <div className={`flex gap-3 ${fill ? 'flex-1' : ''}`}>
         {/* Phones: the tab says it already, and the writing gets the full width */}
         <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br max-sm:hidden ${tint} text-white shadow-sm`}>

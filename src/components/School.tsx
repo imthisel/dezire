@@ -4,6 +4,8 @@ import {
   AlarmClock, ArrowDownUp, ArrowLeft, ArrowRight, BookOpen, CalendarClock, CalendarDays, Check, CheckCheck, ChevronDown, Columns3, GraduationCap,
   GripVertical, List, MoreHorizontal, MousePointerClick, Plus, RotateCcw, Search, Settings2, StickyNote, Trash2, X,
 } from 'lucide-react'
+import { useDragId, useSortable } from '../sortable'
+import { DropLine, Grip } from './DropLine'
 import { useStore } from '../store'
 import { quietly } from '../history'
 import { addDays, todayKey } from '../lib/expenses'
@@ -390,6 +392,8 @@ function ordered(list: SchoolTask[], role: ColumnRole, sort: Sort) {
 function Board({ school, tasks, today, sort, filtering }: { school: SchoolData; tasks: SchoolTask[]; today: string; sort: Sort; filtering: boolean }) {
   const [dragId, setDragId] = useState<string | null>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
+  // Columns are dragged on their own (by the grip in their header), apart from the tasks in them.
+  const colDrag = useDragId()
   const byColumn = useMemo(() => {
     const m = new Map<string, SchoolTask[]>()
     for (const c of school.columns) m.set(c.id, [])
@@ -433,6 +437,7 @@ function Board({ school, tasks, today, sort, filtering }: { school: SchoolData; 
             drop={drop?.column === c.id ? drop : null}
             setDrop={setDrop}
             onDrop={onDrop}
+            colDrag={colDrag}
           />
         ))}
         <AddColumn school={school} />
@@ -441,7 +446,7 @@ function Board({ school, tasks, today, sort, filtering }: { school: SchoolData; 
   )
 }
 
-function Column({ school, column: c, index, tasks, total, today, sort, filtering, dragId, setDragId, drop, setDrop, onDrop }: {
+function Column({ school, column: c, index, tasks, total, today, sort, filtering, dragId, setDragId, drop, setDrop, onDrop, colDrag }: {
   school: SchoolData
   column: SchoolColumn
   index: number
@@ -455,8 +460,18 @@ function Column({ school, column: c, index, tasks, total, today, sort, filtering
   drop: Drop | null
   setDrop: (d: Drop | null) => void
   onDrop: (column: string, before: string | null) => void
+  colDrag: ReturnType<typeof useDragId>
 }) {
   const [renaming, setRenaming] = useState(false)
+  // Hold a column's grip and drag it left or right to put it anywhere on the board.
+  const colSort = useSortable({
+    id: c.id,
+    index,
+    ids: () => useStore.getState().school.columns.map((x) => x.id),
+    ...colDrag,
+    onMove: (id, to) => useStore.getState().changeSchool((s) => moveColumn(s, id, to)),
+    axis: 'x',
+  })
   const [limit, setLimit] = useState(12)
   const body = useRef<HTMLDivElement>(null)
   const look = tint(c)
@@ -496,14 +511,22 @@ function Column({ school, column: c, index, tasks, total, today, sort, filtering
   return (
     <section
       aria-label={c.name}
-      {...zone}
+      onDragOver={(e) => (colSort.zone.onDragOver(e), zone.onDragOver(e))}
+      onDragLeave={(e) => (colSort.zone.onDragLeave(e), zone.onDragLeave(e))}
+      onDrop={(e) => (colSort.zone.onDrop(e), zone.onDrop(e))}
       style={{ scrollSnapAlign: 'start' }}
-      className={`flex w-[82vw] max-w-[19rem] shrink-0 flex-col rounded-2xl border p-2 transition-colors sm:w-72 ${look.col} ${
+      className={`relative flex w-[82vw] max-w-[19rem] shrink-0 flex-col rounded-2xl border p-2 transition-colors sm:w-72 ${colSort.dragging ? 'opacity-40' : ''} ${look.col} ${
         draggingHere ? 'border-indigo-400/40 ring-2 ring-indigo-400/20' : 'border-white/[0.05]'
       }`}
     >
+      <DropLine at={colSort.dropAt} axis="x" />
       {/* Header */}
       <div className="group/col flex items-center gap-2 px-1 pb-2 pt-0.5">
+        {!renaming && (
+          <span className="-ml-1 -mr-1.5">
+            <Grip grip={colSort.handle('section')} label={`Move the ${c.name} column`} small />
+          </span>
+        )}
         {renaming ? (
           <RenameBox
             value={c.name}

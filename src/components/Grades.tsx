@@ -3,12 +3,14 @@ import {
   AlertTriangle, ArrowDown, ArrowUp, Award, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Crosshair, Layers, ListPlus, Pencil, Plus, Sparkles, Target,
   Trash2, TrendingUp, X,
 } from 'lucide-react'
+import { useDragId, useSortable } from '../sortable'
+import { DropLine, Grip } from './DropLine'
 import { useStore } from '../store'
 import { addDays, todayKey } from '../lib/expenses'
 import { KIND_COLORS } from '../lib/meta'
 import { MAX_CATEGORY, MAX_GRADE_TITLE, findSubject, shortDate, type Grade, type School as SchoolData } from '../lib/school'
 import {
-  TEMPLATES, addCategory, addGrade, clearSubjectGrades, fmtPct, gradeSubjects, history, moveCategory, needed, nextTitle, overallAverage, parseScore, percent,
+  TEMPLATES, addCategory, addGrade, clearSubjectGrades, fmtPct, gradeSubjects, history, moveCategory, moveCategoryTo, needed, nextTitle, overallAverage, parseScore, percent,
   removeCategory, removeGrades, report, scoreInput, scoreText, setCategories, setTarget, targetOf, updateCategory, updateGrade, type CatReport, type SubjectReport,
 } from '../lib/grades'
 import { card } from './Dashboard'
@@ -747,6 +749,7 @@ function QuickAdd({ school, subject, r, scoreBox, onAdded }: {
 // ---- How it's graded ----
 
 function Breakdown({ subject, r }: { subject: string; r: SubjectReport }) {
+  const catDrag = useDragId()
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState(r.cats.length === 0 || r.weightTotal !== 100)
   const total = r.weightTotal
@@ -806,7 +809,7 @@ function Breakdown({ subject, r }: { subject: string; r: SubjectReport }) {
                 </div>
                 <ul className="space-y-2">
                   {r.cats.map((c, i) => (
-                    <CategoryRow key={c.cat.id} c={c} index={i} all={r.cats} />
+                    <CategoryRow key={c.cat.id} c={c} index={i} all={r.cats} drag={catDrag} />
                   ))}
                 </ul>
               </>
@@ -878,7 +881,9 @@ function Templates({ subject, onCustom }: { subject: string; onCustom: () => voi
   )
 }
 
-function CategoryRow({ c, index, all }: { c: CatReport; index: number; all: CatReport[] }) {
+function CategoryRow({ c, index, all, drag }: { c: CatReport; index: number; all: CatReport[]; drag: ReturnType<typeof useDragId> }) {
+  // Hold the grip and drag to put this part anywhere in the list.
+  const sort = useSortable({ id: c.cat.id, index, ids: () => all.map((x) => x.cat.id), ...drag, onMove: (id, to) => change((s) => moveCategoryTo(s, id, to)) })
   const [name, setName] = useState(c.cat.name)
   const [weight, setWeight] = useState(String(c.cat.weight))
   const [sure, setSure] = useState(false)
@@ -914,7 +919,8 @@ function CategoryRow({ c, index, all }: { c: CatReport; index: number; all: CatR
     'h-10 w-full rounded-lg border border-white/10 bg-black/30 px-2.5 text-base text-zinc-100 outline-none transition hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:h-9 sm:text-sm'
 
   return (
-    <li className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-2">
+    <li {...sort.zone} className={`relative rounded-xl border border-white/[0.06] bg-white/[0.02] p-2 ${sort.dragging ? 'opacity-40' : ''}`}>
+      <DropLine at={sort.dropAt} />
       <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_4.5rem_5.5rem]">
         <label className="relative">
           <span className="sr-only">Name of this part</span>
@@ -963,6 +969,7 @@ function CategoryRow({ c, index, all }: { c: CatReport; index: number; all: CatR
           <span className="text-xs text-zinc-500 sm:hidden">avg</span>
         </span>
         <span className="ml-auto flex items-center justify-end gap-0.5 sm:ml-0">
+          <Grip grip={sort.handle('li')} label={`Move ${c.cat.name}`} />
           <button onClick={() => change((s) => moveCategory(s, c.cat.id, -1))} disabled={index === 0} aria-label={`Move ${c.cat.name} up`} className={iconBtn}>
             <ArrowUp className="h-3.5 w-3.5" />
           </button>

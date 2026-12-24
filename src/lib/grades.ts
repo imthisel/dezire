@@ -274,6 +274,21 @@ export function moveCategory(s: School, id: string, by: -1 | 1): School {
   return { ...s, gradeCats: list }
 }
 
+/** Moves a part to position `to` among its subject's parts (the other subjects' parts stay where they are). */
+export function moveCategoryTo(s: School, id: string, to: number): School {
+  const c = s.gradeCats.find((x) => x.id === id)
+  if (!c) return s
+  const mine = subjectCats(s, c.subject)
+  const from = mine.indexOf(c)
+  const at = Math.max(0, Math.min(mine.length - 1, to))
+  if (from < 0 || from === at) return s
+  const order = [...mine]
+  order.splice(at, 0, ...order.splice(from, 1))
+  // The subject's parts keep the same places in the whole list, filled in the new order.
+  let n = 0
+  return { ...s, gradeCats: s.gradeCats.map((x) => (x.subject === c.subject && mine.includes(x) ? order[n++] : x)) }
+}
+
 /** Deletes a part. Its scores move to part `to`, or are deleted with it when `to` is null. */
 export function removeCategory(s: School, id: string, to: string | null): School {
   return {

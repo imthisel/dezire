@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, MapPin, Pencil, Plus, RotateCcw, Star, Tags, Trash2, X } from 'lucide-react'
+import { useDragId, useSortable } from '../sortable'
+import { DropLine } from './DropLine'
 import { useStore } from '../store'
 import { useExpenseCats, useHistory } from '../expenseHooks'
 import { DEFAULT_EXPENSE_CATS, EXPENSE_ICONS, MAX_CAT_NAME, MAX_ITEM_NAME, MAX_PLACE_NAME, catColor, catIcon } from '../lib/expenses'
@@ -67,6 +69,7 @@ export function ExpenseSettings({ tab: startTab = 'categories', onClose }: { tab
 function Categories() {
   const cats = useExpenseCats()
   const expenses = useStore((s) => s.expenses)
+  const drag = useDragId()
   const [openId, setOpenId] = useState<string | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -93,6 +96,7 @@ function Categories() {
         {cats.map((c, i) => (
           <CatRow
             key={c.id}
+            drag={drag}
             cat={c}
             index={i}
             total={cats.length}
@@ -150,15 +154,18 @@ function Categories() {
   )
 }
 
-function CatRow({ cat, index, total, count, open, fresh, onToggle }: { cat: ExpenseCategory; index: number; total: number; count: number; open: boolean; fresh: boolean; onToggle: () => void }) {
+function CatRow({ cat, index, total, count, open, fresh, onToggle, drag }: { cat: ExpenseCategory; index: number; total: number; count: number; open: boolean; fresh: boolean; onToggle: () => void; drag: ReturnType<typeof useDragId> }) {
   const { updateExpenseCat, moveExpenseCat } = useStore.getState()
+  // Hold and drag the row to put it anywhere in the list (the arrows inside still work too).
+  const sort = useSortable({ id: cat.id, index, ids: () => useStore.getState().expenseCats.map((c) => c.id), ...drag, onMove: moveExpenseCat })
   const Icon = catIcon(cat)
   const c = catColor(cat)
   const [label, setLabel] = useState(cat.label)
 
   return (
-    <li className={`rounded-2xl border transition ${open ? 'border-white/15 bg-white/[0.04]' : 'border-white/[0.08] bg-white/[0.02] hover:border-white/15'}`}>
-      <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 p-2.5 text-left">
+    <li {...sort.zone} className={`relative rounded-2xl border transition ${sort.dragging ? 'opacity-40' : ''} ${open ? 'border-white/15 bg-white/[0.04]' : 'border-white/[0.08] bg-white/[0.02] hover:border-white/15'}`}>
+      <DropLine at={sort.dropAt} />
+      <button {...sort.handle('li')} onClick={onToggle} aria-expanded={open} title="Drag to move" className="flex w-full cursor-grab items-center gap-3 p-2.5 text-left active:cursor-grabbing">
         <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${c.soft} ${c.text}`}>
           <Icon className="h-5 w-5" />
         </span>
