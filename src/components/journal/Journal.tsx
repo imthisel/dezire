@@ -1773,7 +1773,7 @@ function TimeField({ icon: Icon, label, value, onChange, compact }: { icon?: Luc
   const base = { h: h ?? (/sleep|nap/i.test(label) && !/woke/i.test(label) ? (/nap/i.test(label) ? 13 : 23) : 7), m: m ?? 0 }
   const set = (hh: number, mm: number) => onChange(`${pad(((hh % 24) + 24) % 24)}:${pad(mm)}`)
   const minutes = m !== null && m % 5 ? [...MINUTES, m].sort((a, b) => a - b) : MINUTES
-  const sel = 'h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-2 text-[15px] font-medium tabular-nums text-white outline-none transition hover:border-white/20 focus:border-indigo-400/50'
+  const sel = 'select-center h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-2 text-[15px] font-medium tabular-nums text-white outline-none transition hover:border-white/20 focus:border-indigo-400/50'
 
   return (
     // Phones: the buttons go up beside the label, so the time itself has the whole width.
