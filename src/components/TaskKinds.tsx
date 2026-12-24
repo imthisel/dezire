@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, ChevronDown, Plus, RotateCcw, Trash2 } from 'lucide
 import { useStore } from '../store'
 import { DEFAULT_TASK_KINDS, MAX_TASK_KIND_NAME, TASK_COLORS, TASK_ICONS, taskColor, taskIcon } from '../lib/tasks'
 import { Modal } from './Modal'
+import { Grip, SortItem } from './DropLine'
+import { useDragId } from '../sortable'
 import { toast } from '../toast'
 
 /** Rename, recolour, reorder, add and delete the kinds of tasks. */
@@ -11,6 +13,7 @@ export function TaskKinds({ onClose }: { onClose: () => void }) {
   const tasks = useStore((s) => s.tasks)
   const [open, setOpen] = useState<string | null>(null)
   const [name, setName] = useState('')
+  const drag = useDragId()
   const missing = DEFAULT_TASK_KINDS.filter((d) => !kinds.some((k) => k.id === d.id))
 
   function add() {
@@ -38,8 +41,19 @@ export function TaskKinds({ onClose }: { onClose: () => void }) {
           const isOpen = open === k.id
           const count = tasks.filter((t) => t.kind === k.id).length
           return (
-            <li key={k.id} className={`rounded-2xl border transition ${isOpen ? 'border-white/15 bg-white/[0.03]' : 'border-white/[0.07]'}`}>
-              <div className="flex items-center gap-2 p-2">
+            <SortItem
+              key={k.id}
+              id={k.id}
+              index={i}
+              ids={() => useStore.getState().taskKinds.map((x) => x.id)}
+              drag={drag}
+              onMove={(id, to) => useStore.getState().moveTaskKind(id, to)}
+              className={`rounded-2xl border transition ${isOpen ? 'border-white/15 bg-white/[0.03]' : 'border-white/[0.07]'}`}
+            >
+              {({ grip }) => (
+              <>
+              <div className="flex items-center gap-2 p-2 pl-1">
+                <Grip grip={grip} label={`Move ${k.label}`} />
                 <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${c.block}`}>
                   <Icon className={`h-4 w-4 ${c.text}`} />
                 </span>
@@ -115,7 +129,9 @@ export function TaskKinds({ onClose }: { onClose: () => void }) {
                   </div>
                 </div>
               )}
-            </li>
+              </>
+              )}
+            </SortItem>
           )
         })}
       </ul>

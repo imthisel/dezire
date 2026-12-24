@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import { useStore } from '../store'
 import { CopyModeModal, ModesModal } from './Modes'
 import { openTab, useTabBar } from './MobileNav'
-import { TAB_LOOK, editTabBar } from './TabBarEditor'
+import { TAB_LOOK, editTabBar, moveTab } from './TabBarEditor'
+import { DropLine } from './DropLine'
+import { useDragId, useSortable } from '../sortable'
+import type { TabId } from '../lib/prefs'
 
 /**
  * The phone's tab bar on bigger screens: a small dock at the bottom, centred on the page, with the same tabs
@@ -16,6 +19,8 @@ export function DeskDock() {
   const { tabs, isOn } = useTabBar()
   const [modal, setModal] = useState<null | 'needs' | 'copy'>(null)
   const shown = on && tabs.length > 0
+  // Hold a tab and drag it left or right to put it anywhere in the dock.
+  const drag = useDragId()
 
   useEffect(() => {
     if (!shown) return
@@ -54,8 +59,12 @@ export function DeskDock() {
               const name = t.name ?? t.label
               const current = isOn(id)
               return (
-                <button
+                <DockTab
                   key={id}
+                  id={id}
+                  index={i}
+                  tabs={tabs}
+                  drag={drag}
                   onClick={() => openTab(id, () => setModal('needs'))}
                   aria-current={current ? 'page' : undefined}
                   aria-label={name}
@@ -66,8 +75,8 @@ export function DeskDock() {
                 >
                   <t.icon className="h-[18px] w-[18px] shrink-0" strokeWidth={current ? 2.3 : 2} />
                   {current && <span className="animate-fade whitespace-nowrap">{name}</span>}
-                  {!current && <Tip label={name} keys={i < 9 ? `Alt ${i + 1}` : undefined} />}
-                </button>
+                  {!current && !drag.dragId && <Tip label={name} keys={i < 9 ? `Alt ${i + 1}` : undefined} />}
+                </DockTab>
               )
             })}
             <span aria-hidden className="mx-1 h-5 w-px bg-white/[0.08]" />
@@ -85,6 +94,22 @@ export function DeskDock() {
       {modal === 'needs' && <ModesModal startAdding="needs" onCopy={() => setModal('copy')} onClose={() => setModal(null)} />}
       {modal === 'copy' && <CopyModeModal onClose={() => setModal(null)} />}
     </>
+  )
+}
+
+/** One tab in the dock: a button that can also be held and dragged along the dock to move it. */
+function DockTab({ id, index, tabs, drag, className, children, ...rest }: {
+  id: TabId
+  index: number
+  tabs: TabId[]
+  drag: ReturnType<typeof useDragId>
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
+  const sort = useSortable({ id, index, ids: () => tabs, ...drag, onMove: (x, to) => moveTab(x, to, tabs), axis: 'x' })
+  return (
+    <button {...rest} {...sort.zone} {...sort.handle('button')} className={`${className} ${sort.dragging ? 'opacity-30' : ''}`}>
+      <DropLine at={sort.dropAt} axis="x" />
+      {children}
+    </button>
   )
 }
 

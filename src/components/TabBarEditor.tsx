@@ -3,6 +3,8 @@ import { Fragment, type ReactNode } from 'react'
 import { DEFAULT_PREFS, TAB_IDS, TAB_MAX, type NavId, type TabId } from '../lib/prefs'
 import { useStore } from '../store'
 import { Modal } from './Modal'
+import { DropLine } from './DropLine'
+import { moveIn, useDragId, useSortable } from '../sortable'
 
 /** How each tab looks. `label`: on the phone's bar, where room is short. `name`: everywhere else (the editor, the dock). */
 export const TAB_LOOK: Record<TabId, { label: string; name?: string; icon: LucideIcon; hint: string }> = {
@@ -33,6 +35,19 @@ export const editTabBar = () => window.dispatchEvent(new Event(EDIT_TABS_EVENT))
 const setTabs = (tabBar: TabId[]) => useStore.getState().setPrefs({ tabBar })
 
 /**
+ * Puts a tab at position `to` among `shown` (the tabs you can see, e.g. the dock leaves out hidden pages). Tabs that
+ * aren't shown keep their places in the tab bar.
+ */
+export function moveTab(id: string, to: number, shown: TabId[]) {
+  const tabBar = useStore.getState().prefs.tabBar
+  const order = moveIn(shown, id as TabId, to)
+  if (order === shown) return
+  const seen = new Set(shown)
+  let n = 0
+  setTabs(tabBar.map((t) => (seen.has(t) ? order[n++] : t)))
+}
+
+/**
  * Choosing the tab bar: a live copy of the phone's bar on top, then the tabs in it (move up / down, remove)
  * and every other page (add). As many as you like: a phone shows the first `TAB_MAX` (then More, which opens
  * everything else), the dock on computers shows them all. A line in the list marks where the phone's bar ends.
@@ -47,6 +62,7 @@ export function TabBarEditor() {
   const cut = visible.length > TAB_MAX ? visible[TAB_MAX] : null
   const others = TAB_IDS.filter((id) => !tabBar.includes(id))
   const isDefault = tabBar.join() === DEFAULT_PREFS.tabBar.join()
+  const drag = useDragId()
 
   const move = (i: number, d: -1 | 1) => {
     const next = [...tabBar]
@@ -79,6 +95,7 @@ export function TabBarEditor() {
                 )}
                 <PageRow
                   id={id}
+                  sort={{ index: i, ids: () => useStore.getState().prefs.tabBar, drag }}
                   note={isHidden(id) ? 'Hidden in Customize menu, so it isn’t shown' : undefined}
                   lead={
                     <RoundBtn label={`Remove ${TAB_LOOK[id].name ?? TAB_LOOK[id].label}`} cls="bg-rose-500 text-white" onClick={() => setTabs(tabBar.filter((x) => x !== id))}>
@@ -166,10 +183,19 @@ function PreviewTab({ icon: Icon, label, on }: { icon: LucideIcon; label: string
   )
 }
 
-function PageRow({ id, lead, note, dim, children }: { id: TabId; lead: ReactNode; note?: string; dim?: boolean; children?: ReactNode }) {
+type RowSort = { index: number; ids: () => string[]; drag: ReturnType<typeof useDragId> }
+const NO_DRAG: RowSort['drag'] = { dragId: null, setDragId: () => {} }
+
+/** One page in the list. With `sort`, hold and drag it to put it anywhere in the tab bar (the arrows still work too). */
+function PageRow({ id, lead, note, dim, sort, children }: { id: TabId; lead: ReactNode; note?: string; dim?: boolean; sort?: RowSort; children?: ReactNode }) {
   const t = TAB_LOOK[id]
+  const s = useSortable({ id, index: sort?.index ?? 0, ids: sort?.ids ?? (() => []), ...(sort?.drag ?? NO_DRAG), onMove: (x, to) => setTabs(moveIn(useStore.getState().prefs.tabBar, x as TabId, to)) })
   return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
+    <li
+      {...(sort ? { ...s.zone, ...s.handle('li'), title: 'Hold and drag to move' } : {})}
+      className={`relative flex items-center gap-3 px-3 py-2.5 ${sort ? 'cursor-grab active:cursor-grabbing' : ''} ${s.dragging ? 'opacity-40' : ''}`}
+    >
+      {sort && <DropLine at={s.dropAt} />}
       {lead}
       <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[0.05] ${dim ? 'text-zinc-600' : 'text-zinc-300'}`}>
         <t.icon className="h-4 w-4" />
