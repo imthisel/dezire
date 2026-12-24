@@ -19,6 +19,7 @@ import {
   Eraser,
   Eye,
   EyeOff,
+  Flag,
   Flame,
   Heart,
   Loader2,
@@ -40,7 +41,8 @@ import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { card } from '../Dashboard'
 import { toast } from '../../toast'
-import { OPEN_EVENT } from '../../nav'
+import { OPEN_EVENT, goTo } from '../../nav'
+import { enterKind } from '../Modes'
 import { useIsPhone } from '../../lib/useMedia'
 import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
@@ -1057,7 +1059,17 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
       </Card>
 
       <Card id="journal-goals" off={off('goals')} icon={Heart} tint="from-rose-400 to-pink-500">
-        <Title {...title('goals')} size="lg" />
+        <div className="flex items-center justify-between gap-3">
+          <Title {...title('goals')} size="lg" />
+          <button
+            type="button"
+            onClick={() => enterKind('wants') && goTo('goals')}
+            title="Open your yearly goals"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
+          >
+            <Flag className="h-3.5 w-3.5" /> Yearly goals <ChevronRight className="h-3 w-3" />
+          </button>
+        </div>
         <div className="mt-4 grid gap-5 sm:gap-6 lg:grid-cols-2 lg:gap-8 xl:grid-cols-4 xl:gap-5">
           <div data-write>
             <Title {...title('grateful')} size="h3" />
