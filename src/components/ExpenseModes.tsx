@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Check, Crown, Eraser, Layers, Pencil, Plus, Trash2, Wallet as WalletIcon } from 'lucide-react'
+import { Check, Crown, Eraser, Pencil, Plus, Trash2, Wallet as WalletIcon } from 'lucide-react'
 import { MAIN_BOOK, MAX_MODE_NAME, useFmt, useStore } from '../store'
 import { walletState } from '../lib/wallet'
 import type { Expense, ExpenseBook } from '../lib/types'
@@ -29,39 +29,6 @@ function useBooks() {
   })
 }
 
-/** The switcher under the Expenses title. It only shows once there's more than one mode. */
-export function ExpenseModeBar({ onManage }: { onManage: () => void }) {
-  const books = useStore((s) => s.books)
-  const bookId = useStore((s) => s.bookId)
-  if (books.length < 2) return null
-  return (
-    <div className="flex items-center gap-2">
-      <div role="tablist" aria-label="Expense mode" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-        {books.map((b) => {
-          const on = b.id === bookId
-          return (
-            <button
-              key={b.id}
-              role="tab"
-              aria-selected={on}
-              onClick={() => switchTo(b)}
-              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition active:scale-95 ${
-                on ? 'border-indigo-400/50 bg-indigo-500/15 text-white' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-white'
-              }`}
-            >
-              {b.id === MAIN_BOOK && <Crown className="h-3.5 w-3.5 text-amber-300/80" />}
-              <span className="max-w-[10rem] truncate">{b.name}</span>
-            </button>
-          )
-        })}
-      </div>
-      <button onClick={onManage} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-xs font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white">
-        <Layers className="h-3.5 w-3.5" /> Modes
-      </button>
-    </div>
-  )
-}
-
 function switchTo(b: ExpenseBook) {
   const s = useStore.getState()
   if (b.id === s.bookId) return
@@ -70,9 +37,9 @@ function switchTo(b: ExpenseBook) {
 }
 
 /** Lists the expense modes: open, rename or delete one, and make a new one. */
-export function ExpenseModesModal({ onClose }: { onClose: () => void }) {
+export function ExpenseModesModal({ onClose, startAdding }: { onClose: () => void; startAdding?: boolean }) {
   const books = useBooks()
-  const [adding, setAdding] = useState(books.length < 2)
+  const [adding, setAdding] = useState(startAdding || books.length < 2)
 
   function remove(b: (typeof books)[number]) {
     if (!confirm(`Delete the expense mode “${b.name}”? Its ${plural(b.expenses.length, 'expense')} and its wallets are deleted for good. Your other modes stay as they are.`)) return

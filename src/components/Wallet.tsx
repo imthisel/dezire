@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowRight, Banknote, ChevronDown, History, CreditCard, Landmark, Minus, PiggyBank, Plus, Receipt, Scale, Settings2, Smartphone,
-  Trash2, TrendingDown, TrendingUp, Wallet as WalletIcon, X,
+  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowRight, Banknote, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, History, CreditCard, Landmark, Minus, Pencil, PiggyBank, Plus,
+  Receipt, Scale, Settings2, Smartphone, Tags, Trash2, Wallet as WalletIcon, X,
 } from 'lucide-react'
 import { useAlt, useFmt, useStore } from '../store'
 import { addDays, dayLabel, todayKey } from '../lib/expenses'
 import { KIND_COLORS } from '../lib/meta'
 import {
   ACCOUNT_ICONS, MAX_ACCOUNT_NAME, MAX_WALLET_NOTE, STARTER_ACCOUNTS, STARTER_OUTS, STARTER_SOURCES, SUGGESTED_ACCOUNTS, addAccount, addEntry, dailySpend,
-  guessAccountIcon, pastNotes, removeAccount, removeEntry, restoreEntry, round, setAmounts, totalByDay, updateAccount, walletState, withTotals,
+  guessAccountIcon, pastNotes, removeAccount, removeEntry, renameNote, restoreEntry, round, setAmounts, updateAccount, updateEntry, walletState, withTotals,
   type AccountIcon, type Move, type WalletAccount, type WalletEntry, type WalletState,
 } from '../lib/wallet'
 import { card } from './Dashboard'
@@ -19,9 +19,12 @@ import { toast } from '../toast'
 import { BlurToggle, Blurred } from './Blur'
 import { useLinkSources } from './Spent'
 import { MONTHS_SHORT } from '../lib/time'
+import { ExpenseModesModal } from './ExpenseModes'
+import { moveIn, useDragId, useSortable } from '../sortable'
+import { DropLine, Grip } from './DropLine'
 
 type Mode = 'add' | 'out' | 'move' | 'set'
-export const openWallet = (mode: Mode, account?: string) => useStore.getState().openModal({ type: 'wallet', mode, account })
+export const openWallet = (mode: Mode, account?: string, editId?: string) => useStore.getState().openModal({ type: 'wallet', mode, account, editId })
 
 export const ICONS: Record<AccountIcon, typeof Plus> = { cash: Banknote, bank: Landmark, phone: Smartphone, card: CreditCard, piggy: PiggyBank, wallet: WalletIcon }
 export const colorOf = (a: { color: string }) => KIND_COLORS[a.color] ?? KIND_COLORS.slate
@@ -80,6 +83,7 @@ export function WalletCard() {
 /** Not set up yet: how much is in Cash, Bank, and anything else. */
 function Start() {
   const f = useFmt()
+  const modes = useStore((s) => s.books.length)
   const [rows, setRows] = useState(() => STARTER_ACCOUNTS.map((a, i) => ({ key: i, name: a.name, amount: null as number | null })))
   const nextKey = useRef(rows.length)
   const suggestions = SUGGESTED_ACCOUNTS.filter((n) => !rows.some((r) => r.name.trim().toLowerCase() === n.toLowerCase()))
@@ -108,11 +112,17 @@ function Start() {
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 shadow-lg shadow-emerald-500/20">
           <WalletIcon className="h-5 w-5 text-white" strokeWidth={2.4} />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold text-white">Your money</h3>
           <p className="text-sm text-zinc-400">How much is in each? Expenses come off it automatically.</p>
         </div>
+        {modes < 2 && <ModeSwitch compact />}
       </div>
+      {modes > 1 && (
+        <div className="relative mt-3">
+          <ModeSwitch />
+        </div>
+      )}
 
       <form
         onSubmit={(e) => {
@@ -170,368 +180,450 @@ function Start() {
   )
 }
 
-/** The account a move belongs to, for filters and "latest" lines (a move counts for both sides). */
+/** The account a move belongs to, for filters (a move counts for both sides). */
 const touches = (m: Move, id: string) => m.account === id || m.to === id
+
+// ---- Where money comes from ----
+
+/** The sources offered when adding money: your own list, or the starter ones until you change it. */
+export function useSources() {
+  const saved = useStore((s) => s.prefs.moneySources)
+  return saved ?? STARTER_SOURCES
+}
+const sourcesNow = () => useStore.getState().prefs.moneySources ?? STARTER_SOURCES
+const setSources = (list: string[]) => useStore.getState().setPrefs({ moneySources: list })
+const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** Keeps a source for next time (if it isn't in the list yet). */
+export function keepSource(name: string) {
+  const n = name.trim()
+  if (n && !sourcesNow().some((x) => sameText(x, n))) setSources([...sourcesNow(), n])
+}
+
+/** Renames a source in the list and on all money that came in from it, in every expense mode. */
+function renameSource(from: string, to: string) {
+  const n = to.trim()
+  if (!n || sameText(from, n) && from.trim() === n) return
+  const s = useStore.getState()
+  setSources(sourcesNow().filter((x) => !sameText(x, n) || sameText(x, from)).map((x) => (sameText(x, from) ? n : x)))
+  s.changeWallet((w) => renameNote(w, 'add', from, n))
+  let changed = false
+  const bookData = Object.fromEntries(
+    Object.entries(s.bookData).map(([id, d]) => {
+      const wallet = renameNote(d.wallet, 'add', from, n)
+      if (wallet !== d.wallet) changed = true
+      return [id, wallet === d.wallet ? d : { ...d, wallet }]
+    }),
+  )
+  if (changed) useStore.setState({ bookData })
+}
+
+// ---- Expense modes: each has its own money ----
+
+/** Switch expense modes with one tap, or start a new one. */
+function ModeSwitch({ compact }: { compact?: boolean }) {
+  const books = useStore((s) => s.books)
+  const bookId = useStore((s) => s.bookId)
+  const [open, setOpen] = useState<null | 'new' | 'manage'>(null)
+  const modal = open && <ExpenseModesModal startAdding={open === 'new'} onClose={() => setOpen(null)} />
+  if (compact)
+    return (
+      <>
+        <button onClick={() => setOpen('new')} title="A separate set of expenses and money, e.g. for a trip" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-zinc-500 transition hover:bg-white/5 hover:text-white">
+          <Plus className="h-3.5 w-3.5" /> Mode
+        </button>
+        {modal}
+      </>
+    )
+  return (
+    <div className="flex items-center gap-1.5">
+      <div role="tablist" aria-label="Expense mode" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+        {books.map((b) => {
+          const on = b.id === bookId
+          return (
+            <button
+              key={b.id}
+              role="tab"
+              aria-selected={on}
+              onClick={() => !on && useStore.getState().switchBook(b.id)}
+              className={`inline-flex h-8 shrink-0 items-center rounded-full border px-3 text-[13px] font-medium transition active:scale-95 ${
+                on ? 'border-emerald-400/40 bg-emerald-500/[0.12] text-white' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-white'
+              }`}
+            >
+              <span className="max-w-[9rem] truncate">{b.name}</span>
+            </button>
+          )
+        })}
+        <button onClick={() => setOpen('new')} aria-label="New expense mode" title="New expense mode" className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed border-white/15 px-2.5 text-[13px] font-medium text-zinc-500 transition hover:border-white/30 hover:text-zinc-200">
+          <Plus className="h-3.5 w-3.5" /> New
+        </button>
+      </div>
+      <button onClick={() => setOpen('manage')} aria-label="Rename or delete modes" title="Rename or delete modes" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/5 hover:text-white">
+        <Pencil className="h-3.5 w-3.5" />
+      </button>
+      {modal}
+    </div>
+  )
+}
+
+// ---- The card, set up ----
 
 function Tracker({ state, today }: { state: WalletState; today: string }) {
   const f = useFmt()
   const u = useAlt()
   const shown = useGlide(state.total)
+  const modes = useStore((s) => s.books.length)
   const [managing, setManaging] = useState(false)
+  const [panel, setPanel] = useState<null | 'in' | 'activity'>(null)
   const negative = state.total < 0
 
   const stats = useMemo(() => {
-    const spentToday = state.moves.reduce((n, m) => (m.kind === 'expense' && m.date === today ? n + m.amount : n), 0)
-    const perDay = dailySpend(state, today)
-    const lasts = perDay > 0 && state.total > 0 ? Math.floor(state.total / perDay) : null
-    // This month: what came in, what was spent, what was taken out.
     const monthStart = `${today.slice(0, 7)}-01`
-    let mIn = 0
-    let mSpent = 0
-    let mOut = 0
+    let inn = 0
+    let spent = 0
     for (const m of state.moves) {
       if (m.date < monthStart) continue
-      if (m.kind === 'add') mIn += m.amount
-      else if (m.kind === 'expense') mSpent += m.amount
-      else if (m.kind === 'out') mOut += m.amount
+      if (m.kind === 'add') inn += m.amount
+      else if (m.kind === 'expense') spent += m.amount
     }
-    // Each account's latest change (not counting its own count).
-    const latest = new Map<string, Move>()
-    for (const m of state.moves) {
-      if (m.kind === 'set') continue
-      if (m.account) latest.set(m.account, m)
-      if (m.to) latest.set(m.to, m)
-    }
-    return { spentToday, perDay, lasts, mIn: round(mIn), mSpent: round(mSpent), mOut: round(mOut), latest }
+    const perDay = dailySpend(state, today)
+    const lasts = perDay > 0 && state.total > 0 ? Math.floor(state.total / perDay) : null
+    return { inn: round(inn), spent: round(spent), perDay, lasts }
   }, [state, today])
 
-  const since = state.since === today ? 'today' : dayLabel(state.since, today).replace(/^\w+, /, '')
+  const month = MONTHS_SHORT[Number(today.slice(5, 7)) - 1]
 
   return (
     <section id="wallet" aria-label="Your money" className={`${card} group/blur relative overflow-hidden`}>
-      {/* Soft glow that turns red when you're below zero */}
-      <div aria-hidden className={`pointer-events-none absolute -right-20 -top-28 h-64 w-[28rem] rounded-full blur-3xl transition-colors duration-700 ${negative ? 'bg-rose-500/[0.12]' : 'bg-emerald-500/[0.12]'}`} />
-      <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-16 h-48 w-80 rounded-full bg-indigo-500/[0.07] blur-3xl" />
+      <div aria-hidden className={`pointer-events-none absolute -right-20 -top-28 h-56 w-96 rounded-full blur-3xl transition-colors duration-700 ${negative ? 'bg-rose-500/[0.1]' : 'bg-emerald-500/[0.09]'}`} />
 
-      <div className="relative grid gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br shadow-lg ${negative ? 'from-rose-400 to-orange-500 shadow-rose-500/20' : 'from-emerald-400 to-teal-500 shadow-emerald-500/20'}`}>
-              <WalletIcon className="h-[18px] w-[18px] text-white" strokeWidth={2.4} />
-            </span>
-            <div className="min-w-0">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                Your money
-                <span title="Every expense comes off it as you log it" className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 ring-1 ring-inset ring-emerald-400/20">
-                  <span className="relative flex h-1.5 w-1.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  </span>
-                  Live
-                </span>
-              </h3>
-              <p className="truncate text-[11px] text-zinc-500">
-                {state.accounts.length} account{state.accounts.length === 1 ? '' : 's'} · tracking since {since}
-              </p>
-            </div>
-            <span className="flex-1" />
-            <BlurToggle id="x-wallet" name="your money" />
-            <button onClick={() => setManaging(true)} title="Edit accounts" aria-label="Edit accounts" className="grid h-8 w-8 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/5 hover:text-white">
-              <Settings2 className="h-4 w-4" />
-            </button>
+      <div className="relative p-4 sm:p-6">
+        <div className="flex items-center gap-2">
+          <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${negative ? 'from-rose-400 to-orange-500' : 'from-emerald-400 to-teal-500'}`}>
+            <WalletIcon className="h-4 w-4 text-white" strokeWidth={2.4} />
+          </span>
+          <h3 className="text-sm font-semibold text-zinc-100">Your money</h3>
+          <span className="flex-1" />
+          {modes < 2 && <ModeSwitch compact />}
+          <BlurToggle id="x-wallet" name="your money" />
+          <button onClick={() => setManaging(true)} title="Accounts: add, rename, fix a balance" aria-label="Accounts" className="grid h-8 w-8 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/5 hover:text-white">
+            <Settings2 className="h-4 w-4" />
+          </button>
+        </div>
+        {modes > 1 && (
+          <div className="mt-3">
+            <ModeSwitch />
           </div>
+        )}
 
-          <Blurred id="x-wallet" name="Your money" className="mt-4">
-            <p className={`break-all text-[2.5rem] font-bold leading-none tabular-nums tracking-tight sm:text-6xl ${negative ? 'text-rose-300' : 'bg-gradient-to-br from-white via-white to-zinc-300 bg-clip-text text-transparent'}`} aria-live="polite">
-              {f(round(shown))}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-              <span className="alt tabular-nums text-zinc-500">≈ {u(state.total)}</span>
-              {stats.spentToday > 0 && <span className="text-rose-300/90">−{f(stats.spentToday)} today</span>}
-            </div>
-            <Split state={state} />
-          </Blurred>
-
-          {/* Each account */}
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {state.accounts.map(({ account: a, balance }) => (
-              <AccountTile key={a.id} account={a} balance={balance} total={state.total} latest={stats.latest.get(a.id)} today={today} />
-            ))}
-            <button
-              onClick={() => setManaging(true)}
-              className="flex min-h-[6.25rem] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-white/10 text-xs font-medium text-zinc-500 transition hover:border-white/25 hover:bg-white/[0.02] hover:text-zinc-200"
-            >
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-white/[0.05]">
-                <Plus className="h-3.5 w-3.5" />
+        <Blurred id="x-wallet" name="Your money" className="mt-4">
+          <p className={`break-all text-[2.5rem] font-bold leading-none tabular-nums tracking-tight sm:text-5xl ${negative ? 'text-rose-300' : 'text-white'}`} aria-live="polite">
+            {f(round(shown))}
+          </p>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-500">
+            <span className="alt tabular-nums">≈ {u(state.total)}</span>
+            {stats.inn > 0 && <span className="tabular-nums text-emerald-300/80">+{f(stats.inn, true)} in {month}</span>}
+            {stats.spent > 0 && <span className="tabular-nums text-rose-300/80">−{f(stats.spent, true)} spent</span>}
+            {stats.lasts !== null && (
+              <span title={`At ${f(stats.perDay)} a day, your average over the last 2 weeks`} className={stats.lasts < 7 ? 'text-amber-200/80' : ''}>
+                lasts ~{stats.lasts > 365 ? '1 yr+' : `${stats.lasts} day${stats.lasts === 1 ? '' : 's'}`}
               </span>
-              Add account
-            </button>
-          </div>
+            )}
+          </p>
+        </Blurred>
 
-          {negative && (
-            <p className="animate-fade mt-3 flex items-start gap-2 rounded-xl border border-rose-400/25 bg-rose-500/[0.07] px-3 py-2 text-xs text-rose-100/90">
-              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-rose-300" />
-              More spent than you had. Add the money that came in, or count again.
-            </p>
-          )}
-
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-            <button
-              onClick={() => openWallet('add')}
-              className="col-span-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.98] sm:h-10"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2.5} /> Add money
-            </button>
-            <ActionButton onClick={() => useStore.getState().openModal({ type: 'expense' })} icon={Receipt} label="Spent" title="Log an expense: it comes off your money" />
-            {state.accounts.length > 1 && <ActionButton onClick={() => openWallet('move')} icon={ArrowLeftRight} label="Move" title="E.g. withdraw from Bank to Cash" />}
-            <ActionButton onClick={() => openWallet('out')} icon={Minus} label="Take out" title="Money that left, not spending (savings, lent…)" />
-            <ActionButton onClick={() => openWallet('set')} icon={Scale} label="Count" title="Counted your money? Put the real amounts" />
-          </div>
+        {/* Each account: tap to add money to it */}
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {state.accounts.map(({ account: a, balance }) => (
+            <AccountTile key={a.id} account={a} balance={balance} />
+          ))}
+          <button
+            onClick={() => setManaging(true)}
+            className="flex min-h-[4.25rem] items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/10 text-xs font-medium text-zinc-500 transition hover:border-white/25 hover:text-zinc-200"
+          >
+            <Plus className="h-3.5 w-3.5" /> Account
+          </button>
         </div>
 
-        <div className="min-w-0 space-y-3">
-          <Blurred id="x-wallet" name="Your money" hint={false}>
-            <Spark state={state} today={today} />
-          </Blurred>
-          <Blurred id="x-wallet" name="Your money" hint={false}>
-            <MonthFlow inn={stats.mIn} spent={stats.mSpent} out={stats.mOut} month={MONTHS_SHORT[Number(today.slice(5, 7)) - 1]} />
-          </Blurred>
-          <div className="grid grid-cols-2 gap-2">
-            <Mini
-              label="Lasts about"
-              value={stats.lasts === null ? '—' : stats.lasts > 365 ? '1 yr+' : `${stats.lasts} day${stats.lasts === 1 ? '' : 's'}`}
-              tone={stats.lasts !== null && stats.lasts < 7 ? 'text-amber-200' : 'text-zinc-100'}
-              hint={stats.perDay > 0 ? `at ${f(stats.perDay, true)}/day` : 'log spending to see'}
-              title={stats.perDay > 0 ? `At ${f(stats.perDay)} a day, your average over the last 2 weeks` : 'Log some spending to see'}
-            />
-            <Mini label="Spent today" value={f(stats.spentToday, true)} tone={stats.spentToday ? 'text-rose-200' : 'text-zinc-100'} hint={stats.spentToday ? 'comes off as you log' : 'nothing yet'} />
-          </div>
+        {negative && (
+          <p className="animate-fade mt-3 flex items-start gap-2 rounded-xl border border-rose-400/25 bg-rose-500/[0.07] px-3 py-2 text-xs text-rose-100/90">
+            <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-rose-300" />
+            More spent than you had. Add the money that came in, or fix a balance in Accounts.
+          </p>
+        )}
+
+        <div className="mt-4 flex gap-2">
+          <button
+            onClick={() => openWallet('add')}
+            className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.98] sm:h-10 sm:flex-none"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} /> Add money
+          </button>
+          {state.accounts.length > 1 && (
+            <button onClick={() => openWallet('move')} title="Between accounts, e.g. withdraw from Bank to Cash" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-3.5 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98] sm:h-10">
+              <ArrowLeftRight className="h-4 w-4 text-zinc-400" /> Move
+            </button>
+          )}
+          <button onClick={() => openWallet('out')} title="Money that left, not spending (savings, lent…)" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-3.5 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98] sm:h-10">
+            <Minus className="h-4 w-4 text-zinc-400" /> Take out
+          </button>
         </div>
       </div>
 
-      <Activity state={state} today={today} />
+      {/* History: hidden until asked for */}
+      <div className="relative grid grid-cols-2 border-t border-white/[0.06]">
+        {(
+          [
+            ['in', ArrowDownLeft, 'Money in'],
+            ['activity', History, 'All activity'],
+          ] as const
+        ).map(([id, Icon, label]) => {
+          const on = panel === id
+          return (
+            <button
+              key={id}
+              onClick={() => setPanel(on ? null : id)}
+              aria-expanded={on}
+              className={`flex items-center justify-center gap-2 py-3 text-[13px] font-medium transition first:border-r first:border-white/[0.06] ${on ? 'bg-white/[0.03] text-white' : 'text-zinc-400 hover:bg-white/[0.02] hover:text-zinc-200'}`}
+            >
+              <Icon className={`h-4 w-4 ${on ? (id === 'in' ? 'text-emerald-300' : 'text-zinc-300') : 'text-zinc-500'}`} />
+              {label}
+              <ChevronDown className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-200 ${on ? 'rotate-180' : ''}`} />
+            </button>
+          )
+        })}
+      </div>
+      {panel === 'in' && <MoneyIn today={today} />}
+      {panel === 'activity' && <Activity state={state} today={today} />}
 
       {managing && <AccountsModal state={state} onClose={() => setManaging(false)} />}
     </section>
   )
 }
 
-function ActionButton({ onClick, icon: Icon, label, title }: { onClick: () => void; icon: typeof Plus; label: string; title: string }) {
+function AccountTile({ account: a, balance }: { account: WalletAccount; balance: number }) {
+  const f = useFmt()
+  const shownBal = useGlide(balance)
   return (
-    <button onClick={onClick} title={title} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.05] active:scale-[0.98] sm:h-10">
-      <Icon className="h-4 w-4 text-zinc-400" /> {label}
+    <button
+      onClick={() => openWallet('add', a.id)}
+      title={`Add money to ${a.name}`}
+      className="group/tile relative flex min-h-[4.25rem] flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3 text-left transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98]"
+    >
+      <span className="flex w-full items-center gap-2">
+        <AccountChip account={a} size="sm" />
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-zinc-400">{a.name}</span>
+        <Plus className="h-3.5 w-3.5 shrink-0 text-zinc-600 transition group-hover/tile:text-emerald-300" />
+      </span>
+      <Blurred id="x-wallet" name={a.name} hint={false}>
+        <span className={`mt-1.5 block truncate text-base font-semibold tabular-nums ${balance < 0 ? 'text-rose-300' : 'text-white'}`}>{f(round(shownBal))}</span>
+      </Blurred>
     </button>
   )
 }
 
-/** One bar split by account, so you see at a glance where your money is. */
-function Split({ state }: { state: WalletState }) {
-  const parts = state.accounts.filter((a) => a.balance > 0)
-  const sum = parts.reduce((n, a) => n + a.balance, 0)
-  if (state.accounts.length < 2 || sum <= 0) return null
-  return (
-    <div className="mt-4">
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-white/[0.04]" role="img" aria-label={parts.map((a) => `${a.account.name} ${Math.round((a.balance / sum) * 100)}%`).join(', ')}>
-        {parts.map((a) => (
-          <span key={a.account.id} title={`${a.account.name} · ${Math.round((a.balance / sum) * 100)}%`} className={`h-full ${colorOf(a.account).bar} transition-[flex-grow] duration-500 first:rounded-l-full last:rounded-r-full`} style={{ flexGrow: a.balance }} />
-        ))}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-        {parts.map((a) => (
-          <span key={a.account.id} className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
-            <span className={`h-1.5 w-1.5 rounded-full ${colorOf(a.account).bar}`} />
-            {a.account.name}
-            <span className="tabular-nums text-zinc-600">{Math.round((a.balance / sum) * 100)}%</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
+// ---- Money in: when it came, and from what ----
 
-function AccountTile({ account: a, balance, total, latest, today }: { account: WalletAccount; balance: number; total: number; latest?: Move; today: string }) {
+const monthKey = (k: string) => k.slice(0, 7)
+const shiftMonth = (m: string, by: number) => {
+  const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + by, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+const monthTitle = (m: string, today: string) => `${MONTHS_SHORT[Number(m.slice(5, 7)) - 1]}${m.slice(0, 4) === today.slice(0, 4) ? '' : ` ${m.slice(0, 4)}`}`
+const NOT_SAID = 'Not said'
+
+function MoneyIn({ today }: { today: string }) {
   const f = useFmt()
-  const c = colorOf(a)
-  const share = total > 0 && balance > 0 ? Math.min(100, (balance / total) * 100) : 0
-  const shownBal = useGlide(balance)
-  // Its latest change: "−₱120 · Coffee · Today"
-  const sign = !latest ? '' : latest.kind === 'add' || (latest.kind === 'move' && latest.to === a.id) ? '+' : '−'
-  const what = !latest ? '' : latest.kind === 'move' ? (latest.to === a.id ? 'Moved in' : 'Moved out') : latest.label || (latest.kind === 'add' ? 'Money in' : latest.kind === 'out' ? 'Taken out' : 'Expense')
-  return (
-    <div className={`group/tile relative overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-b from-white/[0.035] to-black/20 p-3 transition hover:border-white/20`}>
-      <span aria-hidden className={`pointer-events-none absolute -right-6 -top-6 h-16 w-16 rounded-full ${c.bar} opacity-[0.12] blur-2xl`} />
-      <div className="relative flex items-center gap-2">
-        <AccountChip account={a} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-zinc-300">{a.name}</span>
-        <span className="flex shrink-0 gap-0.5 sm:opacity-0 sm:transition sm:group-hover/tile:opacity-100 sm:group-focus-within/tile:opacity-100">
-          <button onClick={() => openWallet('out', a.id)} title={`Take money out of ${a.name}`} aria-label={`Take money out of ${a.name}`} className="grid h-6 w-6 place-items-center rounded-md bg-white/[0.06] text-zinc-400 transition hover:bg-sky-500/20 hover:text-sky-200">
-            <Minus className="h-3.5 w-3.5" strokeWidth={2.5} />
-          </button>
-          <button onClick={() => openWallet('add', a.id)} title={`Add money to ${a.name}`} aria-label={`Add money to ${a.name}`} className="grid h-6 w-6 place-items-center rounded-md bg-white/[0.06] text-zinc-400 transition hover:bg-emerald-500/20 hover:text-emerald-200">
-            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-          </button>
-        </span>
-      </div>
-      <Blurred id="x-wallet" name={a.name} hint={false} className="relative">
-        <p className={`mt-2 truncate text-lg font-semibold tabular-nums ${balance < 0 ? 'text-rose-300' : 'text-white'}`}>{f(round(shownBal))}</p>
-        <p className="mt-0.5 truncate text-[11px] text-zinc-500" title={latest ? `${what} · ${dayLabel(latest.date, today)}` : undefined}>
-          {latest ? (
-            <>
-              <span className={`tabular-nums ${sign === '+' ? 'text-emerald-300/80' : 'text-rose-300/80'}`}>
-                {sign}
-                {f(latest.amount, true)}
-              </span>{' '}
-              · {what} · {dayLabel(latest.date, today).replace(/^\w+, /, '')}
-            </>
-          ) : (
-            'No changes yet'
-          )}
-        </p>
-      </Blurred>
-      <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-white/[0.04]">
-        <span className={`block h-full ${c.bar} opacity-70 transition-[width] duration-500`} style={{ width: `${share}%` }} />
-      </span>
-    </div>
-  )
-}
+  const wallet = useStore((s) => s.wallet)
+  const [month, setMonth] = useState(monthKey(today))
+  const [source, setSource] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const accounts = useMemo(() => new Map(wallet.accounts.map((a) => [a.id, a])), [wallet.accounts])
 
-function Mini({ label, value, tone, hint, title }: { label: string; value: string; tone: string; hint?: string; title?: string }) {
-  return (
-    <div title={title} className="rounded-xl border border-white/[0.06] bg-black/20 px-3 py-2.5">
-      <p className="truncate text-[10px] font-medium uppercase tracking-wider text-zinc-500">{label}</p>
-      <p className={`mt-0.5 truncate text-base font-semibold tabular-nums ${tone}`}>{value}</p>
-      {hint && <p className="truncate text-[11px] text-zinc-600">{hint}</p>}
-    </div>
-  )
-}
+  const ins = useMemo(() => wallet.entries.filter((e) => e.kind === 'add' && accounts.has(e.account)), [wallet.entries, accounts])
+  const first = ins.reduce((m, e) => (monthKey(e.date) < m ? monthKey(e.date) : m), monthKey(today))
+  const list = ins.filter((e) => monthKey(e.date) === month).sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at)
+  const total = round(list.reduce((n, e) => n + e.amount, 0))
+  const yearTotal = round(ins.reduce((n, e) => (e.date.startsWith(month.slice(0, 4)) ? n + e.amount : n), 0))
+  const groups = useMemo(() => {
+    const m = new Map<string, { name: string; amount: number; count: number }>()
+    for (const e of list) {
+      const name = e.note || NOT_SAID
+      const g = m.get(name.toLowerCase()) ?? { name, amount: 0, count: 0 }
+      g.amount += e.amount
+      g.count++
+      m.set(name.toLowerCase(), g)
+    }
+    return [...m.values()].sort((a, b) => b.amount - a.amount)
+  }, [list])
+  const pickedList = source ? list.filter((e) => sameText(e.note || NOT_SAID, source)) : list
 
-/** This month: money in against money out (spent + taken out), as two bars. */
-function MonthFlow({ inn, spent, out, month }: { inn: number; spent: number; out: number; month: string }) {
-  const f = useFmt()
-  const left = round(spent + out)
-  const net = round(inn - left)
-  const max = Math.max(inn, left, 1)
-  return (
-    <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="font-medium uppercase tracking-wider text-zinc-500">{month} so far</span>
-        <span className={`font-semibold tabular-nums ${net >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-          {net >= 0 ? '+' : '−'}
-          {f(Math.abs(net), true)}
-        </span>
-      </div>
-      <div className="mt-2.5 space-y-2">
-        <FlowBar label="In" value={inn} max={max} cls="bg-gradient-to-r from-emerald-500 to-teal-400" tone="text-emerald-200" />
-        <div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="w-7 shrink-0 text-zinc-500">Out</span>
-            <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
-              <span className="h-full bg-gradient-to-r from-rose-500 to-rose-400 transition-[width] duration-500" style={{ width: `${(spent / max) * 100}%` }} title={`Spent ${f(spent)}`} />
-              <span className="h-full bg-sky-400/80 transition-[width] duration-500" style={{ width: `${(out / max) * 100}%` }} title={`Taken out ${f(out)}`} />
-            </div>
-            <span className="w-20 shrink-0 text-right font-medium tabular-nums text-rose-200">{f(left, true)}</span>
-          </div>
-          {out > 0 && spent > 0 && (
-            <p className="mt-1 pl-9 text-[10px] text-zinc-600">
-              <span className="text-rose-300/80">{f(spent, true)} spent</span> · <span className="text-sky-300/80">{f(out, true)} taken out</span>
-            </p>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function FlowBar({ label, value, max, cls, tone }: { label: string; value: number; max: number; cls: string; tone: string }) {
-  const f = useFmt()
-  return (
-    <div className="flex items-center gap-2 text-xs">
-      <span className="w-7 shrink-0 text-zinc-500">{label}</span>
-      <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
-        <span className={`block h-full ${cls} transition-[width] duration-500`} style={{ width: `${(value / max) * 100}%` }} />
-      </div>
-      <span className={`w-20 shrink-0 text-right font-medium tabular-nums ${tone}`}>{f(value, true)}</span>
-    </div>
-  )
-}
-
-/** The total over the last 30 days (or since tracking began). Hover / touch to read a day. */
-function Spark({ state, today }: { state: WalletState; today: string }) {
-  const f = useFmt()
-  const points = useMemo(() => totalByDay(state, today), [state, today])
-  const [at, setAt] = useState<number | null>(null)
-  const W = 300
-  const H = 84
-  const PAD = 6
-  const values = points.map((p) => p.total)
-  const min = Math.min(0, ...values)
-  const max = Math.max(...values, min + 1)
-  const x = (i: number) => (points.length === 1 ? W / 2 : PAD + (i / (points.length - 1)) * (W - PAD * 2))
-  const y = (v: number) => PAD + (1 - (v - min) / (max - min)) * (H - PAD * 2)
-  const line = points.length === 1 ? `M${PAD},${y(values[0])} L${W - PAD},${y(values[0])}` : points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.total).toFixed(1)}`).join(' ')
-  const area = points.length === 1 ? `${line} L${W - PAD},${H} L${PAD},${H} Z` : `${line} L${x(points.length - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`
-  const last = points[points.length - 1]
-  const first = points[0]
-  const up = last.total >= first.total
-  const pick = at === null ? null : points[at]
-  const stroke = up ? '#34d399' : '#fb7185'
-  const lastI = points.length - 1
-
-  function move(clientX: number, el: SVGSVGElement) {
-    const r = el.getBoundingClientRect()
-    const rel = ((clientX - r.left) / r.width) * W
-    setAt(Math.max(0, Math.min(points.length - 1, Math.round(((rel - PAD) / (W - PAD * 2)) * (points.length - 1)))))
+  const go = (by: number) => {
+    setMonth((m) => shiftMonth(m, by))
+    setSource(null)
   }
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="font-medium uppercase tracking-wider text-zinc-500">{pick ? dayLabel(pick.day, today) : points.length > 1 ? `Last ${points.length} days` : 'Today'}</span>
-        <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${pick ? 'text-zinc-100' : up ? 'text-emerald-300' : 'text-rose-300'}`}>
-          {pick ? (
-            f(pick.total)
-          ) : (
-            <>
-              {up ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-              {up ? '+' : '−'}
-              {f(Math.abs(last.total - first.total), true)}
-            </>
-          )}
-        </span>
+    <div className="animate-fade relative border-t border-white/[0.06] px-4 pb-4 pt-3 sm:px-6">
+      <div className="flex items-center gap-1">
+        <button onClick={() => go(-1)} disabled={month <= first} aria-label="Previous month" className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/5 hover:text-white disabled:opacity-25 disabled:hover:bg-transparent">
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <span className="min-w-[4.5rem] text-center text-sm font-semibold text-zinc-100">{monthTitle(month, today)}</span>
+        <button onClick={() => go(1)} disabled={month >= monthKey(today)} aria-label="Next month" className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/5 hover:text-white disabled:opacity-25 disabled:hover:bg-transparent">
+          <ChevronRight className="h-4 w-4" />
+        </button>
+        <span className="flex-1" />
+        <button onClick={() => setEditing(true)} title="Edit your sources" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white">
+          <Tags className="h-3.5 w-3.5" /> Sources
+        </button>
+        <button onClick={() => openWallet('add')} className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25">
+          <Plus className="h-3.5 w-3.5" /> Add
+        </button>
       </div>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        className="mt-1.5 h-20 w-full touch-none"
-        role="img"
-        aria-label={`Your money over the last ${points.length} days, from ${f(first.total)} to ${f(last.total)}`}
-        onPointerMove={(e) => move(e.clientX, e.currentTarget)}
-        onPointerDown={(e) => move(e.clientX, e.currentTarget)}
-        onPointerLeave={() => setAt(null)}
-      >
-        <defs>
-          <linearGradient id="wallet-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={stroke} stopOpacity="0.35" />
-            <stop offset="100%" stopColor={stroke} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {min < 0 && <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,0.15)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />}
-        <path d={area} fill="url(#wallet-fill)" />
-        <path d={line} fill="none" stroke={stroke} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        {pick && at !== null ? (
-          <>
-            <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="rgba(255,255,255,0.25)" vectorEffect="non-scaling-stroke" />
-            <circle cx={x(at)} cy={y(pick.total)} r="3.5" fill="#fff" />
-          </>
-        ) : (
-          <circle cx={x(lastI)} cy={y(last.total)} r="3" fill={stroke} />
+
+      <Blurred id="x-wallet" name="Money in" hint={false}>
+        <div className="mt-2 flex items-baseline justify-between gap-3 px-1">
+          <p className="text-2xl font-bold tabular-nums tracking-tight text-emerald-300">+{f(total)}</p>
+          <p className="text-[11px] tabular-nums text-zinc-500">
+            {month.slice(0, 4)}: +{f(yearTotal, true)}
+          </p>
+        </div>
+
+        {/* By source: tap one to see only it */}
+        {groups.length > 0 && (
+          <ul className="mt-3 space-y-1">
+            {groups.map((g) => {
+              const on = source !== null && sameText(source, g.name)
+              const dim = source !== null && !on
+              return (
+                <li key={g.name}>
+                  <button
+                    onClick={() => setSource(on ? null : g.name)}
+                    aria-pressed={on}
+                    className={`flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/[0.04] ${on ? 'bg-white/[0.05]' : ''} ${dim ? 'opacity-45' : ''}`}
+                  >
+                    <span className={`w-24 shrink-0 truncate text-xs font-medium sm:w-32 ${g.name === NOT_SAID ? 'text-zinc-500' : 'text-zinc-200'}`}>{g.name}</span>
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
+                      <span className="block h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-[width] duration-500" style={{ width: `${total > 0 ? (g.amount / total) * 100 : 0}%` }} />
+                    </span>
+                    <span className="w-20 shrink-0 text-right text-xs font-semibold tabular-nums text-emerald-200">{f(round(g.amount), true)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
         )}
-      </svg>
-      <div className="mt-1 flex justify-between text-[10px] text-zinc-600">
-        <span>{dayLabel(first.day, today).replace(/^\w+, /, '')}</span>
-        <span>Today</span>
-      </div>
+
+        {/* Each time money came in */}
+        {pickedList.length > 0 ? (
+          <ul className="mt-3 space-y-0.5 border-t border-white/[0.05] pt-2">
+            {pickedList.map((e) => {
+              const a = accounts.get(e.account)
+              return (
+                <li key={e.id}>
+                  <button onClick={() => openWallet('add', undefined, e.id)} title="Edit" className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.04]">
+                    <span className="w-14 shrink-0 text-[11px] font-medium leading-tight text-zinc-500">{dayLabel(e.date, today).replace(/^\w+, /, '')}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate text-sm ${e.note ? 'text-zinc-100' : 'text-zinc-500'}`}>{e.note || NOT_SAID}</span>
+                      {a && (
+                        <span className="flex items-center gap-1 text-[11px] text-zinc-500">
+                          <span className={`h-1.5 w-1.5 rounded-full ${colorOf(a).bar}`} /> {a.name}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-sm font-semibold tabular-nums text-emerald-300">+{f(e.amount)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="mt-3 rounded-xl border border-dashed border-white/[0.08] px-3 py-5 text-center text-sm text-zinc-500">No money came in during {monthTitle(month, today)}.</p>
+        )}
+      </Blurred>
+
+      {editing && <SourcesModal onClose={() => setEditing(false)} />}
     </div>
+  )
+}
+
+/** Your list of sources: add, rename (past money follows), put in order, take out. */
+function SourcesModal({ onClose }: { onClose: () => void }) {
+  const list = useSources()
+  const drag = useDragId()
+  const [draft, setDraft] = useState('')
+
+  function add() {
+    const n = draft.trim()
+    if (!n) return
+    if (list.some((x) => sameText(x, n))) return toast.info(`“${n}” is already there.`)
+    setSources([...list, n.slice(0, MAX_WALLET_NOTE)])
+    setDraft('')
+  }
+
+  return (
+    <Modal title="Where money comes from" subtitle="Offered when you add money. Renaming one renames it on past money too." onClose={onClose} width="max-w-md">
+      <div className="space-y-3">
+        {list.length > 0 ? (
+          <ul className="space-y-1">
+            {list.map((n, i) => (
+              <SourceRow key={n} name={n} index={i} list={list} drag={drag} />
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-xl border border-dashed border-white/[0.08] px-3 py-4 text-center text-sm text-zinc-500">No sources yet.</p>
+        )}
+        <form onSubmit={(e) => (e.preventDefault(), add())} className="flex gap-2">
+          <input
+            value={draft}
+            maxLength={MAX_WALLET_NOTE}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="e.g. Freelance, Scholarship"
+            aria-label="New source"
+            className="h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 text-base text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:text-sm"
+          />
+          <button disabled={!draft.trim()} className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-white/[0.08] px-4 text-sm font-semibold text-zinc-100 transition hover:bg-white/[0.12] disabled:opacity-40">
+            <Plus className="h-4 w-4" /> Add
+          </button>
+        </form>
+      </div>
+    </Modal>
+  )
+}
+
+function SourceRow({ name, index, list, drag }: { name: string; index: number; list: string[]; drag: ReturnType<typeof useDragId> }) {
+  const [text, setText] = useState(name)
+  const sort = useSortable({ id: name, index, ids: () => list, ...drag, onMove: (id, to) => setSources(moveIn(sourcesNow(), id, to)) })
+
+  function save() {
+    const n = text.trim()
+    if (!n || n === name) return setText(name)
+    renameSource(name, n)
+  }
+  function remove() {
+    const before = sourcesNow()
+    setSources(before.filter((x) => x !== name))
+    toast.undo(`Took out “${name}”. Past money from it keeps its name.`, () => setSources(before))
+  }
+
+  return (
+    <li {...sort.zone} className={`relative flex items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.02] p-1 ${sort.dragging ? 'opacity-40' : ''}`}>
+      {sort.dropAt && <DropLine at={sort.dropAt} />}
+      <Grip grip={sort.handle('li')} label={name} small />
+      <input
+        value={text}
+        maxLength={MAX_WALLET_NOTE}
+        aria-label="Source name"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        className="h-9 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-sm text-zinc-100 outline-none transition hover:border-white/10 focus:border-indigo-400/50 focus:bg-black/30"
+      />
+      <button onClick={remove} aria-label={`Take out ${name}`} title="Take out" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300">
+        <X className="h-4 w-4" />
+      </button>
+    </li>
   )
 }
 
@@ -549,7 +641,6 @@ const fits = (m: Move, f: Filter) =>
 /** Everything that counted, newest first, grouped by day, with the total after each. */
 function Activity({ state, today }: { state: WalletState; today: string }) {
   const f = useFmt()
-  const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
   const [account, setAccount] = useState<string | null>(null)
@@ -578,23 +669,8 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
     toast.undo(`Removed ${f(m.amount)}.`, () => useStore.getState().changeWallet((w) => restoreEntry(w, entry)))
   }
 
-  const latest = rows[0]?.move
-
   return (
-    <div className="relative border-t border-white/[0.06]">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-zinc-300 transition hover:bg-white/[0.02] sm:px-6">
-        <History className="h-4 w-4 text-zinc-500" />
-        Activity
-        <span className="rounded-full bg-white/[0.07] px-1.5 text-[11px] tabular-nums text-zinc-400">{state.moves.length}</span>
-        {!open && latest && latest.kind !== 'set' && (
-          <span className="ml-1 hidden min-w-0 truncate text-xs font-normal text-zinc-500 sm:block">
-            Latest: {latest.label || (latest.kind === 'add' ? 'Money in' : latest.kind === 'move' ? 'Move' : latest.kind === 'out' ? 'Taken out' : 'Expense')} · {f(latest.amount, true)}
-          </span>
-        )}
-        <ChevronDown className={`ml-auto h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
-      </button>
-      <div className={`grid transition-all duration-300 ease-out ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`} inert={!open}>
-        <div className="min-h-0 overflow-hidden">
+    <div className="animate-fade relative border-t border-white/[0.06] pt-3">
           <div className="px-2 pb-3 sm:px-4">
             {/* Filters: what kind, and which account */}
             <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
@@ -647,7 +723,7 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
                     const from = m.expenseId ? sources.get(m.expenseId) : undefined
                     const label =
                       m.kind === 'set'
-                        ? `Counted ${acc?.name ?? 'account'}`
+                        ? `${acc?.name ?? 'Account'} balance set`
                         : m.kind === 'move'
                           ? `${byId.get(m.account)?.name ?? 'Elsewhere'} → ${to?.name ?? 'elsewhere'}`
                           : m.label || (m.kind === 'add' ? 'Money in' : m.kind === 'out' ? 'Taken out' : 'Expense')
@@ -727,8 +803,6 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
               </button>
             )}
           </div>
-        </div>
-      </div>
     </div>
   )
 }
@@ -755,7 +829,7 @@ function AccountsModal({ state, onClose }: { state: WalletState; onClose: () => 
   }
 
   return (
-    <Modal title="Accounts" subtitle="Where your money is." onClose={onClose} width="max-w-lg">
+    <Modal title="Accounts" subtitle="Where your money is. Type a new amount to correct a balance." onClose={onClose} width="max-w-lg">
       <ul className="space-y-1.5">
         {accounts.map((a, i) => (
           <AccountRow key={a.id} account={a} balance={balanceOf.get(a.id) ?? 0} first={i === 0} only={accounts.length === 1} />
@@ -805,6 +879,17 @@ function AccountRow({ account: a, balance, first, only }: { account: WalletAccou
   const [open, setOpen] = useState(false)
   const change = useStore.getState().changeWallet
 
+  const [fixed, setFixed] = useState<number | null>(balance)
+  useEffect(() => setFixed(balance), [balance])
+  /** A new balance typed in: the account is set to it from now on. */
+  function fix() {
+    const v = round(fixed ?? 0)
+    if (v === round(balance)) return
+    const before = useStore.getState().wallet
+    change((w) => setAmounts(w, { [a.id]: v }, { [a.id]: balance }))
+    toast.undo(`${a.name} is now ${f(v)}.`, () => useStore.getState().changeWallet(() => before))
+  }
+
   function remove() {
     const before = useStore.getState().wallet
     change((w) => removeAccount(w, a.id))
@@ -827,7 +912,9 @@ function AccountRow({ account: a, balance, first, only }: { account: WalletAccou
           className="h-9 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-sm font-medium text-zinc-100 outline-none transition hover:border-white/10 focus:border-indigo-400/50 focus:bg-black/30"
         />
         {first && <span title="Expenses with no account come from here" className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-zinc-400">Default</span>}
-        <span className="shrink-0 px-1 text-sm tabular-nums text-zinc-300">{f(balance)}</span>
+        <div className="w-28 shrink-0" title="Correct the balance (e.g. after counting your cash)" onBlur={fix}>
+          <MoneyInput key={balance} value={fixed} nullable onChange={setFixed} placeholder="0" ariaLabel={`${a.name} balance`} />
+        </div>
         <button
           type="button"
           onClick={remove}
@@ -865,48 +952,55 @@ function AccountRow({ account: a, balance, first, only }: { account: WalletAccou
   )
 }
 
-// ---- The dialog: add, take out, move, count ----
+// ---- The dialog: add, take out, move (and edit money that came in or went out) ----
 
 const QUICK = [100, 500, 1000, 5000]
-const TABS: { id: Mode; label: string; icon: typeof Plus }[] = [
+const TABS: { id: Exclude<Mode, 'set'>; label: string; icon: typeof Plus }[] = [
   { id: 'add', label: 'Add', icon: Plus },
-  { id: 'out', label: 'Out', icon: Minus },
+  { id: 'out', label: 'Take out', icon: Minus },
   { id: 'move', label: 'Move', icon: ArrowLeftRight },
-  { id: 'set', label: 'Count', icon: Scale },
 ]
 
-export function WalletModal({ mode: startMode, account: startAccount }: { mode: Mode; account?: string }) {
+export function WalletModal({ mode: startMode, account: startAccount, editId }: { mode: Mode; account?: string; editId?: string }) {
   const close = useStore((s) => s.closeModal)
   const f = useFmt()
   const today = todayKey()
   const state = useWallet(today)
   const wallet = useStore((s) => s.wallet)
+  const sources = useSources()
   const accounts = state?.accounts ?? []
   const balance = useMemo(() => Object.fromEntries(accounts.map((a) => [a.account.id, a.balance])), [accounts])
+  const editing = useMemo(() => (editId ? wallet.entries.find((e) => e.id === editId && (e.kind === 'add' || e.kind === 'out')) : undefined), [editId, wallet.entries])
   const pick = (id?: string) => (id && accounts.some((a) => a.account.id === id) ? id : accounts[0]?.account.id ?? '')
 
-  const [mode, setMode] = useState<Mode>(accounts.length < 2 && startMode === 'move' ? 'add' : startMode)
-  const [account, setAccount] = useState(() => pick(startAccount))
+  const first: Exclude<Mode, 'set'> = editing ? (editing.kind as 'add' | 'out') : startMode === 'set' || (accounts.length < 2 && startMode === 'move') ? 'add' : startMode
+  const [mode, setMode] = useState(first)
+  const [account, setAccount] = useState(() => pick(editing?.account ?? startAccount))
   const [to, setTo] = useState(() => accounts.find((a) => a.account.id !== pick(startAccount))?.account.id ?? '')
-  const [amount, setAmount] = useState<number | null>(null)
-  const [note, setNote] = useState('')
-  const [date, setDate] = useState(today)
-  const [counted, setCounted] = useState<Record<string, number | null>>(() => Object.fromEntries(accounts.map((a) => [a.account.id, a.balance])))
+  const [amount, setAmount] = useState<number | null>(editing?.amount ?? null)
+  const [note, setNote] = useState(editing?.note ?? '')
+  const [date, setDate] = useState(editing?.date ?? today)
+  const [keep, setKeep] = useState(true)
   const [key, setKey] = useState(0)
   const box = useRef<HTMLDivElement>(null)
 
   if (!state) return null
   const name = (id: string) => accounts.find((a) => a.account.id === id)?.account.name ?? ''
-  const countedTotal = round(Object.values(counted).reduce<number>((n, v) => n + (v ?? 0), 0))
-  const ok = mode === 'set' ? true : (amount ?? 0) > 0 && (mode !== 'move' || (to && to !== account))
+  const ok = (amount ?? 0) > 0 && (mode !== 'move' || (to && to !== account))
+  const typed = note.trim()
+  // Adding money from a source that isn't in your list yet: offer to keep it.
+  const isNew = mode === 'add' && !!typed && !sources.some((x) => sameText(x, typed))
 
-  const notes = mode === 'add' || mode === 'out' ? [...pastNotes(wallet, mode), ...(mode === 'add' ? STARTER_SOURCES : STARTER_OUTS)].filter((n, i, l) => l.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i).slice(0, 7) : []
+  const chips =
+    mode === 'add'
+      ? [...sources, ...pastNotes(wallet, 'add').filter((n) => !sources.some((x) => sameText(x, n))).slice(0, 3)]
+      : mode === 'out'
+        ? [...pastNotes(wallet, 'out'), ...STARTER_OUTS].filter((n, i, l) => l.findIndex((x) => sameText(x, n)) === i).slice(0, 7)
+        : []
 
-  function switchTo(m: Mode) {
+  function switchTo(m: Exclude<Mode, 'set'>) {
     setMode(m)
-    setAmount(null)
     setNote('')
-    setKey((k) => k + 1)
     if (m === 'move' && to === account) setTo(accounts.find((a) => a.account.id !== account)?.account.id ?? '')
     requestAnimationFrame(() => box.current?.querySelector('input')?.focus())
   }
@@ -917,13 +1011,12 @@ export function WalletModal({ mode: startMode, account: startAccount }: { mode: 
       return toast.error(mode === 'move' && to === account ? 'Pick two different accounts.' : 'Type an amount.')
     }
     const s = useStore.getState()
-    if (mode === 'set') {
+    if (isNew && keep) keepSource(typed)
+    if (editing) {
       const before = s.wallet
-      const amounts = Object.fromEntries(Object.entries(counted).map(([k, v]) => [k, v ?? 0]))
-      s.changeWallet((w) => setAmounts(w, amounts, balance))
+      s.changeWallet((w) => updateEntry(w, editing.id, { amount: amount!, account, note, date }))
       close()
-      if (useStore.getState().wallet === before) return toast.info('Nothing changed.')
-      return toast.undo(`Counted: ${f(countedTotal)} in total.`, () => useStore.getState().changeWallet(() => before))
+      return toast.undo('Saved.', () => useStore.getState().changeWallet(() => before))
     }
     let entry: WalletEntry | null = null
     s.changeWallet((w) => {
@@ -933,38 +1026,49 @@ export function WalletModal({ mode: startMode, account: startAccount }: { mode: 
     })
     close()
     const added = entry as WalletEntry | null
-    const n = note.trim() ? ` · ${note.trim()}` : ''
+    const n = typed ? ` from ${typed}` : ''
     const msg =
       mode === 'add'
         ? `Added ${f(amount!)} to ${name(account)}${n}.`
         : mode === 'out'
-          ? `Took ${f(amount!)} out of ${name(account)}${n}.`
+          ? `Took ${f(amount!)} out of ${name(account)}${typed ? ` · ${typed}` : ''}.`
           : `Moved ${f(amount!)} from ${name(account)} to ${name(to)}.`
     if (added) toast.undo(msg, () => useStore.getState().changeWallet((w) => removeEntry(w, added.id)))
   }
 
-  const titles: Record<Mode, string> = { add: 'Add money', out: 'Take money out', move: 'Move money', set: 'Count your money' }
-  const subtitles: Record<Mode, string> = {
-    add: 'Money that came in.',
-    out: 'Money that left, not spending.',
-    move: 'Between your accounts.',
-    set: 'Put what each really has.',
+  function remove() {
+    if (!editing) return
+    const e = editing
+    useStore.getState().changeWallet((w) => removeEntry(w, e.id))
+    close()
+    toast.undo(`Deleted ${f(e.amount)}.`, () => useStore.getState().changeWallet((w) => restoreEntry(w, e)))
   }
-  const accent =
-    mode === 'add' ? 'from-emerald-500 to-teal-500 shadow-emerald-500/20' : mode === 'out' ? 'from-sky-500 to-indigo-500 shadow-sky-500/20' : 'from-indigo-500 to-violet-500 shadow-indigo-500/20'
 
+  const titles = editing
+    ? { add: 'Money in', out: 'Money taken out', move: '' }
+    : { add: 'Add money', out: 'Take money out', move: 'Move money' }
+  const subtitles = { add: 'When it came in, and from what.', out: 'Money that left, not spending.', move: 'Between your accounts.' }
+  const accent = mode === 'add' ? 'from-emerald-500 to-teal-500 shadow-emerald-500/20' : mode === 'out' ? 'from-sky-500 to-indigo-500 shadow-sky-500/20' : 'from-indigo-500 to-violet-500 shadow-indigo-500/20'
+
+  // What the balance becomes (only for a new entry; an edited one may be from before the balance was last set).
   const nowBal = balance[account] ?? 0
-  const preview =
-    mode === 'add'
+  const preview = editing
+    ? []
+    : mode === 'add'
       ? [{ id: account, from: nowBal, to: round(nowBal + (amount ?? 0)) }]
       : mode === 'out'
         ? [{ id: account, from: nowBal, to: round(nowBal - (amount ?? 0)) }]
-        : mode === 'move'
-          ? [
-              { id: account, from: nowBal, to: round(nowBal - (amount ?? 0)) },
-              { id: to, from: balance[to] ?? 0, to: round((balance[to] ?? 0) + (amount ?? 0)) },
-            ]
-          : []
+        : [
+            { id: account, from: nowBal, to: round(nowBal - (amount ?? 0)) },
+            { id: to, from: balance[to] ?? 0, to: round((balance[to] ?? 0) + (amount ?? 0)) },
+          ]
+  const setDay = accounts.find((a) => a.account.id === account)?.set.date ?? ''
+  const before = mode !== 'move' && date < setDay
+  const dayChips = [
+    ['Today', today],
+    ['Yesterday', addDays(today, -1)],
+  ] as const
+  const otherDay = !dayChips.some(([, d]) => d === date)
 
   return (
     <Modal
@@ -973,161 +1077,143 @@ export function WalletModal({ mode: startMode, account: startAccount }: { mode: 
       onClose={close}
       width="max-w-md"
       footer={
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center gap-2">
+          {editing && (
+            <button onClick={remove} className="inline-flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-red-500/10 hover:text-red-300 sm:h-10">
+              <Trash2 className="h-4 w-4" /> Delete
+            </button>
+          )}
+          <span className="flex-1" />
           <button onClick={close} className="h-11 rounded-xl px-4 text-sm font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white sm:h-10">
             Cancel
           </button>
           <button onClick={save} className={`h-11 rounded-xl bg-gradient-to-r px-6 text-sm font-semibold text-white shadow-lg transition hover:brightness-110 sm:h-10 ${accent} ${ok ? '' : 'opacity-50 shadow-none'}`}>
-            {mode === 'add' ? 'Add' : mode === 'out' ? 'Take out' : mode === 'move' ? 'Move' : 'Save'}
+            {editing ? 'Save' : mode === 'add' ? 'Add' : mode === 'out' ? 'Take out' : 'Move'}
           </button>
         </div>
       }
     >
       <div className="space-y-5" onKeyDown={(e) => e.key === 'Enter' && !(e.target as HTMLElement).closest('button') && save()}>
-        <div role="tablist" aria-label="What to do" className={`grid rounded-xl border border-white/10 bg-white/[0.03] p-1 ${accounts.length > 1 ? 'grid-cols-4' : 'grid-cols-3'}`}>
-          {TABS.filter((t) => t.id !== 'move' || accounts.length > 1).map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={mode === t.id}
-              onClick={() => switchTo(t.id)}
-              className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition ${mode === t.id ? 'bg-white/[0.09] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}`}
-            >
-              <t.icon className="h-3.5 w-3.5" /> {t.label}
-            </button>
-          ))}
+        {!editing && (
+          <div role="tablist" aria-label="What to do" className={`grid rounded-xl border border-white/10 bg-white/[0.03] p-1 ${accounts.length > 1 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            {TABS.filter((t) => t.id !== 'move' || accounts.length > 1).map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={mode === t.id}
+                onClick={() => switchTo(t.id)}
+                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition ${mode === t.id ? 'bg-white/[0.09] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}`}
+              >
+                <t.icon className="h-3.5 w-3.5" /> {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div ref={box}>
+          <MoneyInput key={`${mode}-${key}`} value={amount} nullable onChange={setAmount} size="md" placeholder="0" autoFocus={!editing} ariaLabel="Amount" />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {QUICK.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => (setAmount(round((amount ?? 0) + q)), setKey((k) => k + 1))}
+                className="h-8 rounded-full border border-white/10 px-3 text-xs font-medium tabular-nums text-zinc-300 transition hover:border-white/25 hover:text-white active:scale-95"
+              >
+                +{f(q)}
+              </button>
+            ))}
+            {(mode === 'out' || mode === 'move') && nowBal > 0 && !editing && (
+              <button type="button" onClick={() => (setAmount(nowBal), setKey((k) => k + 1))} className="h-8 rounded-full border border-white/10 px-3 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:text-white">
+                All
+              </button>
+            )}
+          </div>
         </div>
 
-        {mode === 'set' ? (
-          <div ref={box} className="space-y-2">
-            {accounts.map(({ account: a, balance: b }) => (
-              <div key={a.id} className="flex items-center gap-2.5 rounded-xl border border-white/[0.07] bg-black/20 p-1.5 pl-2">
-                <AccountChip account={a} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-zinc-100">{a.name}</span>
-                  <span className="block text-[11px] tabular-nums text-zinc-500">Tracked {f(b)}</span>
+        {mode !== 'move' && (
+          <Field label={mode === 'add' ? 'From' : 'For'} optional>
+            <div className="flex flex-wrap gap-1.5">
+              {chips.map((n) => {
+                const on = sameText(note, n)
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setNote(on ? '' : n)}
+                    aria-pressed={on}
+                    className={`h-8 rounded-full border px-3 text-xs font-medium transition active:scale-95 ${
+                      on ? (mode === 'add' ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100' : 'border-sky-400/50 bg-sky-500/15 text-sky-100') : 'border-white/10 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                )
+              })}
+            </div>
+            <input
+              value={note}
+              maxLength={MAX_WALLET_NOTE}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={mode === 'add' ? 'Or type where it came from' : 'Or type what it was for'}
+              aria-label={mode === 'add' ? 'Where it came from' : 'What it was for'}
+              className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-base text-zinc-100 outline-none transition placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:text-sm"
+            />
+            {isNew && (
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
+                <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
+                Keep “{typed}” in my sources for next time
+              </label>
+            )}
+          </Field>
+        )}
+
+        <Field label={mode === 'move' ? 'From' : mode === 'add' ? 'Into' : 'From'}>
+          <AccountPicker accounts={accounts.map((a) => a.account)} balance={balance} value={account} onChange={setAccount} />
+        </Field>
+        {mode === 'move' && (
+          <Field label="To">
+            <AccountPicker accounts={accounts.map((a) => a.account).filter((a) => a.id !== account)} balance={balance} value={to} onChange={setTo} />
+          </Field>
+        )}
+
+        {mode !== 'move' && (
+          <Field label="When">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {dayChips.map(([label, d]) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDate(d)}
+                  aria-pressed={date === d}
+                  className={`h-9 rounded-full border px-3 text-sm font-medium transition active:scale-95 ${date === d ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <label className={`relative inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${otherDay ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'}`}>
+                <CalendarDays className="h-3.5 w-3.5" />
+                {otherDay ? dayLabel(date, today).replace(/^\w+, /, '') : 'Other day'}
+                <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Pick a day" className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:dark]" />
+              </label>
+            </div>
+            {before && <p className="mt-1.5 text-[11px] text-zinc-500">Before {name(account)}’s balance was last set: it’s kept in the history, but doesn’t change the balance.</p>}
+          </Field>
+        )}
+
+        {preview.length > 0 && (
+          <div className="space-y-1.5 rounded-2xl border border-white/[0.07] bg-black/25 px-4 py-3">
+            {preview.map((p) => (
+              <div key={p.id} className="flex items-center gap-3 text-sm">
+                <span className="min-w-0 flex-1 truncate text-zinc-400">{name(p.id)}</span>
+                <span className="tabular-nums text-zinc-500">{f(p.from)}</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
+                <span key={p.to} className={`animate-tick min-w-[5rem] text-right font-semibold tabular-nums ${p.to < 0 ? 'text-rose-300' : 'text-white'}`}>
+                  {f(p.to)}
                 </span>
-                <div className="w-36 shrink-0">
-                  <MoneyInput value={counted[a.id] ?? null} nullable onChange={(v) => setCounted((c) => ({ ...c, [a.id]: v }))} placeholder="0" ariaLabel={`${a.name} now`} />
-                </div>
               </div>
             ))}
-            <p className="flex justify-between px-1 pt-1 text-sm">
-              <span className="text-zinc-500">Total</span>
-              <span className="font-semibold tabular-nums text-white">
-                {f(countedTotal)}
-                {countedTotal !== state.total && (
-                  <span className={`ml-2 text-xs font-normal ${countedTotal > state.total ? 'text-emerald-300' : 'text-rose-300'}`}>
-                    {countedTotal > state.total ? '+' : '−'}
-                    {f(Math.abs(round(countedTotal - state.total)))}
-                  </span>
-                )}
-              </span>
-            </p>
           </div>
-        ) : (
-          <>
-            <Field label={mode === 'add' ? 'Into' : 'From'}>
-              <AccountPicker accounts={accounts.map((a) => a.account)} balance={balance} value={account} onChange={setAccount} />
-            </Field>
-            {mode === 'move' && (
-              <Field label="To">
-                <AccountPicker accounts={accounts.map((a) => a.account).filter((a) => a.id !== account)} balance={balance} value={to} onChange={setTo} />
-              </Field>
-            )}
-
-            <div ref={box}>
-              <MoneyInput key={`${mode}-${key}`} value={amount} nullable onChange={setAmount} size="md" placeholder="0" autoFocus ariaLabel="Amount" />
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {QUICK.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => (setAmount(round((amount ?? 0) + q)), setKey((k) => k + 1))}
-                    className="h-8 rounded-full border border-white/10 px-3 text-xs font-medium tabular-nums text-zinc-300 transition hover:border-white/25 hover:text-white active:scale-95"
-                  >
-                    +{f(q)}
-                  </button>
-                ))}
-                {(mode === 'out' || mode === 'move') && nowBal > 0 && (
-                  <button type="button" onClick={() => (setAmount(nowBal), setKey((k) => k + 1))} className="h-8 rounded-full border border-white/10 px-3 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:text-white">
-                    All
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {mode !== 'move' && (
-              <>
-                <Field label={mode === 'add' ? 'From' : 'For'} optional>
-                  <input
-                    value={note}
-                    maxLength={MAX_WALLET_NOTE}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder={mode === 'add' ? 'e.g. Allowance' : 'e.g. Savings'}
-                    className="h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-base text-zinc-100 outline-none transition placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:text-sm"
-                  />
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {notes.map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setNote(n)}
-                        aria-pressed={note.toLowerCase() === n.toLowerCase()}
-                        className={`h-8 rounded-full border px-3 text-xs font-medium transition active:scale-95 ${
-                          note.toLowerCase() === n.toLowerCase() ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-                <Field label="When">
-                  <div className="flex gap-1.5">
-                    {(
-                      [
-                        ['Today', today],
-                        ['Yesterday', addDays(today, -1)],
-                        ['2 days ago', addDays(today, -2)],
-                      ] as const
-                    ).map(([label, d]) => {
-                      const before = d < (accounts.find((a) => a.account.id === account)?.set.date ?? '')
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => setDate(d)}
-                          aria-pressed={date === d}
-                          disabled={before}
-                          title={before ? 'Before your last count, so it’s already in' : undefined}
-                          className={`h-9 rounded-full border px-3 text-sm font-medium transition active:scale-95 disabled:opacity-30 ${
-                            date === d ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </Field>
-              </>
-            )}
-
-            {/* What it will be */}
-            <div className="space-y-1.5 rounded-2xl border border-white/[0.07] bg-black/25 px-4 py-3">
-              {preview.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 text-sm">
-                  <span className="min-w-0 flex-1 truncate text-zinc-400">{name(p.id)}</span>
-                  <span className="tabular-nums text-zinc-500">{f(p.from)}</span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
-                  <span key={p.to} className={`animate-tick min-w-[5rem] text-right font-semibold tabular-nums ${p.to < 0 ? 'text-rose-300' : 'text-white'}`}>
-                    {f(p.to)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </>
         )}
       </div>
     </Modal>

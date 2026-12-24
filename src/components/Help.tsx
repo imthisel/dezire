@@ -181,7 +181,7 @@ const ARTICLES: Article[] = [
     id: 'money-accounts',
     topic: 'money',
     title: 'Track your money across accounts',
-    words: 'wallet current money accounts cash bank gcash balance count',
+    words: 'wallet current money accounts cash bank gcash balance count income source salary allowance money in mode',
     body: (
       <>
         <p>
@@ -189,8 +189,13 @@ const ARTICLES: Article[] = [
           from, as soon as you log it.
         </p>
         <p>
-          Use {b('Add money')} for money that came in, {b('Move')} to move money between accounts (say, withdrawing cash), and {b('Count')} after you've counted
-          what you really have. Counting corrects the balance from that moment on.
+          Use {b('Add money')} for money that came in (tap an account to add straight to it), {b('Move')} to move money between accounts (say, withdrawing
+          cash), and {b('Take out')} for money that left without being spent. After counting what you really have, open {b('Accounts')} (the gear) and type the
+          right amount: that corrects the balance from then on.
+        </p>
+        <p>
+          {b('Money in')}, at the bottom of the card, shows each month's money in by source, like Allowance or Salary. Tap one to edit it, and use {b('Sources')}
+          to add, rename or reorder the sources offered when you add money. Each {b('expense mode')} has its own money: switch or start one from the top of the card.
         </p>
       </>
     ),
@@ -205,11 +210,11 @@ const ARTICLES: Article[] = [
       <>
         <p>An expense only comes off your money when:</p>
         <ul>
-          <li>its date is {b('on or after')} the last time you counted that account,</li>
+          <li>its date is {b('on or after')} the last time that account's balance was set,</li>
           <li>its date isn't in the future, and</li>
           <li>it was paid from an account you still track. Check {b('Paid with')} when you open the expense.</li>
         </ul>
-        <p>Everything that changed your balance is in the {b('Activity')} list under Your money.</p>
+        <p>Everything that changed your balance is in {b('All activity')} at the bottom of Your money.</p>
       </>
     ),
   },

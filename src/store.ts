@@ -44,7 +44,7 @@ export type ModalState =
   /** Looking forward: add one (`title` prefilled) or edit one */
   | { type: 'forward'; editId?: string; title?: string }
   /** Money on hand: add money, take some out, or say how much you have now. */
-  | { type: 'wallet'; mode: 'add' | 'out' | 'move' | 'set'; account?: string }
+  | { type: 'wallet'; mode: 'add' | 'out' | 'move' | 'set'; account?: string; editId?: string }
   /** Marking things spent: which money account paid (see PayFrom). `what`: how to name them, like “Rolex”. */
   | { type: 'pay'; kind: 'wants' | 'needs'; ids: string[]; what?: string }
   | null

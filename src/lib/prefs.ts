@@ -74,6 +74,8 @@ export type Prefs = {
   /** Always open with amounts hidden */
   maskOnOpen: boolean
   backupEvery: BackupEvery
+  /** Where money comes from, offered when adding money (Your money). null: the starter ones */
+  moneySources: string[] | null
   /** Choices the pages remember (a view, a layout, what's folded open): see `useView` in store.ts. */
   views: Views
 }
@@ -126,6 +128,7 @@ export const DEFAULT_PREFS: Prefs = {
   startPage: 'last',
   maskOnOpen: false,
   backupEvery: 0,
+  moneySources: null,
   views: {},
 }
 
@@ -192,8 +195,21 @@ export function parsePrefs(raw: unknown): Prefs {
     startPage: oneOf(r.startPage, START_PAGES, d.startPage),
     maskOnOpen: bool(r.maskOnOpen, d.maskOnOpen),
     backupEvery: oneOf(r.backupEvery, [0, 7, 30] as const, d.backupEvery),
+    moneySources: parseSources(r.moneySources),
     views: parseViews(r.views),
   }
+}
+
+/** Money sources, cleaned up: short names, no repeats, at most 40. */
+function parseSources(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null
+  const out: string[] = []
+  for (const v of raw) {
+    const n = typeof v === 'string' ? v.trim().slice(0, 60) : ''
+    if (n && !out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n)
+    if (out.length >= 40) break
+  }
+  return out
 }
 
 const VIEW_NAME = /^[a-z0-9:_-]{1,60}$/i
