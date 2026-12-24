@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { create } from 'zustand'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { Category, Expense, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale, VehicleType } from './lib/types'
+import type { Category, Expense, ExpenseBook, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale, VehicleType } from './lib/types'
 import {
   DEFAULT_GOAL_AREAS, DEFAULT_KINDS, GOAL_COLORS, GOAL_ICONS, KIND_COLORS, KIND_ICONS, SOURCE_KINDS, SOURCE_STAGES, UNKNOWN_AREA, UNKNOWN_KIND,
   guessAreaIcon, guessIcon,
@@ -63,7 +63,7 @@ export type DropAt = { id: string; after: boolean }
 export type KindPatch = Partial<Omit<ItemKind, 'id'>>
 export type AreaPatch = Partial<Omit<GoalAreaDef, 'id'>>
 /** Marking Wants items spent: the money account it came out of, and the day (default: today, or the month's last day for past months). */
-export type SpendInput = { account?: string; date?: string }
+export type SpendInput = { account?: string; date?: string; book?: string }
 /** What's typed when adding / editing an expense: only the date and amount are needed. */
 export type ExpenseInput = { date: string; amount: number; name?: string; category?: string; place?: string; notes?: string; account?: string }
 export type ExpenseCatPatch = Partial<Omit<ExpenseCategory, 'id'>>
@@ -445,7 +445,8 @@ export interface State {
   removeNeedItem: (id: string) => { item: NeedItem; wasSent: boolean; undo: () => void } | undefined
   /** Sends items to Expenses, or takes them back out (they stay in Needs). Says how many changed and how to undo it. */
   /** `account`: the money account it was paid from, for items that don't say yet. */
-  setNeedsSent: (ids: string[], on: boolean, account?: string) => { count: number; undo: () => void }
+  /** `book`: the expense mode they go to (default: the one in use). */
+  setNeedsSent: (ids: string[], on: boolean, account?: string, book?: string) => { count: number; undo: () => void }
   /** Makes items from existing expenses. `keep`: they stay in Expenses, linked; otherwise they move out of it. */
   importNeedItems: (expenseIds: string[], keep: boolean) => { count: number; undo: () => void }
   /** Replaces another mode's plan with a copy of the one in use, which stays open. Returns how to undo it. */
@@ -570,6 +571,24 @@ export interface State {
   wallet: Wallet
   changeWallet: (change: (w: Wallet) => Wallet) => void
 
+  /**
+   * Expense modes: separate sets of expenses, each with its own money (wallets). The first is the main one (id 'main').
+   * `expenses` and `wallet` above hold the one in use; `bookData` holds the others. Categories and places are shared.
+   * Items linked to an expense (Wants marked spent, Needs sent) find it in whichever mode it's in.
+   */
+  books: ExpenseBook[]
+  bookId: string
+  bookData: Record<string, BookData>
+  /** Opens another expense mode. */
+  switchBook: (id: string) => void
+  /** Adds an expense mode and opens it. It starts blank, or with `keep`: a copy of the expenses of the one in use, kept off its money. Returns its id. */
+  addBook: (name: string, keep?: boolean) => string
+  renameBook: (id: string, name: string) => void
+  /** Deletes an expense mode with its expenses and money (not the main one). */
+  removeBook: (id: string) => void
+  /** Takes the kept (not counted) expenses out of an expense mode. Returns how many. */
+  clearKept: (id: string) => number
+
   importData: (data: unknown) => Result
   resetAll: () => void
 }
@@ -599,6 +618,9 @@ export const MAIN_MODE = 'main'
 export const MAX_MODE_NAME = 32
 const mainMode = (): ModeInfo => ({ id: MAIN_MODE, name: 'Main', createdAt: 0 })
 const emptyMode = (): ModeData => ({ months: {}, layouts: {}, setupNotes: {}, setupFavorites: {}, yearNotes: {} })
+export const MAIN_BOOK = 'main'
+export type BookData = { expenses: Expense[]; wallet: Wallet }
+const mainBook = (): ExpenseBook => ({ id: MAIN_BOOK, name: 'Main', createdAt: 0 })
 /** A separate copy of the plan in use, so changing one never touches the other. */
 // A copy never keeps the links to Expenses: those purchases belong to the original.
 const copyOfPlan = (s: ModeData): ModeData => ({ months: unlinkedMonths(structuredClone(s.months)), layouts: structuredClone(s.layouts), setupNotes: { ...s.setupNotes }, setupFavorites: structuredClone(s.setupFavorites), yearNotes: { ...s.yearNotes } })
@@ -786,7 +808,15 @@ export const useStore = create<State>()(
       setMainCurrency: (patch) => set((s) => ({ currency: parseCurrencies({ ...s.currency, main: { ...s.currency.main, ...patch } }) })),
       setAltCurrency: (patch) => set((s) => ({ currency: parseCurrencies({ ...s.currency, alt: { ...s.currency.alt, ...patch } }) })),
       setDashMode: (dashMode) => set({ dashMode }),
-      openModal: (modal) => set({ modal }),
+      openModal: (modal) => {
+        // Editing an expense that's in another expense mode (e.g. from a Wants item): open that mode first.
+        if (modal?.type === 'expense' && modal.editId) {
+          const s = get()
+          const book = s.expenses.some((e) => e.id === modal.editId) ? null : Object.entries(s.bookData).find(([, d]) => d.expenses.some((e) => e.id === modal.editId))?.[0]
+          if (book && s.books.some((b) => b.id === book)) s.switchBook(book)
+        }
+        set({ modal })
+      },
       closeModal: () => set({ modal: null }),
 
       setMonthField: (key, field, value) =>
@@ -986,7 +1016,7 @@ export const useStore = create<State>()(
           const link = currentItems(s).find((i) => i.id === id)?.expenseId
           return {
             modes: changeNeeds(s, (n) => ({ ...n, items: n.items.map((i) => (i.id === id ? { ...i, ...clean } : i)) })),
-            ...(link ? { expenses: s.expenses.map((e) => (e.id === link ? { ...e, ...clean } : e)) } : {}),
+            ...(link ? mapAllExpenses(s, (l) => (l.some((e) => e.id === link) ? l.map((e) => (e.id === link ? { ...e, ...clean } : e)) : l)) : {}),
           }
         }),
       removeNeedItem: (id) => {
@@ -994,10 +1024,10 @@ export const useStore = create<State>()(
         const item = currentItems(s).find((i) => i.id === id)
         if (!item) return undefined
         const mode = s.modeId
-        const expense = s.expenses.find((e) => e.id === item.expenseId)
+        const gone = item.expenseId ? findExpenses(s, new Set([item.expenseId])) : []
         set((now) => ({
           modes: changeNeeds(now, (n) => ({ ...n, items: n.items.filter((i) => i.id !== id) })),
-          ...(expense ? { expenses: now.expenses.filter((e) => e.id !== expense.id) } : {}),
+          ...(gone.length ? dropExpenses(now, new Set([item.expenseId!])) : {}),
         }))
         const undo = () =>
           set((now) =>
@@ -1005,14 +1035,14 @@ export const useStore = create<State>()(
               ? {}
               : {
                   modes: changeNeeds(now, (n) => ({ ...n, items: [...n.items, item] })),
-                  ...(expense && !now.expenses.some((e) => e.id === expense.id) ? { expenses: [...now.expenses, expense] } : {}),
+                  ...putBackExpenses(now, gone),
                 },
           )
-        return { item, wasSent: !!expense, undo }
+        return { item, wasSent: gone.length > 0, undo }
       },
-      setNeedsSent: (ids, on, account) => {
+      setNeedsSent: (ids, on, account, book) => {
         const s = get()
-        const inExpenses = new Set(s.expenses.map((e) => e.id))
+        const inExpenses = allExpenseIds(s)
         const wanted = new Set(ids)
         const changing = currentItems(s).filter((i) => wanted.has(i.id) && isSent(i, inExpenses) !== on)
         const changed = changing.map((i) => i.id)
@@ -1031,10 +1061,10 @@ export const useStore = create<State>()(
                 return on ? { ...rest, ...paid(i), expenseId: links.get(i.id) } : rest
               }),
             })),
-            expenses: on ? [...now.expenses, ...made] : now.expenses.filter((e) => !gone.has(e.id)),
+            ...(on ? addToBook(now, book, made) : dropExpenses(now, gone)),
           }))
         }
-        return { count: changed.length, undo: () => void get().setNeedsSent(changed, !on) }
+        return { count: changed.length, undo: () => void get().setNeedsSent(changed, !on, undefined, book) }
       },
       importNeedItems: (expenseIds, keep) => {
         const s = get()
@@ -1128,16 +1158,15 @@ export const useStore = create<State>()(
         }),
 
       updateItem: (key, id, data) => {
-        const { months, expenses } = get()
+        const { months } = get()
         const m = months[key] ?? emptyMonth()
-        // Marked spent: its expense keeps the same name and amount.
+        // Marked spent: its expense (in whichever expense mode) keeps the same name and amount.
         const link = m.items.find((i) => i.id === id)?.expenseId
-        set({
+        const paid = { name: data.name.trim().slice(0, MAX_ITEM_NAME), amount: Math.max(0, netCost(data)) }
+        set((s) => ({
           months: { ...months, [key]: { ...m, items: m.items.map((i) => (i.id === id ? { ...i, ...data } : i)) } },
-          ...(link && expenses.some((e) => e.id === link)
-            ? { expenses: expenses.map((e) => (e.id === link ? { ...e, name: data.name.trim().slice(0, MAX_ITEM_NAME), amount: Math.max(0, netCost(data)) } : e)) }
-            : {}),
-        })
+          ...(link ? mapAllExpenses(s, (l) => (l.some((e) => e.id === link) ? l.map((e) => (e.id === link ? { ...e, ...paid } : e)) : l)) : {}),
+        }))
         return warned(key, netCost(data), months, id)
       },
 
@@ -1171,7 +1200,7 @@ export const useStore = create<State>()(
               }
             }
           }
-          return { months, clipboard, ...(link ? { expenses: s.expenses.filter((e) => e.id !== link) } : {}) }
+          return { months, clipboard, ...(link ? dropExpenses(s, new Set([link])) : {}) }
         }),
 
       transferItem: (fromKey, id, toKey, mode, at) => {
@@ -1229,7 +1258,7 @@ export const useStore = create<State>()(
         const touched = Object.keys(before).filter((k) => before[k].items.some((i) => want.has(i.id) || linked(i)))
         // Ones marked spent take their expense with them, as a Needs item does (and undo brings it back).
         const links = new Set(touched.flatMap((k) => before[k].items.filter((i) => want.has(i.id) && i.expenseId).map((i) => i.expenseId!)))
-        const gone = get().expenses.filter((e) => links.has(e.id))
+        const gone = findExpenses(get(), links)
         set((s) => {
           const months = { ...s.months }
           for (const k of touched) {
@@ -1244,7 +1273,7 @@ export const useStore = create<State>()(
           return {
             months,
             clipboard: s.clipboard?.mode === 'cut' && want.has(s.clipboard.item.id) ? null : s.clipboard,
-            ...(gone.length ? { expenses: s.expenses.filter((e) => !links.has(e.id)) } : {}),
+            ...(gone.length ? dropExpenses(s, links) : {}),
           }
         })
         return () =>
@@ -1268,9 +1297,7 @@ export const useStore = create<State>()(
               const added = [...now.values()].filter((i) => !had.some((h) => h.id === i.id))
               months[k] = { ...(s.months[k] ?? before[k]), items: [...back, ...added] }
             }
-            const here = new Set(s.expenses.map((e) => e.id))
-            const restored = gone.filter((e) => !here.has(e.id))
-            return { months, ...(restored.length ? { expenses: [...s.expenses, ...restored] } : {}) }
+            return { months, ...putBackExpenses(s, gone) }
           })
       },
 
@@ -1301,7 +1328,7 @@ export const useStore = create<State>()(
 
       setItemsSpent: (ids, on, pay) => {
         const s = get()
-        const inExpenses = new Set(s.expenses.map((e) => e.id))
+        const inExpenses = allExpenseIds(s)
         const want = new Set(ids)
         const changing = Object.entries(s.months).flatMap(([key, m]) => m.items.filter((i) => want.has(i.id) && isSent(i, inExpenses) !== on).map((item) => ({ key, item })))
         const changed = changing.map((c) => c.item.id)
@@ -1335,7 +1362,7 @@ export const useStore = create<State>()(
                 }),
               }
             }
-            return { months, expenses: on ? [...now.expenses, ...made] : now.expenses.filter((e) => !gone.has(e.id)) }
+            return { months, ...(on ? addToBook(now, pay?.book, made) : dropExpenses(now, gone)) }
           })
         }
         return { count: changed.length, undo: () => void get().setItemsSpent(changed, !on) }
@@ -1553,7 +1580,7 @@ export const useStore = create<State>()(
           const target = to && to !== id && s.expenseCats.some((c) => c.id === to) ? to : ''
           return {
             expenseCats: s.expenseCats.filter((c) => c.id !== id),
-            expenses: s.expenses.some((e) => e.category === id) ? s.expenses.map((e) => (e.category === id ? { ...e, category: target } : e)) : s.expenses,
+            ...mapAllExpenses(s, (l) => (l.some((e) => e.category === id) ? l.map((e) => (e.category === id ? { ...e, category: target } : e)) : l)),
             modes: mapNeedItems(s.modes, (i) => (i.category === id ? { ...i, category: target } : i)),
           }
         }),
@@ -1569,10 +1596,10 @@ export const useStore = create<State>()(
         if (!name || !old || name === from) return 0
         const { places, expenses } = get()
         const used = expenses.filter((e) => e.place.toLowerCase() === old).length
-        // Renamed to a place that's already saved: they become one (uniq keeps the first).
+        // Renamed to a place that's already saved: they become one (uniq keeps the first). Every expense mode follows.
         set({
           places: uniq(places.map((p) => (p.toLowerCase() === old ? name : p))),
-          expenses: used ? expenses.map((e) => (e.place.toLowerCase() === old ? { ...e, place: name } : e)) : expenses,
+          ...mapAllExpenses(get(), (l) => (l.some((e) => e.place.toLowerCase() === old) ? l.map((e) => (e.place.toLowerCase() === old ? { ...e, place: name } : e)) : l)),
           modes: mapNeedItems(get().modes, (i) => (i.place.toLowerCase() === old ? { ...i, place: name } : i)),
         })
         return used
@@ -1584,6 +1611,53 @@ export const useStore = create<State>()(
           const wallet = change(s.wallet)
           return wallet === s.wallet ? {} : { wallet }
         }),
+
+      books: [mainBook()],
+      bookId: MAIN_BOOK,
+      bookData: {},
+      switchBook: (id) =>
+        set((s) => {
+          if (id === s.bookId || !s.books.some((b) => b.id === id)) return {}
+          const { [id]: next, ...rest } = s.bookData
+          return {
+            bookId: id,
+            expenses: next?.expenses ?? [],
+            wallet: next?.wallet ?? EMPTY_WALLET,
+            bookData: { ...rest, [s.bookId]: { expenses: s.expenses, wallet: s.wallet } },
+          }
+        }),
+      addBook: (name, keep = false) => {
+        const s = get()
+        const book: ExpenseBook = { id: shortId(), name: name.trim().slice(0, MAX_MODE_NAME) || `Mode ${s.books.length + 1}`, createdAt: Date.now() }
+        // Kept: the same expenses, as copies that never touch the new mode's money (and aren't linked to any item).
+        const expenses: Expense[] = keep ? s.expenses.map(({ account: _a, ...e }) => ({ ...e, id: shortId(), kept: true })) : []
+        set({ books: [...s.books, book], bookData: { ...s.bookData, [book.id]: { expenses, wallet: EMPTY_WALLET } } })
+        get().switchBook(book.id)
+        return book.id
+      },
+      renameBook: (id, name) =>
+        set((s) => ({ books: s.books.map((b) => (b.id === id ? { ...b, name: name.trim().slice(0, MAX_MODE_NAME) || b.name } : b)) })),
+      removeBook: (id) => {
+        if (id === MAIN_BOOK) return
+        const s = get()
+        if (!s.books.some((b) => b.id === id)) return
+        if (s.bookId === id) s.switchBook(s.books.find((b) => b.id !== id)?.id ?? MAIN_BOOK)
+        set((now) => {
+          const { [id]: _gone, ...rest } = now.bookData
+          return { books: now.books.filter((b) => b.id !== id), bookData: rest }
+        })
+      },
+      clearKept: (id) => {
+        const s = get()
+        const list = id === s.bookId ? s.expenses : (s.bookData[id]?.expenses ?? [])
+        const n = list.filter((e) => e.kept).length
+        if (!n) return 0
+        const left = list.filter((e) => !e.kept)
+        if (id === s.bookId) set({ expenses: left })
+        else set({ bookData: { ...s.bookData, [id]: { ...s.bookData[id], expenses: left } } })
+        return n
+      },
+
       school: DEFAULT_SCHOOL,
       changeSchool: (change) =>
         set((s) => {
@@ -1720,6 +1794,9 @@ export const useStore = create<State>()(
         taskKinds: s.taskKinds,
         school: s.school,
         wallet: s.wallet,
+        books: s.books,
+        bookId: s.bookId,
+        bookData: s.bookData,
         year: s.year,
         dashMode: s.dashMode,
         // Settings has its own address, so a reload finds it again from there.
@@ -1777,6 +1854,7 @@ export const useStore = create<State>()(
           school: parseSchool(p.school),
           forward: parseForward(p.forward),
           wallet: parseWallet(p.wallet),
+          ...parseBooksHere(p),
           life: parseLife(p.life),
           blurred: Array.isArray(p.blurred) ? p.blurred.filter((id): id is string => typeof id === 'string') : [],
           peeking: null,
@@ -1899,6 +1977,102 @@ function allModes(s: Pick<State, 'modes' | 'modeId' | 'modeData' | 'months' | 'l
 }
 
 
+// ---- Expense modes ----
+
+type Books = Pick<State, 'expenses' | 'wallet' | 'books' | 'bookId' | 'bookData'>
+
+/** Every expense mode with its data, the one in use included. */
+function allBooks(s: Books) {
+  const data: Record<string, BookData> = { ...s.bookData, [s.bookId]: { expenses: s.expenses, wallet: s.wallet } }
+  for (const b of s.books) data[b.id] = { expenses: data[b.id]?.expenses ?? [], wallet: data[b.id]?.wallet ?? EMPTY_WALLET }
+  return { list: s.books, data }
+}
+
+/** The ids of every expense, in every expense mode: what tells whether a linked item is spent / sent. */
+export function allExpenseIds(s: Pick<State, 'expenses' | 'bookData'>) {
+  const ids = new Set(s.expenses.map((e) => e.id))
+  for (const d of Object.values(s.bookData)) for (const e of d.expenses) ids.add(e.id)
+  return ids
+}
+
+/** One expense, in whichever expense mode it's in. */
+export function findExpense(s: Pick<State, 'expenses' | 'bookData'>, id: string) {
+  return s.expenses.find((e) => e.id === id) ?? Object.values(s.bookData).flatMap((d) => d.expenses).find((e) => e.id === id)
+}
+
+/** Changes the expense lists of every expense mode. `change` returns its list itself when nothing changed there; only what changed comes back. */
+function mapAllExpenses(s: Pick<State, 'expenses' | 'bookData'>, change: (list: Expense[]) => Expense[]): Partial<Pick<State, 'expenses' | 'bookData'>> {
+  const out: Partial<Pick<State, 'expenses' | 'bookData'>> = {}
+  const here = change(s.expenses)
+  if (here !== s.expenses) out.expenses = here
+  let data: Record<string, BookData> | null = null
+  for (const [id, d] of Object.entries(s.bookData)) {
+    const l = change(d.expenses)
+    if (l !== d.expenses) (data ??= { ...s.bookData })[id] = { ...d, expenses: l }
+  }
+  if (data) out.bookData = data
+  return out
+}
+
+type Taken = { book: string; expense: Expense }
+/** The expenses with these ids, and the expense mode each is in (to put back with Undo). */
+function findExpenses(s: Books, ids: Set<string | undefined>): Taken[] {
+  const out: Taken[] = s.expenses.filter((e) => ids.has(e.id)).map((expense) => ({ book: s.bookId, expense }))
+  for (const [book, d] of Object.entries(s.bookData)) for (const expense of d.expenses) if (ids.has(expense.id)) out.push({ book, expense })
+  return out
+}
+/** Deletes expenses by id, in whichever expense mode they're in. */
+const dropExpenses = (s: Pick<State, 'expenses' | 'bookData'>, ids: Set<string | undefined>) => mapAllExpenses(s, (l) => (l.some((e) => ids.has(e.id)) ? l.filter((e) => !ids.has(e.id)) : l))
+/** Puts deleted expenses back in the expense modes they were in (ones no longer there are skipped). */
+function putBackExpenses(s: Books, taken: Taken[]): Partial<Pick<State, 'expenses' | 'bookData'>> {
+  const missing = taken.filter((t) => !findExpense(s, t.expense.id))
+  return missing.reduce<Partial<Pick<State, 'expenses' | 'bookData'>>>((patch, t) => ({ ...patch, ...addToBook({ ...s, ...patch }, t.book, [t.expense]) }), {})
+}
+/** Adds expenses to an expense mode (default: the one in use; one that's gone: the one in use too). */
+function addToBook(s: Books, book: string | undefined, made: Expense[]): Partial<Pick<State, 'expenses' | 'bookData'>> {
+  if (!book || book === s.bookId || !s.books.some((b) => b.id === book)) return { expenses: [...s.expenses, ...made] }
+  const d = s.bookData[book] ?? { expenses: [], wallet: EMPTY_WALLET }
+  return { bookData: { ...s.bookData, [book]: { ...d, expenses: [...d.expenses, ...made] } } }
+}
+
+/** The expense modes as they're saved (cloud and backup files): the main one at the top (`expenses`, `wallet`), the others with their data in `books`. */
+export function savedBooks(s: Books) {
+  const { list, data } = allBooks(s)
+  const main = data[MAIN_BOOK] ?? { expenses: [], wallet: EMPTY_WALLET }
+  return { expenses: main.expenses, wallet: main.wallet, books: list.map((b) => (b.id === MAIN_BOOK ? { ...b } : { ...b, ...data[b.id] })) }
+}
+
+/** Cleans up the expense modes list from a backup file or the cloud. The main one always comes first. */
+function parseBooks(raw: unknown): { list: ExpenseBook[]; data: Record<string, BookData> } {
+  const list: ExpenseBook[] = []
+  const data: Record<string, BookData> = {}
+  let main = mainBook()
+  for (const x of Array.isArray(raw) ? (raw as Record<string, unknown>[]) : []) {
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || list.some((b) => b.id === x.id)) continue
+    const name = typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, MAX_MODE_NAME) : ''
+    if (x.id === MAIN_BOOK) {
+      main = { ...main, name: name || main.name }
+      continue
+    }
+    list.push({ id: x.id, name: name || `Mode ${list.length + 2}`, createdAt: Number(x.createdAt) || Date.now() })
+    data[x.id] = { expenses: parseExpenses(x.expenses), wallet: parseWallet(x.wallet) }
+  }
+  return { list: [main, ...list], data }
+}
+
+/** The expense modes kept in this browser, checked (the one in use must be in the list). */
+function parseBooksHere(p: Partial<State>): Pick<State, 'books' | 'bookId' | 'bookData'> | Record<string, never> {
+  if (!Array.isArray(p.books)) return {}
+  const ok = p.books.filter((b): b is ExpenseBook => !!b && typeof b.id === 'string' && typeof b.name === 'string')
+  const books = ok.some((b) => b.id === MAIN_BOOK) ? [ok.find((b) => b.id === MAIN_BOOK)!, ...ok.filter((b) => b.id !== MAIN_BOOK)] : [mainBook(), ...ok]
+  const raw = p.bookData && typeof p.bookData === 'object' ? (p.bookData as Record<string, Partial<BookData>>) : {}
+  const bookData: Record<string, BookData> = {}
+  for (const b of books) if (raw[b.id]) bookData[b.id] = { expenses: parseExpenses(raw[b.id]!.expenses), wallet: parseWallet(raw[b.id]!.wallet) }
+  const bookId = typeof p.bookId === 'string' && books.some((b) => b.id === p.bookId) ? p.bookId : MAIN_BOOK
+  delete bookData[bookId]
+  return { books, bookId, bookData }
+}
+
 /** The account's data with nothing in it (as after signing out). */
 export const emptyData = () => ({
   modes: [mainMode()],
@@ -1909,6 +2083,9 @@ export const emptyData = () => ({
   taskKinds: DEFAULT_TASK_KINDS,
   school: DEFAULT_SCHOOL,
   wallet: EMPTY_WALLET,
+  books: [mainBook()],
+  bookId: MAIN_BOOK,
+  bookData: {},
   layouts: {},
   setupNotes: {},
   setupFavorites: {},
@@ -1998,6 +2175,7 @@ export function readSaved(data: unknown, cur: State): Partial<State> | null {
     taskKinds?: unknown
     school?: unknown
     wallet?: unknown
+    books?: unknown
     modes?: unknown
     prefs?: unknown
   }
@@ -2036,6 +2214,19 @@ export function readSaved(data: unknown, cur: State): Partial<State> | null {
     school: d.school === undefined ? cur.school : parseSchool(d.school),
     wallet: d.wallet === undefined ? cur.wallet : parseWallet(d.wallet),
   }
+  // Expense modes: the main one is saved at the top (as before they existed), the others in `books`.
+  const curBooks = allBooks(cur)
+  // Saves from before Expenses (or money) existed: the main mode keeps what it has here.
+  const mainSpend: BookData = {
+    expenses: d.expenses === undefined ? curBooks.data[MAIN_BOOK].expenses : spending.expenses,
+    wallet: d.wallet === undefined ? curBooks.data[MAIN_BOOK].wallet : spending.wallet,
+  }
+  const parsedBooks = d.books === undefined ? null : parseBooks(d.books)
+  const bookList = parsedBooks ? parsedBooks.list : cur.books
+  const byBook: Record<string, BookData> = { ...(parsedBooks ? parsedBooks.data : curBooks.data), [MAIN_BOOK]: mainSpend }
+  const bookId = bookList.some((b) => b.id === cur.bookId) ? cur.bookId : MAIN_BOOK
+  const { [bookId]: bookInUse, ...otherBooks } = byBook
+  const bookState = { books: bookList, bookId, bookData: otherBooks, expenses: bookInUse?.expenses ?? [], wallet: bookInUse?.wallet ?? EMPTY_WALLET }
   // Modes: the main plan is saved at the top (as before modes existed), the others in `modes`.
   const curAll = allModes(cur)
   const main: ModeData = {
@@ -2054,7 +2245,7 @@ export function readSaved(data: unknown, cur: State): Partial<State> | null {
   const modeState = { modes: list, modeId: active, modeData: others, months: inUse.months, layouts: inUse.layouts, setupNotes: inUse.setupNotes, setupFavorites: inUse.setupFavorites, yearNotes: inUse.yearNotes }
   // Saved before settings followed the account: keep what's here.
   const prefs = d.prefs === undefined ? cur.prefs : withLocalPrefs(d.prefs, cur.prefs)
-  return { ...spending, ...modeState, prefs, kinds, goals, life, goalNotes: parseYearNotes(d.goalNotes), goalAreas, sources: parseSources(d.sources), birthday, currency: d.currency && typeof d.currency === 'object' ? parseCurrencies(d.currency) : parseCurrencies({ ...cur.currency, alt: { ...cur.currency.alt, rate: d.usdRate ?? cur.currency.alt.rate } }) } satisfies Partial<State>
+  return { ...spending, ...bookState, ...modeState, prefs, kinds, goals, life, goalNotes: parseYearNotes(d.goalNotes), goalAreas, sources: parseSources(d.sources), birthday, currency: d.currency && typeof d.currency === 'object' ? parseCurrencies(d.currency) : parseCurrencies({ ...cur.currency, alt: { ...cur.currency.alt, rate: d.usdRate ?? cur.currency.alt.rate } }) } satisfies Partial<State>
 }
 
 /** Settings from before they followed the account (kept in `device`). */
@@ -2078,10 +2269,11 @@ function withLocalPrefs(raw: unknown, cur: Prefs): Prefs {
 
 /** The part of the app's state that belongs to the account, exactly as it's saved to the cloud. */
 export function savedData(s: State) {
-  const { kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses, expenseCats, places, tasks, forward, taskKinds, school, wallet, prefs } = s
+  const { kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenseCats, places, tasks, forward, taskKinds, school, prefs } = s
   const saved = savedModes(s)
   const modes = saved.modes.map((m) => (m.needs ? { ...m, needs: { ...m.needs, items: m.needs.items.map((i) => ({ ...compactExpense(i), ...(i.expenseId ? { expenseId: i.expenseId } : {}) })) } } : m))
-  return { ...saved, modes, kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses: expenses.map(compactExpense), expenseCats, places, tasks, forward, taskKinds, school, wallet, prefs }
+  const { expenses, wallet, books } = savedBooks(s)
+  return { ...saved, modes, kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses: expenses.map(compactExpense), expenseCats, places, tasks, forward, taskKinds, school, wallet, books: books.map((b) => ('expenses' in b ? { ...b, expenses: (b.expenses as Expense[]).map(compactExpense) } : b)), prefs }
 }
 
 /** An expense without its empty fields, to keep the saved document small (they come back as '' when loaded). */
@@ -2092,6 +2284,7 @@ function compactExpense(e: Expense) {
   if (e.place) out.place = e.place
   if (e.notes) out.notes = e.notes
   if (e.account) out.account = e.account
+  if (e.kept) out.kept = true
   return out
 }
 

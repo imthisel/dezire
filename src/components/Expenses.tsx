@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronLeft, ChevronRight, Download, Lightbulb, MapPin, NotebookPen, Plus, Receipt, Search, Settings2,
+  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronLeft, ChevronRight, Download, Layers, Lightbulb, MapPin, NotebookPen, Plus, Receipt, Search, Settings2,
   ShoppingBasket, Sparkles, Target, Trash2, X,
 } from 'lucide-react'
 import { useFmt, useStore } from '../store'
@@ -17,6 +17,7 @@ import { ExpenseSettings, type SettingsTab } from './ExpenseSettings'
 import { toast } from '../toast'
 import { useLinkSources, type LinkSource } from './Spent'
 import { WalletCard } from './Wallet'
+import { ExpenseModeBar, ExpenseModesModal } from './ExpenseModes'
 import { FitText } from './FitText'
 import { oneOf, readView, setView } from '../views'
 
@@ -44,6 +45,8 @@ export function Expenses() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
   const spendHidden = useChartHidden('spend')
   const [settings, setSettings] = useState<SettingsTab | null>(null)
+  const [modesOpen, setModesOpen] = useState(false)
+  const bookName = useStore((s) => (s.books.length > 1 ? (s.books.find((b) => b.id === s.bookId)?.name ?? '') : ''))
 
   function setKind(kind: PeriodKind) {
     setView(PERIOD_KEY, kind)
@@ -75,8 +78,16 @@ export function Expenses() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Expenses</h2>
-            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">Where your money goes.</p>
+            <p className="line-clamp-2 text-[13px] leading-snug text-zinc-400 sm:text-sm">{bookName ? <>Where your money goes · <span className="text-zinc-200">{bookName}</span></> : 'Where your money goes.'}</p>
           </div>
+          <button
+            onClick={() => setModesOpen(true)}
+            title="Expense modes"
+            aria-label="Expense modes"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 text-zinc-400 transition hover:bg-white/5 hover:text-white"
+          >
+            <Layers className="h-4 w-4" />
+          </button>
           <button
             onClick={() => setSettings('categories')}
             title="Categories & places"
@@ -91,6 +102,9 @@ export function Expenses() {
           >
             <Plus className="h-4 w-4" strokeWidth={2.5} /> Add expense
           </button>
+        </div>
+        <div className="relative mt-3 empty:hidden">
+          <ExpenseModeBar onManage={() => setModesOpen(true)} />
         </div>
       </section>
 
@@ -179,6 +193,7 @@ export function Expenses() {
       </button>
 
       {settings && <ExpenseSettings tab={settings} onClose={() => setSettings(null)} />}
+      {modesOpen && <ExpenseModesModal onClose={() => setModesOpen(false)} />}
     </div>
   )
 }
@@ -741,6 +756,11 @@ function Row({ e, from, onRemove }: { e: Expense; from?: LinkSource; onRemove: (
             <span className={`truncate text-sm font-medium ${e.name || e.category ? 'text-zinc-100' : 'text-zinc-400'}`}>{title}</span>
             {e.notes && <NotebookPen className="h-3 w-3 shrink-0 text-zinc-500" aria-label="Has a note" />}
             {from && <FromBadge from={from} />}
+            {e.kept && (
+              <span title="Kept from another expense mode. It isn't taken off this mode's money." className="shrink-0 rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-semibold text-zinc-400 ring-1 ring-inset ring-white/10">
+                Kept
+              </span>
+            )}
           </span>
           {meta.length > 0 && (
             <span className="flex items-center gap-1 truncate text-xs text-zinc-500">

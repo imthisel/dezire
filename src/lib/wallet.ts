@@ -114,6 +114,8 @@ export function walletState(w: Wallet, expenses: Expense[], today = todayKey()) 
     }
   }
   for (const e of expenses) {
+    // Kept from another expense mode: it was paid from that mode's money, not this one's.
+    if (e.kept) continue
     const a = e.account || main
     if (!known.has(a) || !counts(e.date, e.createdAt, sets.get(a)!, today)) continue
     moves.push({ id: e.id, kind: 'expense', account: a, amount: e.amount, label: e.name, date: e.date, at: e.createdAt, expenseId: e.id })
