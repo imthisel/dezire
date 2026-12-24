@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Check as CheckIcon, CornerDownRight, GripVertical, Plus, X } from 'lucide-react'
 import { newId, type Check } from '../../lib/journal'
 import { useSortable } from '../../sortable'
@@ -6,11 +6,12 @@ import { useSortable } from '../../sortable'
 /**
  * A checklist where each task can have sub-tasks.
  * Enter adds the next task, Backspace in an empty task removes it, Tab makes a task a sub-task of the one above
- * (Shift+Tab takes it back out). Drag a task by its grip to put it in order.
+ * (Shift+Tab takes it back out). Hold a task and drag it (or drag its grip) to put it in order; while its text is being
+ * written in, holding selects text instead.
  * A task is ticked on its own, whatever its sub-tasks are (some can stay open). Ticking the last open sub-task ticks the
  * task too, as a shortcut; unticking a sub-task leaves the task as it is.
  */
-export function Checklist({ items, onChange, placeholder = 'Add a task', label, lateNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The small note under a task that wasn't done in time, from when that was */ lateNote?: (late: string) => string }) {
+export function Checklist({ items, onChange, placeholder = 'Add a task', label, lateNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The small note under a task that wasn't done in time: from when that was, and `old` if it's well past due */ lateNote?: (late: string) => { text: string; old: boolean } }) {
   const [focus, setFocus] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -148,7 +149,9 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
         <ul className="space-y-0.5">
           {items.map((c, i) => (
             <TopRow key={c.id} c={c} index={i} ids={() => items.map((x) => x.id)} dragId={dragId} setDragId={setDragId} onMove={moveTop}>
-              <Row c={c} note={c.late && !c.done ? lateNote?.(c.late) : undefined} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onEnter={() => addAfter(c.id)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
+              {(drag) => (
+                <>
+              <Row c={c} drag={drag} note={c.late && !c.done ? lateNote?.(c.late) : undefined} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onEnter={() => addAfter(c.id)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
               {c.sub.length > 0 && (
                 <ul className="ml-4 space-y-0.5 border-l border-white/[0.07] pl-2 sm:ml-7">
                   {c.sub.map((s) => (
@@ -157,6 +160,8 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
                     </li>
                   ))}
                 </ul>
+              )}
+                </>
               )}
             </TopRow>
           ))}
@@ -185,7 +190,9 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
   )
 }
 
-function TopRow({ c, index, ids, dragId, setDragId, onMove, children }: { c: Check; index: number; ids: () => string[]; dragId: string | null; setDragId: (id: string | null) => void; onMove: (id: string, to: number) => void; children: ReactNode }) {
+type Drag = { draggable: boolean; onDragStart: (e: DragEvent<HTMLElement>) => void; onDragEnd: () => void }
+
+function TopRow({ c, index, ids, dragId, setDragId, onMove, children }: { c: Check; index: number; ids: () => string[]; dragId: string | null; setDragId: (id: string | null) => void; onMove: (id: string, to: number) => void; children: (drag: Drag) => ReactNode }) {
   const sort = useSortable({ id: c.id, index, ids, dragId, setDragId, onMove })
   return (
     <li {...sort.zone} className={`group/top relative ${sort.dragging ? 'opacity-40' : ''}`}>
@@ -193,7 +200,7 @@ function TopRow({ c, index, ids, dragId, setDragId, onMove, children }: { c: Che
       <span {...sort.handle('li')} title="Drag to reorder" aria-hidden className="absolute left-0 top-1.5 hidden h-6 w-4 cursor-grab place-items-center text-zinc-600 opacity-0 transition hover:text-zinc-300 group-hover/top:opacity-100 sm:grid">
         <GripVertical className="h-3.5 w-3.5" />
       </span>
-      {children}
+      {children(sort.handle('li'))}
     </li>
   )
 }
@@ -203,6 +210,7 @@ const keepFocus = (e: MouseEvent) => e.preventDefault()
 
 function Row({
   c,
+  drag,
   note,
   sub,
   focus,
@@ -215,7 +223,9 @@ function Row({
   onSub,
 }: {
   c: Check
-  note?: string
+  /** A task (not a sub-task): the whole row can be held and dragged */
+  drag?: Drag
+  note?: { text: string; old: boolean }
   sub?: boolean
   focus: string | null
   setFocus: (id: string | null) => void
@@ -227,6 +237,8 @@ function Row({
   onSub?: () => void
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
+  // While its text is being written in, the row isn't draggable, so text can be selected.
+  const [editing, setEditing] = useState(false)
   useEffect(() => {
     if (focus !== c.id) return
     input.current?.focus()
@@ -234,7 +246,10 @@ function Row({
   }, [focus, c.id, setFocus])
   const partial = !sub && !c.done && c.sub.some((s) => s.done)
   return (
-    <div className={`group relative flex items-start gap-2 rounded-lg py-0.5 pr-1 transition hover:bg-white/[0.03] ${sub ? 'pl-0' : 'sm:pl-5'}`}>
+    <div
+      {...(drag && !editing ? { ...drag, 'data-hold-text': '' } : {})}
+      className={`group relative flex items-start gap-2 rounded-lg py-0.5 pr-1 transition hover:bg-white/[0.03] ${sub ? 'pl-0' : 'sm:pl-5'}`}
+    >
       {/* Phones: a bigger box, with room around it to tap */}
       <button
         type="button"
@@ -269,16 +284,19 @@ function Row({
             onText(v.replace(/\s*\n\s*/g, ' '))
           }}
           onKeyDown={onKey}
+          onFocus={() => setEditing(true)}
+          onBlur={() => setEditing(false)}
           enterKeyHint="next"
           placeholder={sub ? 'Sub-task' : 'Task'}
           aria-label={sub ? 'Sub-task' : 'Task'}
           maxLength={2000}
-          aria-description={note && `Not done yet, ${note}`}
+          aria-description={note && `${note.old ? 'Overdue' : 'Not done yet'}, ${note.text}`}
           className={`col-start-1 row-start-1 w-full resize-none max-sm:scroll-mb-24 max-sm:scroll-mt-24 overflow-hidden break-words bg-transparent py-1 outline-none placeholder:text-zinc-600 ${c.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}
         />
         {note && (
-          <span title="Not done yet" aria-hidden className="pb-1 text-[11px] leading-none text-zinc-500">
-            {note}
+          <span title={note.old ? 'Overdue' : 'Not done yet'} aria-hidden className={`flex items-center gap-1.5 pb-1 text-[11px] leading-none ${note.old ? 'text-rose-300/70' : 'text-amber-200/60'}`}>
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.old ? 'bg-rose-400/80' : 'bg-amber-300/70'}`} />
+            {note.text}
           </span>
         )}
       </div>
