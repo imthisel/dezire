@@ -962,14 +962,17 @@ function Stat({ label, value, sub, bar, icon: Icon }: { label: string; value: st
 
 const shortDay = (k: string) => `${MONTHS_SHORT[Number(k.slice(5, 7)) - 1]} ${Number(k.slice(8))}`
 
-/** The goal lists beside Grateful for. `from` says where something not done yet came from, as seen on `day`. */
-const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cls: string; from: (late: string, day: string) => string }[] = [
+const monthNo = (k: string) => Number(k.slice(0, 4)) * 12 + Number(k.slice(5, 7))
+
+/** The goal lists beside Grateful for. `from` says where something not done yet came from, as seen on `day`; `old`: it's more than one day, week or month behind. */
+const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cls: string; from: (late: string, day: string) => string; old: (late: string, day: string) => boolean }[] = [
   {
     id: 'todo',
     label: 'Things to do for today',
     add: 'Add something to do',
     cls: 'lg:border-l lg:pl-8 xl:pl-5',
     from: (late, day) => (addDays(late, 1) === day ? 'from yesterday' : `from ${shortDay(late)}`),
+    old: (late, day) => addDays(late, 1) < day,
   },
   {
     id: 'weekly',
@@ -977,6 +980,7 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
     add: 'Add a weekly goal',
     cls: 'xl:border-l xl:pl-5',
     from: (late, day) => (addDays(startOfWeek(late), 7) === startOfWeek(day) ? 'from last week' : `from the week of ${shortDay(startOfWeek(late))}`),
+    old: (late, day) => addDays(startOfWeek(late), 7) < startOfWeek(day),
   },
   {
     id: 'monthly',
@@ -984,6 +988,7 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
     add: 'Add a monthly goal',
     cls: 'lg:border-l lg:pl-8 xl:pl-5',
     from: (late, day) => `from ${MONTHS[Number(late.slice(5, 7)) - 1]}${late.slice(0, 4) === day.slice(0, 4) ? '' : ` ${late.slice(0, 4)}`}`,
+    old: (late, day) => monthNo(late) + 1 < monthNo(day),
   },
 ]
 
@@ -1065,7 +1070,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
               <Title {...title(g.id)} size="h3" />
               <Progress items={d[g.id]} />
               <div className="mt-1">
-                <Checklist label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => g.from(late, day) : undefined} />
+                <Checklist label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => ({ text: g.from(late, day), old: g.old(late, day) }) : undefined} />
               </div>
             </div>
           ))}

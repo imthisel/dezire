@@ -170,7 +170,8 @@ export function useTouchDrag() {
       const t = e.touches[0]
       const target = e.target as Element
       const el = target.closest?.<HTMLElement>('[draggable="true"]')
-      if (!el || isField(target)) return
+      // A text box only starts a hold inside a row marked data-hold-text, and only while it isn't being written in.
+      if (!el || (isField(target) && !(el.hasAttribute('data-hold-text') && !target.closest(':focus')))) return
       cancelPending()
       const p: Pending = { el, x: t.clientX, y: t.clientY, timer: 0 as never }
       p.timer = setTimeout(() => pending === p && begin(p), HOLD_MS)
@@ -220,6 +221,8 @@ export function useTouchDrag() {
     document.addEventListener('touchcancel', onEnd, passive)
     document.addEventListener('dragstart', stopNative, true)
     document.addEventListener('contextmenu', stopNative, true)
+    // Holding on text: no word gets selected under the finger.
+    document.addEventListener('selectstart', stopNative, true)
     return () => {
       cancelPending()
       finish(false)
@@ -229,6 +232,7 @@ export function useTouchDrag() {
       document.removeEventListener('touchcancel', onEnd)
       document.removeEventListener('dragstart', stopNative, true)
       document.removeEventListener('contextmenu', stopNative, true)
+      document.removeEventListener('selectstart', stopNative, true)
     }
   }, [])
 }
