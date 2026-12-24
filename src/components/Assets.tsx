@@ -4,6 +4,7 @@ import {
   Plus, RotateCcw, Settings2, SlidersHorizontal, Star, Trash2, TrendingDown, TrendingUp, X,
 } from 'lucide-react'
 import { ItemLinks } from './ItemLinks'
+import { PaintDot } from './PaintPicker'
 import {
   placementAt, setupMonths, undoSale, useFmt, useItemIndex, useKindOf, useKinds, useParking, useStore, useAlt, type AssetCat, type AssetPeriod, type Parking,
 } from '../store'
@@ -1346,6 +1347,7 @@ function AssetCard({ asset: { item, key, index }, asOf, asOfLabel, parking }: { 
         <div className="min-w-0 flex-1">
           <h4 className="font-semibold leading-snug text-white max-sm:line-clamp-2 max-sm:break-words sm:truncate">{item.name}</h4>
           <p className="truncate text-xs text-zinc-400">
+            {isVehicle && <PaintDot color={item.color} className="mr-1.5 h-3 w-3 translate-y-0.5" />}
             {isVehicle ? VEHICLE_TYPES[vehicleTypeOf(item)].label : kind.label} · {MONTHS_SHORT[month]} {year}
             {parking && key === parking.monthKey && <span className="ml-1.5 rounded-full bg-emerald-400/15 px-1.5 py-px text-[10px] font-semibold text-emerald-200">New</span>}
             {inSetup && fav && <span className="animate-fade ml-1.5 rounded-full bg-amber-300/15 px-1.5 py-px text-[10px] font-semibold text-amber-200">Setup favorite</span>}

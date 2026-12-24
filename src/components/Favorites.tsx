@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { BarChart3, CalendarDays, Pencil, Star } from 'lucide-react'
 import { ItemLinks } from './ItemLinks'
+import { PaintDot } from './PaintPicker'
 import { useFmt, useKindOf, useStore, useAlt } from '../store'
 import { TREND, kindIcon } from '../lib/meta'
 import { valueAfter } from '../lib/calc'
@@ -323,6 +324,7 @@ function FavCard({ fav: { item, key, index } }: { fav: Fav }) {
         <div className="min-w-0 flex-1">
           <h4 className="truncate font-semibold text-white">{item.name}</h4>
           <p className="truncate text-xs text-zinc-400">
+            {item.category === 'vehicle' && <PaintDot color={item.color} className="mr-1.5 h-3 w-3 translate-y-0.5" />}
             {kind.label} · {labelOf(index)}
           </p>
         </div>

@@ -4,6 +4,7 @@ import { MONTHS, MONTHS_SHORT, currentIndex } from '../lib/time'
 import { TREND, kindIcon } from '../lib/meta'
 import type { Item } from '../lib/types'
 import { ageIn, useBirthday } from './Birthday'
+import { PaintDot } from './PaintPicker'
 import { zoomName, zoomTo } from '../zoom'
 
 /*
@@ -139,6 +140,7 @@ export function ItemTile({ item, domId, when, cols, favorite = !!item.favorite }
       <span className={`mt-2 line-clamp-2 break-words font-semibold leading-snug text-white ${small ? 'text-xs' : 'text-[13px]'}`}>{item.name}</span>
       <span className={`mt-auto block truncate pt-1.5 font-bold tabular-nums text-white ${small ? 'text-sm' : 'text-base'}`}>{f(item.price, true)}</span>
       <span className={`block truncate text-zinc-400 ${small ? 'text-[10px]' : 'text-[11px]'}`}>
+        {item.category === 'vehicle' && <PaintDot color={item.color} className="mr-1 h-2.5 w-2.5 translate-y-px" />}
         {small ? when : `${kind.label} · ${when}`}
       </span>
       {!small && (

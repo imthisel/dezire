@@ -38,6 +38,8 @@ export interface Item {
   links?: ItemLink[]
   /** Vehicles only: car, motorcycle or other. Missing = guessed from the name (see vehicleTypeOf). */
   vehicleType?: VehicleType
+  /** Vehicles only, optional: its colour, "#rrggbb" (see lib/paint) */
+  color?: string
   /** Vehicles only: id of the Land / Property item it's kept at (any month) */
   propertyId?: string
   /** Vehicles only, optional: what it costs to run each year (an estimate) */

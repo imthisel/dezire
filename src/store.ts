@@ -10,6 +10,7 @@ import { DEFAULT_CURRENCIES, fmt, fmtAlt, parseCurrencies, type AltCurrency, typ
 import { currentYear, labelOfKey, END_YEAR, START_YEAR, indexOf, indexOfKey, keyOf, resolveRange, setYearRange, clampYear } from './lib/time'
 import { computeAll, netCost, spendLimit, type MonthCalc } from './lib/calc'
 import { cleanRunning } from './lib/running'
+import { cleanPaint } from './lib/paint'
 import {
   DEFAULT_EXPENSE_CATS, MAX_CAT_NAME, MAX_ITEM_NAME, MAX_PLACE_NAME, clampDate, guessExpenseIcon, isDate, parseExpenseCats, parseExpenses, parsePlaces,
   todayKey, uniq,
@@ -68,7 +69,7 @@ export type SpendInput = { account?: string; date?: string; book?: string }
 export type ExpenseInput = { date: string; amount: number; name?: string; category?: string; place?: string; notes?: string; account?: string }
 export type ExpenseCatPatch = Partial<Omit<ExpenseCategory, 'id'>>
 export type TaskKindPatch = Partial<Omit<TaskKind, 'id'>>
-export type ItemInput = { name: string; category: Category; trend: Trend; price: number; rate: number; notes?: string; links?: ItemLink[]; propertyId?: string; vehicleType?: VehicleType; running?: RunningCosts; sells?: VehicleSale }
+export type ItemInput = { name: string; category: Category; trend: Trend; price: number; rate: number; notes?: string; links?: ItemLink[]; propertyId?: string; vehicleType?: VehicleType; color?: string; running?: RunningCosts; sells?: VehicleSale }
 
 const OK: Result = { ok: true }
 /** Short ids: there can be thousands of expenses and items, and they all live in one saved document. */
@@ -2379,6 +2380,7 @@ function parseMonths(raw: unknown, kinds: ItemKind[]): Record<string, MonthData>
             ...(parseLinks(i.links).length ? { links: parseLinks(i.links) } : {}),
             ...(typeof i.propertyId === 'string' && i.propertyId ? { propertyId: i.propertyId } : {}),
             ...(['car', 'motorcycle', 'other'].includes(i.vehicleType) ? { vehicleType: i.vehicleType as VehicleType } : {}),
+            ...(cleanPaint(i.color) ? { color: cleanPaint(i.color) } : {}),
             ...(cleanRunning(i.running) ? { running: cleanRunning(i.running)! } : {}),
             ...(i.sells && typeof i.sells.id === 'string' && i.sells.id && Number(i.sells.price) >= 0
               ? { sells: { id: i.sells.id, price: Number(i.sells.price) || 0 } }
