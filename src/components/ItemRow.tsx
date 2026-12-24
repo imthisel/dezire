@@ -9,6 +9,7 @@ import { goToMonth } from '../nav'
 import { drag, dragIds, groupDragImage } from '../dnd'
 import { selection, usePicking, useSelected } from '../selection'
 import { ItemLinks } from './ItemLinks'
+import { PaintDot } from './PaintPicker'
 import { NotYet } from './Kept'
 import { RunningCostsSummary } from './RunningCosts'
 import { NOT_BOUGHT_TEXT, STRIKE, SendTick } from './NeedsBridge'
@@ -223,6 +224,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
           {/* Ticked: a line through the name in its trend's colour (green appreciating, blue stable, red depreciating).
               Phones: up to two lines, so a long name reads in full instead of being cut off after a few letters. */}
           <span className={`min-w-0 leading-snug max-sm:line-clamp-2 max-sm:break-words sm:truncate ${spent ? `${STRIKE} ${t.strike}` : NOT_BOUGHT_TEXT}`}>{item.name}</span>
+          {isVehicle && <PaintDot color={item.color} className="ml-0.5 h-3 w-3" />}
           {!open && vehicles.length > 0 && (
             <span title={`${vehicles.length} vehicle${vehicles.length > 1 ? 's' : ''} kept here`} className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium tabular-nums text-teal-200/70">
               <Car className="h-3 w-3" />

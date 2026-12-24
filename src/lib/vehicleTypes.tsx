@@ -1,5 +1,6 @@
 import { Car, Motorbike, Truck, type LucideIcon } from 'lucide-react'
 import type { Item, VehicleType } from './types'
+import { paintName } from './paint'
 
 /** How each type of vehicle looks: its own icon and colour, so cars, motorcycles and others are told apart at a glance. */
 export const VEHICLE_TYPES: Record<
@@ -76,14 +77,17 @@ export const typesLine = (items: Pick<Item, 'name' | 'vehicleType'>[]) =>
     .map(([t, n]) => `${n} ${n === 1 ? VEHICLE_TYPES[t].one : VEHICLE_TYPES[t].many}`)
     .join(' · ')
 
-/** A vehicle's icon in its type's colour. */
-export function VehicleIcon({ item, size = 'sm', dim }: { item: Pick<Item, 'name' | 'vehicleType'>; size?: 'xs' | 'sm' | 'md'; dim?: boolean }) {
+/** A vehicle's icon in its type's colour. The small ones carry a dot of the vehicle's own colour (the big one's card shows it by the name). */
+export function VehicleIcon({ item, size = 'sm', dim }: { item: Pick<Item, 'name' | 'vehicleType' | 'color'>; size?: 'xs' | 'sm' | 'md'; dim?: boolean }) {
   const t = VEHICLE_TYPES[vehicleTypeOf(item)]
   const box = size === 'xs' ? 'h-6 w-6' : size === 'md' ? 'h-11 w-11 rounded-xl' : 'h-7 w-7'
   const ic = size === 'md' ? 'h-5 w-5' : 'h-3.5 w-3.5'
   return (
-    <span title={t.label} className={`grid shrink-0 place-items-center rounded-md ${box} ${dim ? 'bg-white/5 text-zinc-500' : `${t.iconBg} ${t.text}`}`}>
+    <span title={item.color ? `${t.label} · ${paintName(item.color)}` : t.label} className={`relative grid shrink-0 place-items-center rounded-md ${box} ${dim ? 'bg-white/5 text-zinc-500' : `${t.iconBg} ${t.text}`}`}>
       <t.icon className={ic} aria-label={t.label} />
+      {item.color && size !== 'md' && (
+        <span aria-hidden style={{ backgroundColor: item.color }} className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-[3px] ring-1 ring-white/60" />
+      )}
     </span>
   )
 }

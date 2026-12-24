@@ -9,6 +9,7 @@ import { MAX_LINKS, pastedUrl } from '../lib/links'
 import type { Category, ItemLink, Trend, VehicleSale, VehicleType } from '../lib/types'
 import { VEHICLE_TYPES, VEHICLE_TYPE_ORDER, guessVehicleType } from '../lib/vehicleTypes'
 import { LinksEditor, emptyDraft, withDraft, type LinkDraft } from './ItemLinks'
+import { PaintField } from './PaintPicker'
 import { Modal } from './Modal'
 import { KindsModal } from './KindsModal'
 import { MoneyInput } from './MoneyInput'
@@ -46,6 +47,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
   const [pickedType, setPickedType] = useState<VehicleType | null>(editing?.vehicleType ?? null)
   const guessedType = guessVehicleType(name)
   const vehicleType: VehicleType = pickedType ?? guessedType ?? 'car'
+  const [color, setColor] = useState(editing?.color)
   // Vehicles: what it costs to run each year (optional)
   const [running, setRunning] = useState<RunningDraft>(() => draftOf(editing?.running, lastFuelPrice()))
   // Already spent on: goes to Expenses too, and stays in this month with a mark (like a Needs item's tick).
@@ -117,6 +119,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
       links: allLinks.length ? allLinks : undefined,
       propertyId: category === 'vehicle' && propertyId ? propertyId : undefined,
       vehicleType: category === 'vehicle' ? vehicleType : undefined,
+      color: category === 'vehicle' ? color : undefined,
       running: runningCosts ?? undefined,
       sells: sale,
     }
@@ -301,6 +304,8 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
             </div>
           </section>
         )}
+
+        {category === 'vehicle' && <PaintField value={color} onChange={setColor} icon={VEHICLE_TYPES[vehicleType].icon} name={name} />}
 
         {/* Vehicles: which property it's kept at (optional) */}
         {category === 'vehicle' && (
