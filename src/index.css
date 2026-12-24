@@ -141,6 +141,22 @@ body {
   }
 }
 
+/*
+ * Browsers whose dropdowns can't be styled (Safari, Firefox): the same arrow as everywhere else, drawn in place of
+ * the browser's own, in the middle of the box top to bottom and the same distance from its right edge.
+ */
+@supports not (appearance: base-select) {
+  select:not(.appearance-none):not([multiple]) {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-inline-end: 1.75rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 1rem;
+  }
+}
+
 @supports (appearance: base-select) {
   /* Unlayered on purpose: it must win over Tailwind's appearance-none, which the selects with their own chevron use */
   select,
@@ -175,9 +191,18 @@ body {
     border-color: color-mix(in oklab, var(--color-indigo-400) 60%, transparent);
   }
 
-  /* The chosen value and the arrow, both in the middle of the box, top to bottom */
+  /* The chosen value and the arrow, both in the middle of the box, top to bottom. Text sits a touch below the middle
+     of its line, so the arrow moves down by as much to line up with it. */
   select::picker-icon {
     align-self: center;
+    translate: 0 0.08em;
+  }
+  /* Small pickers (hour, minutes, am / pm): the value and its arrow together in the middle of the box */
+  select.select-center {
+    justify-content: center;
+  }
+  select.select-center::picker-icon {
+    margin-inline-start: 0;
   }
   select > button,
   select selectedcontent {
