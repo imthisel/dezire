@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { ArrowRightLeft, Copy, ListChecks, Receipt, Star, Trash2, X } from 'lucide-react'
-import { useFmt, useItemIndex, useStore } from '../store'
+import { allExpenseIds, useFmt, useItemIndex, useStore } from '../store'
 import { selection, usePicking, useSelection } from '../selection'
 import { toast } from '../toast'
 import { flipSpent } from './Spent'
@@ -18,7 +18,7 @@ export function SelectionBar() {
   const items = [...picked].flatMap((id) => index.byId.get(id) ?? [])
   // All of them already spent? Then the action takes them back out; otherwise it marks the rest.
   const allSpent = useStore((s) => {
-    const ids = new Set(s.expenses.map((e) => e.id))
+    const ids = allExpenseIds(s)
     return items.length > 0 && items.every((p) => !!p.item.expenseId && ids.has(p.item.expenseId))
   })
   function spend() {

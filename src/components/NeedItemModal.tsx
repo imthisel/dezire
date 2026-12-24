@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { CalendarDays, Check, ChevronDown, Copy, NotebookPen, Receipt, Settings2, Trash2 } from 'lucide-react'
-import { useCurrentNeeds, useFmt, useStore } from '../store'
+import { findExpense, useCurrentNeeds, useFmt, useStore } from '../store'
 import { useExpenseCats } from '../expenseHooks'
 import { MAX_CAT_NAME, MAX_DATE, addDays, catColor, catIcon, clampDate, fromKey, longDate, todayKey } from '../lib/expenses'
 import { budgetFor, needsByMonth, weekLabel, weekOfDay } from '../lib/needs'
@@ -27,7 +27,7 @@ export function NeedItemModal({ editId, date: startDate }: { editId?: string; da
   const editing = editId ? plan?.items.find((e) => e.id === editId) : undefined
   const allCats = useExpenseCats()
   const f = useFmt()
-  const wasSent = useStore((s) => !!editing?.expenseId && s.expenses.some((e) => e.id === editing.expenseId))
+  const wasSent = useStore((s) => !!editing?.expenseId && !!findExpense(s, editing.expenseId))
   // An item keeps its category even when that's since been taken off the list.
   const cats = plan ? [...plan.cats, ...(editing && !plan.cats.includes(editing.category) ? [editing.category] : [])].flatMap((id) => allCats.filter((c) => c.id === id)) : []
 

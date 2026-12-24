@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Copy, Plus, Settings2, ShoppingBasket, Trash2, Wallet, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { useAlt, useCurrentNeeds, useFmt, useStore, type PhoneCols } from '../store'
+import { allExpenseIds, useAlt, useCurrentNeeds, useFmt, useStore, type PhoneCols } from '../store'
 import { useIsPhone } from '../lib/useMedia'
 import { zoomName, zoomTo } from '../zoom'
 import { useExpenseCats } from '../expenseHooks'
@@ -50,7 +50,9 @@ export function NeedsPage() {
   const [picking, setPicking] = useState(false)
   const [bringing, setBringing] = useState(false)
   const byMonth = useMemo(() => (plan ? needsByMonth(plan) : new Map<string, NeedItem[]>()), [plan])
-  const sentIds = useMemo(() => new Set(expenses.map((e) => e.id)), [expenses])
+  // Sent to any expense mode counts.
+  const bookData = useStore((s) => s.bookData)
+  const sentIds = useMemo(() => allExpenseIds({ expenses, bookData }), [expenses, bookData])
   const canBring = useMemo(() => (plan ? importable(expenses, plan, modes) : []), [expenses, plan, modes])
   if (!plan) return null
 

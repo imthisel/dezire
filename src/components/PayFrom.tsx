@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Check, Receipt } from 'lucide-react'
-import { useFmt, useItemIndex, useStore, type SpendInput } from '../store'
+import { ArrowRight, Check, Layers, Receipt } from 'lucide-react'
+import { allExpenseIds, useFmt, useItemIndex, useStore, type SpendInput } from '../store'
 import { addDays, dayLabel, longDate, todayKey } from '../lib/expenses'
 import { fmt } from '../lib/money'
 import { spentDay } from '../lib/needs'
@@ -22,10 +22,20 @@ export type PayKind = 'wants' | 'needs'
 
 const needItems = (s: ReturnType<typeof useStore.getState>): NeedItem[] => s.modes.find((m) => m.id === s.modeId)?.needs?.items ?? []
 
-/** Accounts being tracked right now (empty: money isn't tracked). */
-const tracked = () => {
+type Store = ReturnType<typeof useStore.getState>
+/** An expense mode's expenses and money (default: the one in use). */
+const bookOf = (s: Pick<Store, 'bookId' | 'expenses' | 'wallet' | 'bookData'>, book?: string) =>
+  !book || book === s.bookId ? { expenses: s.expenses, wallet: s.wallet } : (s.bookData[book] ?? { expenses: [], wallet: { accounts: [], entries: [] } })
+/** The name of an expense mode that isn't the one in use, to say where something went ('' for the one in use). */
+const elsewhere = (book?: string) => {
   const s = useStore.getState()
-  return walletState(s.wallet, s.expenses)?.accounts ?? []
+  return book && book !== s.bookId ? (s.books.find((b) => b.id === book)?.name ?? '') : ''
+}
+
+/** Accounts being tracked right now in an expense mode (empty: money isn't tracked there). */
+const tracked = (book?: string) => {
+  const b = bookOf(useStore.getState(), book)
+  return walletState(b.wallet, b.expenses)?.accounts ?? []
 }
 
 /** Whether an expense on `date` changes this account's balance: on or after its last count, and not in the future. */
@@ -34,10 +44,10 @@ export const takesOff = (a: AccountState, date: string, today = todayKey()) => d
 const plural = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
 
 /** "−₱1,200 from Cash · ₱3,800 left", once the change has gone through. */
-function leftText(account: string, before: number | null) {
+function leftText(account: string, before: number | null, book?: string) {
   const s = useStore.getState()
   const f = (n: number) => fmt(n, s.currency.main.symbol)
-  const after = tracked().find((a) => a.account.id === account)
+  const after = tracked(book).find((a) => a.account.id === account)
   if (!after || before === null || round(after.balance) === round(before)) return ''
   return ` −${f(round(before - after.balance))} from ${after.account.name} · ${f(after.balance)} left.`
 }
@@ -57,34 +67,38 @@ export function markWantsSpent(ids: string[], on: boolean, what?: string) {
 }
 
 function doWants(ids: string[], pay: SpendInput | undefined, what?: string, on = true) {
-  const before = pay?.account ? (tracked().find((a) => a.account.id === pay.account)?.balance ?? null) : null
+  const before = pay?.account ? (tracked(pay.book).find((a) => a.account.id === pay.account)?.balance ?? null) : null
   const { count, undo } = useStore.getState().setItemsSpent(ids, on, pay)
   if (!count) return
   const name = what ?? plural(count)
-  const left = pay?.account ? leftText(pay.account, before) : ''
-  toast.undo(on ? `${name} marked spent and added to Expenses.${left || ' Still in its month.'}` : `${name} no longer marked spent. Taken out of Expenses.`, undo)
+  const left = pay?.account ? leftText(pay.account, before, pay.book) : ''
+  const where = elsewhere(pay?.book)
+  toast.undo(on ? `${name} marked spent and added to Expenses${where ? ` (${where})` : ''}.${left || ' Still in its month.'}` : `${name} no longer marked spent. Taken out of Expenses.`, undo)
 }
 
 /** Sends Needs items to Expenses (or takes them out). Asks which account paid for ones that don't say, when that matters. */
 export function sendNeeds(ids: string[], on: boolean, what?: string) {
   const s = useStore.getState()
   const accounts = tracked()
+  // With more than one expense mode, it asks which one they go to.
+  if (on && s.books.length > 1) return s.openModal({ type: 'pay', kind: 'needs', ids, what })
   if (on && accounts.length > 1) {
     const want = new Set(ids)
-    const inExpenses = new Set(s.expenses.map((e) => e.id))
+    const inExpenses = allExpenseIds(s)
     const unsaid = needItems(s).some((i) => want.has(i.id) && !i.account && !(i.expenseId && inExpenses.has(i.expenseId)))
     if (unsaid) return s.openModal({ type: 'pay', kind: 'needs', ids, what })
   }
   doNeeds(ids, on, undefined, what)
 }
 
-function doNeeds(ids: string[], on: boolean, account?: string, what?: string) {
-  const before = account ? (tracked().find((a) => a.account.id === account)?.balance ?? null) : null
-  const { count, undo } = useStore.getState().setNeedsSent(ids, on, account)
+function doNeeds(ids: string[], on: boolean, account?: string, what?: string, book?: string) {
+  const before = account ? (tracked(book).find((a) => a.account.id === account)?.balance ?? null) : null
+  const { count, undo } = useStore.getState().setNeedsSent(ids, on, account, book)
   if (!count) return
   const name = what ?? plural(count)
-  const left = account ? leftText(account, before) : ''
-  toast.undo(on ? `${name} sent to Expenses.${left}` : `${name} taken out of Expenses. Still here in Needs.`, undo)
+  const left = account ? leftText(account, before, book) : ''
+  const where = elsewhere(book)
+  toast.undo(on ? `${name} sent to Expenses${where ? ` (${where})` : ''}.${left}` : `${name} taken out of Expenses. Still here in Needs.`, undo)
 }
 
 // ---- The dialog ----
@@ -96,15 +110,21 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
   const close = useStore((s) => s.closeModal)
   const today = todayKey()
   const index = useItemIndex()
-  const wallet = useStore((s) => s.wallet)
-  const expenses = useStore((s) => s.expenses)
+  const books = useStore((s) => s.books)
+  const bookId = useStore((s) => s.bookId)
+  const bookData = useStore((s) => s.bookData)
+  const activeWallet = useStore((s) => s.wallet)
+  const activeExpenses = useStore((s) => s.expenses)
   const modes = useStore((s) => s.modes)
   const modeId = useStore((s) => s.modeId)
+  // Which expense mode it goes to (asked when there's more than one), and that mode's money.
+  const [book, setBook] = useState(bookId)
+  const { wallet, expenses } = bookOf({ bookId, expenses: activeExpenses, wallet: activeWallet, bookData }, book)
   const accounts = useMemo(() => walletState(wallet, expenses, today)?.accounts ?? [], [wallet, expenses, today])
 
-  // What's being paid for (only what isn't already in Expenses).
+  // What's being paid for (only what isn't already in Expenses, in any expense mode).
   const lines: Line[] = useMemo(() => {
-    const inExpenses = new Set(expenses.map((e) => e.id))
+    const inExpenses = allExpenseIds({ expenses: activeExpenses, bookData })
     if (kind === 'wants') {
       return ids.flatMap((id) => {
         const p = index.byId.get(id)
@@ -117,16 +137,22 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
     return items
       .filter((i) => want.has(i.id) && !(i.expenseId && inExpenses.has(i.expenseId)))
       .map((i) => ({ id: i.id, name: i.name || 'Item', amount: i.amount, date: i.date, account: i.account || undefined }))
-  }, [kind, ids, index, expenses, modes, modeId, today])
+  }, [kind, ids, index, activeExpenses, bookData, modes, modeId, today])
 
   // Needs items that already say which account paid keep it; only the rest are asked about.
   const asked = kind === 'needs' ? lines.filter((l) => !l.account) : lines
   const total = round(asked.reduce((n, l) => n + l.amount, 0))
-  const [account, setAccount] = useState(() => {
-    const ids = accounts.map((a) => a.account.id)
+  const pickAccount = (list: AccountState[]) => {
+    const ids = list.map((a) => a.account.id)
     const last = lastPaid()
     return ids.includes(last) ? last : (ids[0] ?? '')
-  })
+  }
+  const [account, setAccount] = useState(() => pickAccount(accounts))
+  // Another expense mode has its own accounts: start on one of them.
+  useEffect(() => {
+    if (!accounts.some((a) => a.account.id === account)) setAccount(pickAccount(accounts))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts])
 
   // Wants: the day it was paid, picked on the calendar (today unless you pick another).
   const [day, setDay] = useState(today)
@@ -145,10 +171,11 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
 
   function confirm() {
     close()
-    if (account) remember(account)
+    const paidFrom = accounts.some((a) => a.account.id === account) ? account : ''
+    if (paidFrom) remember(paidFrom)
     const picked = lines.map((l) => l.id)
-    if (kind === 'wants') doWants(picked, { ...(account ? { account } : {}), date: day }, what)
-    else doNeeds(picked, true, account, what)
+    if (kind === 'wants') doWants(picked, { ...(paidFrom ? { account: paidFrom } : {}), date: day, book }, what)
+    else doNeeds(picked, true, paidFrom || undefined, what, book)
   }
 
   return (
@@ -197,6 +224,22 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
             </p>
           )}
         </div>
+
+        {books.length > 1 && (
+          <div>
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-zinc-400">
+              <Layers className="h-3.5 w-3.5" /> Which expense mode?
+            </p>
+            <div role="group" aria-label="Expense mode" className="flex flex-wrap gap-1.5">
+              {books.map((b) => (
+                <Chip key={b.id} on={b.id === book} onClick={() => setBook(b.id)}>
+                  {b.name}
+                  {b.id === bookId && <span className="ml-1 opacity-60">· open</span>}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        )}
 
         {asked.length > 0 && accounts.length > 0 && (
           <div>
@@ -276,7 +319,7 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
           </div>
         )}
 
-        {accounts.length === 0 && <p className="text-sm text-zinc-400">You’re not tracking your money yet. It still goes to Expenses.</p>}
+        {accounts.length === 0 && <p className="text-sm text-zinc-400">{books.length > 1 ? 'This expense mode isn’t tracking money yet.' : 'You’re not tracking your money yet.'} It still goes to Expenses.</p>}
       </div>
     </Modal>
   )

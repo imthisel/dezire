@@ -244,6 +244,15 @@ export interface Expense {
   notes: string
   /** Money on hand: the account it was paid from (a WalletAccount id). Missing / '' = the first account. */
   account?: string
+  /** Kept from another expense mode when this one was made: listed and counted as spending, but never taken off this mode's money. */
+  kept?: boolean
+  createdAt: number
+}
+
+/** An expense mode: its own expenses and its own money (wallets). Categories and places are shared by all of them. */
+export interface ExpenseBook {
+  id: string
+  name: string
   createdAt: number
 }
 
