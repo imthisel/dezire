@@ -11,6 +11,7 @@
  * (Origin check + a custom header); and every sign-in and change is written to the `admin_log` collection.
  */
 import { FieldValue, Timestamp, type DocumentSnapshot } from './lib/firestore'
+import { MONTHS_PATH, joinData, monthIndex, readMonth } from '../src/lib/expenseMonths'
 import {
   COOKIE, SESSION_MS, adminConfigured, checkSession, clientIp, cookieOf, firebase, ipKey, newSession, passwordMatches, sessionCookie, setupProblems,
 } from './lib/admin'
@@ -105,6 +106,17 @@ async function listUsers() {
   }))
 }
 
+type Db = Awaited<ReturnType<typeof firebase>>['db']
+/** The documents a plan's expenses are in, one per month (see src/lib/expenseMonths.ts). */
+const monthRefs = (db: Db, plan: DocumentSnapshot) => Object.keys(monthIndex(plan.get('data')) ?? {}).map((id) => db.collection(`users/${plan.id}/${MONTHS_PATH}`).doc(id))
+/** The whole plan, with its expenses put back in. */
+async function planData(db: Db, plan: DocumentSnapshot) {
+  if (!plan.exists) return null
+  const refs = monthRefs(db, plan)
+  const months = refs.length ? await db.getAll(refs) : []
+  return joinData(plan.get('data'), new Map(months.map((m) => [m.id, readMonth(m.get('books'))]))) ?? null
+}
+
 async function userDetail(uid: string) {
   const { db, auth } = await firebase()
   const [u, sub, plan, note, log] = await Promise.all([
@@ -120,7 +132,7 @@ async function userDetail(uid: string) {
     lastSaved: ms(plan.get('updatedAt')),
     hasPlan: plan.exists,
     note: (note.get('note') as string) ?? '',
-    data: plan.exists ? (plan.get('data') ?? null) : null,
+    data: await planData(db, plan),
     log: log.docs
       .map((d) => ({ id: d.id, at: ms(d.get('at')), action: d.get('action') as string, detail: (d.get('detail') as string) ?? null }))
       .sort((a, b) => (b.at ?? 0) - (a.at ?? 0)),
@@ -356,7 +368,11 @@ export const POST = safe(async (request: Request) => {
         // Typed confirmation: the account's email (or its uid when it has none).
         if (typeof body.confirm !== 'string' || body.confirm.trim().toLowerCase() !== (person.email ?? uid).toLowerCase()) return fail(400, 'confirm_mismatch')
         await log('delete_account')
-        await Promise.all([db.collection('users').doc(uid).delete(), sub.delete(), db.collection('admin_users').doc(uid).delete()])
+        const planRef = db.collection('users').doc(uid)
+        // The months of expenses first: the plan is what lists them.
+        const months = monthRefs(db, await planRef.get())
+        for (let i = 0; i < months.length; i += 400) await db.commit(months.slice(i, i + 400).map((m) => ({ delete: m.name })))
+        await Promise.all([planRef.delete(), sub.delete(), db.collection('admin_users').doc(uid).delete()])
         await auth.remove(uid)
         return json({ ok: true, deleted: true })
       }

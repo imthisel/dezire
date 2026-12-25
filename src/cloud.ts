@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth'
-import { doc, getDoc, getDocFromCache, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
+import { doc, getDoc, getDocFromCache, getDocFromServer, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference } from 'firebase/firestore'
 import { auth, db, googleProvider, popupResolver, readFresh, reconnect, withTimeout } from './lib/firebase'
 import { onReturn } from './wake'
 import { savedData, seenData, separateDuplicates, useStore } from './store'
@@ -14,6 +14,8 @@ import { clearHistory, quietly } from './history'
 import { mergeSchool, parseSchool, unstamped, type School } from './lib/school'
 import { merge3, sameData } from './lib/merge'
 import { dropPending, keepPending, pendingFor } from './lib/pending'
+import { MONTHS_PATH, inMonthOrder, joinData, monthIndex, readMonth, splitData, type Month, type MonthIndex } from './lib/expenseMonths'
+import { dropCopy, keepCopy, readCopy } from './lib/planCopy'
 
 /** Whose School is kept in this browser, so it's only ever merged into that same account. */
 const OWNER_KEY = 'dizayr-school-owner'
@@ -43,16 +45,18 @@ interface CloudState {
   ready: boolean
   status: SaveStatus
   loadError: string | null
+  /** The account's expenses are kept apart in the cloud, one document per month (see lib/expenseMonths.ts) */
+  expensesApart: boolean
 }
 
-export const useCloud = create<CloudState>(() => ({ user: null, ready: false, status: 'saved', loadError: null }))
+export const useCloud = create<CloudState>(() => ({ user: null, ready: false, status: 'saved', loadError: null, expensesApart: false }))
 
 /** Identifies this browser tab, so it can ignore its own saves when they come back from the server. */
 const clientId = Math.random().toString(36).slice(2)
 const SAVE_DELAY = 800
 
 /** The part of the app's state that belongs to the account, as it's saved. */
-export const snapshot = () => savedData(useStore.getState())
+export const snapshot = () => inMonthOrder(savedData(useStore.getState()))
 
 /** Told when the cloud answers again after being out of reach (the journal saves what's waiting then). */
 const serverBack: (() => void)[] = []
@@ -80,7 +84,7 @@ export function startCloud() {
     stopAccess()
     if (!user) return useCloud.setState({ user: null, ready: true, loadError: null })
     keepStorage()
-    useCloud.setState({ user, ready: false, loadError: null })
+    useCloud.setState({ user, ready: false, loadError: null, expensesApart: false })
     // The account's data is only loaded and saved while it may be used: during the free trial, or on a plan.
     watchAccess(user, (allowed) => {
       if (useCloud.getState().user?.uid !== user.uid) return
@@ -106,39 +110,27 @@ function keepStorage() {
 const SERVER_WAIT = 2500
 
 /**
- * The account's data: from the server when it answers quickly, otherwise the copy Firebase keeps on this device
- * (which already includes edits made offline). Live updates from the server follow either way.
- */
-async function load(ref: DocumentReference): Promise<DocumentSnapshot> {
-  const cached = () => getDocFromCache(ref)
-  if (!navigator.onLine) return cached().catch(() => getDoc(ref))
-  const server = getDoc(ref)
-  const slow = new Promise<null>((resolve) => setTimeout(() => resolve(null), SERVER_WAIT))
-  try {
-    const snap = await Promise.race([server, slow])
-    if (snap) return snap
-  } catch {
-    // Server unreachable: use this device's copy below.
-  }
-  try {
-    return await cached()
-  } catch {
-    return server // Nothing on this device yet: the server is the only place it can come from.
-  }
-}
-
-/**
  * How the saved document is written now (see firestore.rules, which require it):
+ * 4 = the same as 3, with expenses in documents of their own, one per month (lib/expenseMonths.ts). Once an account is
+ * saved this way the rules turn down anything lower, so a copy of the app that doesn't know the months can't write over it.
  * 3 = every save is a transaction that merges against what this version of the app saw (seenData), and carries `rev`.
  * Rules that require 3 turn down every older copy of the app, and any save queued offline by one, so they can never
  * write over newer data.
  */
-const SAVE_VERSION = 3
+const SAVE_VERSION = 4
+/** Expenses still inside the main document: for as long as the published rules don't know the months. */
+const WHOLE_VERSION = 3
+/** The ways to save, best first. `old`: rules from before revisions. The one the rules take is kept using. */
+const WAYS = ['months', 'whole', 'old'] as const
+type Way = (typeof WAYS)[number]
 
 /** The cloud's copy: the plan and its revision (each save is one more than the one before; null = saved before revisions). */
 type Saved = { data: unknown; rev: number | null }
-/** The plan in a cloud document, with any item that's in two places made two separate items (see separateDuplicates). */
-const dataOf = (d: DocumentData | undefined): unknown => separateDuplicates(d?.data as unknown)
+/** A month as last read or written here. `rev` -1: not what the main document says it should be, so the next save writes it again. */
+type KnownMonth = { rev: number; month: Month }
+/** The plan in a cloud document with its months, with any item that's in two places made two separate items (see separateDuplicates). */
+const dataOf = (d: DocumentData | undefined, months: Map<string, KnownMonth>): unknown =>
+  d?.data === undefined ? undefined : separateDuplicates(joinData(d.data, new Map([...months].map(([id, m]) => [id, m.month]))))
 const revOf = (d: DocumentData | undefined): number | null => (typeof d?.rev === 'number' && Number.isFinite(d.rev) ? d.rev : null)
 
 /** A new number for each sign-in (or access regained), so a sync that's been replaced stops. */
@@ -203,8 +195,15 @@ async function connect(user: User) {
   let attempts: { rev: number; sent: unknown }[] = []
   let wasOffline = false
   let warnedTooBig = false
-  /** Saves the way firestore.rules expect now (version and revision). Turned off while the rules are still from before. */
-  let modern = true
+  /** How saves are written: the best way the published firestore.rules take. */
+  let way: Way = 'months'
+  /** The months of expenses as last read or written here. Good for a version of the plan that lists the same revision. */
+  const known = new Map<string, KnownMonth>()
+  let takes = 0
+  let copyTimer: ReturnType<typeof setTimeout> | undefined
+  /** Keeps the copy that's waiting to be kept, now. */
+  let copyNow: (() => Promise<void>) | null = null
+  let takeTimer: ReturnType<typeof setTimeout> | undefined
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   let keepTimer: ReturnType<typeof setTimeout> | undefined
@@ -214,6 +213,91 @@ async function connect(user: User) {
     baseSeen = v === undefined ? undefined : seenData(v)
   }
   const idle = (): SaveStatus => (confirmed || !navigator.onLine ? 'saved' : 'syncing')
+
+  const monthRef = (id: string) => doc(db!, 'users', uid, MONTHS_PATH, id)
+  /**
+   * A cloud version, whole: the main document with every month it lists. Only months that changed since they were last
+   * read are read. A month newer than the main document says means another device just saved: the main one is read again.
+   */
+  const whole = async (d: DocumentData): Promise<Saved> => {
+    for (let tries = 0; ; tries++) {
+      const index = monthIndex(d.data)
+      if (!index) return { data: dataOf(d, new Map()), rev: revOf(d) }
+      const got = new Map<string, KnownMonth>()
+      let moved = false
+      await Promise.all(
+        Object.entries(index).map(async ([id, rev]) => {
+          const have = known.get(id)
+          if (have?.rev === rev) return void got.set(id, have)
+          const m = (await withTimeout(getDocFromServer(monthRef(id)), 10_000)).data()
+          if (m?.rev === rev) {
+            const now = { rev, month: readMonth(m.books) }
+            known.set(id, now)
+            got.set(id, now)
+          } else {
+            moved = true
+            // Missing (never deleted by the app): the copy this device had is better than none.
+            got.set(id, { rev: -1, month: m ? readMonth(m.books) : (have?.month ?? {}) })
+          }
+        }),
+      )
+      if (!moved || tries >= 3) {
+        useCloud.setState({ expensesApart: true })
+        const out = { data: dataOf(d, got), rev: revOf(d) }
+        // Only an exact copy: with expenses in the main document too, the months here wouldn't be what the cloud has.
+        if (!moved && !splitData(d.data).months.size) keepWhole(out, index)
+        return out
+      }
+      const again = (await readFresh(ref)).data()
+      if (again) d = again
+    }
+  }
+  /** Keeps a whole version on this device, to open with when offline. */
+  const keepWhole = (w: Saved, months: MonthIndex) => {
+    clearTimeout(copyTimer)
+    copyNow = async () => {
+      clearTimeout(copyTimer)
+      copyNow = null
+      if (live()) await keepCopy({ uid, rev: w.rev ?? 0, data: w.data, months })
+    }
+    copyTimer = setTimeout(() => void copyNow?.(), 300)
+  }
+
+  /**
+   * The account's data at start: from the server when it answers quickly, otherwise the copy kept on this device.
+   * Live updates from the server follow either way.
+   */
+  const load = async (): Promise<Saved & { fromCache: boolean }> => {
+    const copy = await readCopy(uid)
+    if (copy) for (const [id, month] of splitData(copy.data).months) if (copy.months[id] !== undefined) known.set(id, { rev: copy.months[id], month })
+    const cached = async () => {
+      const d = await getDocFromCache(ref).then((s) => ({ d: s.data() as DocumentData | undefined }), () => null)
+      const index = monthIndex(d?.d?.data)
+      // The main document alone can be ahead of the months this device has: then the last whole version is used.
+      if (d && (!index || Object.entries(index).every(([id, rev]) => known.get(id)?.rev === rev))) return { ...(d.d ? await whole(d.d) : { data: undefined, rev: null }), fromCache: true }
+      if (copy) {
+        useCloud.setState({ expensesApart: true })
+        return { data: copy.data, rev: copy.rev, fromCache: true }
+      }
+      throw new Error('Nothing on this device')
+    }
+    const fromServer = async () => {
+      const s = await getDoc(ref)
+      if (s.metadata.fromCache) return cached()
+      const d = s.data()
+      return { ...(d ? await whole(d) : { data: undefined, rev: null }), fromCache: false }
+    }
+    if (!navigator.onLine) return cached().catch(fromServer)
+    const server = fromServer()
+    const slow = new Promise<null>((resolve) => setTimeout(() => resolve(null), SERVER_WAIT))
+    try {
+      const got = await Promise.race([server, slow])
+      if (got) return got
+    } catch {
+      // Server unreachable: use this device's copy below.
+    }
+    return cached().catch(() => server) // Nothing on this device yet: the server is the only place it can come from.
+  }
 
   /** Shows `data` here (another device's version, or a merge), without it counting as a change made here. */
   const apply = (data: unknown) => {
@@ -298,6 +382,8 @@ async function connect(user: User) {
           // Other devices' changes came in with this save: show them here too, keeping anything changed meanwhile.
           apply(changedHere ? mergeData(sent, snapshot(), out.data) : out.data)
         }
+        // This save is in the offline copy before the record of its changes is forgotten: one of the two always has them.
+        await copyNow?.()
         if (inherited.length) {
           await Promise.all(inherited.filter((k) => k !== recordKey).map(dropPending))
           inherited = []
@@ -336,38 +422,89 @@ async function connect(user: User) {
   }
 
   /** One save: reads the cloud's copy, merges this device's changes into it, and writes the result with the next revision. */
-  const write = (sent: unknown, seen: unknown, withRev: boolean) => {
+  const write = (sent: unknown, seen: unknown, how: Way) => {
     /** Given up on (no answer): it must not write any more. */
     let over = false
+    /** The months as this save leaves them, and the main document's list of them. */
+    let after: { months: Map<string, KnownMonth>; index: MonthIndex } | null = null
     const work = runTransaction(db!, async (tx): Promise<Saved> => {
+      after = null
       if (over) throw Object.assign(new Error('Given up'), { code: 'cancelled' })
       const cur = await tx.get(ref)
       const d = cur.exists() ? cur.data() : undefined
-      const remote = dataOf(d)
+      const index = monthIndex(d?.data)
+      const before = new Map<string, KnownMonth>()
+      await Promise.all(
+        Object.entries(index ?? {}).map(async ([id, rev]) => {
+          const have = known.get(id)
+          if (have?.rev === rev) return void before.set(id, have)
+          const m = (await tx.get(monthRef(id))).data()
+          before.set(id, { rev: m?.rev === rev ? rev : -1, month: m ? readMonth(m.books) : (have?.month ?? {}) })
+        }),
+      )
+      const remote = dataOf(d, before)
       // Merged even when nothing else changed: what this version of the app doesn't know is then kept from the cloud.
       // The cloud's copy is a save of this tab's whose answer never came: what's changed since is judged on that one.
       const own = d?.clientId === clientId ? attempts.find((a) => a.rev === revOf(d)) : undefined
       const data = remote === undefined ? sent : mergeData(own ? own.sent : seen, sent, remote)
       const rev = (revOf(d) ?? 0) + 1
       attempts = [...attempts.filter((a) => a.rev !== rev), { rev, sent }].slice(-3)
-      tx.set(ref, withRev ? { data, clientId, updatedAt: serverTimestamp(), v: SAVE_VERSION, rev, app: __APP_VERSION__.slice(0, 40) } : { data, clientId, updatedAt: serverTimestamp() })
-      return { data, rev: withRev ? rev : null }
+      const stamp = { clientId, updatedAt: serverTimestamp() }
+      const { main, months } = splitData(data)
+      // No expenses yet: nothing would show whether the published rules know the months, so it's saved whole until there are.
+      if (index || (how === 'months' && months.size)) {
+        const next: MonthIndex = {}
+        const now = new Map<string, KnownMonth>()
+        for (const id of new Set([...before.keys(), ...months.keys()])) {
+          const had = before.get(id)
+          const month = months.get(id) ?? {}
+          const empty = !months.has(id)
+          if (had && had.rev >= 0 && !empty && sameData(had.month, month)) {
+            next[id] = had.rev
+            now.set(id, had)
+            continue
+          }
+          tx.set(monthRef(id), { rev, books: month, updatedAt: serverTimestamp() })
+          // A month with nothing left is emptied and no longer listed.
+          if (empty) continue
+          next[id] = rev
+          now.set(id, { rev, month })
+        }
+        tx.set(ref, { data: { ...main, expenseMonths: next }, ...stamp, v: SAVE_VERSION, rev, app: __APP_VERSION__.slice(0, 40) })
+        after = { months: now, index: next }
+        return { data, rev }
+      }
+      tx.set(ref, how !== 'old' ? { data, ...stamp, v: WHOLE_VERSION, rev, app: __APP_VERSION__.slice(0, 40) } : { data, ...stamp })
+      return { data, rev: how !== 'old' ? rev : null }
+    }).then((out) => {
+      if (after) {
+        for (const [id, m] of after.months) known.set(id, m)
+        useCloud.setState({ expensesApart: true })
+        keepWhole(out, after.index)
+      }
+      return out
     })
     return withTimeout(work, SAVE_WAIT).catch((e) => {
       over = true
       throw e
     })
   }
-  /** Saves the way the rules expect: turned down (rules from before or after this version), tried the other way once. */
+  /** Saves the way that worked last. Turned down (the published rules are from before or after it): the other ways, once each. */
   const writeAny = async (sent: unknown, seen: unknown): Promise<Saved> => {
-    try {
-      return await write(sent, seen, modern)
-    } catch (e) {
-      if ((e as { code?: string }).code !== 'permission-denied') throw e
-      const out = await write(sent, seen, !modern)
-      modern = !modern
-      return out
+    let denied: unknown
+    for (const how of [way, ...WAYS.filter((w) => w !== way)]) {
+      try {
+        const out = await write(sent, seen, how)
+        way = how
+        return out
+      } catch (e) {
+        if ((e as { code?: string }).code !== 'permission-denied') throw e
+        denied ??= e
+        // Already kept by month: there's no other way to save it.
+        if (useCloud.getState().expensesApart) break
+      }
     }
+    throw denied
   }
 
   /** Another device's version, from the cloud. */
@@ -393,6 +530,19 @@ async function connect(user: User) {
     markDirty()
   }
 
+  /** A main document that came in: taken in once its changed months are here too. Tried again until they are, or a newer one comes. */
+  const take = async (d: DocumentData, tries = 0) => {
+    const n = ++takes
+    clearTimeout(takeTimer)
+    try {
+      const w = await whole(d)
+      if (live()) receive(w)
+    } catch (e) {
+      console.error(e)
+      if (live() && n === takes) takeTimer = setTimeout(() => live() && n === takes && void take(d, tries + 1), Math.min(30_000, 2000 * 2 ** Math.min(tries, 4)))
+    }
+  }
+
   /** The server answered (the live connection, a save or a direct read): what's shown is now known to be the latest. */
   const confirm = () => {
     if (confirmed) return
@@ -402,9 +552,9 @@ async function connect(user: User) {
 
   // ---- Start: the cloud's copy, with any changes this device never got to save merged in ----
   const records = await pendingFor(uid)
-  let snap: DocumentSnapshot
+  let first: Saved & { fromCache: boolean }
   try {
-    snap = await load(ref)
+    first = await load()
   } catch (e) {
     console.error(e)
     if (!live()) return
@@ -417,10 +567,9 @@ async function connect(user: User) {
     return
   }
   if (!live()) return
-  confirmed = !snap.metadata.fromCache
-  const first = snap.exists() ? snap.data() : undefined
-  const remote = dataOf(first)
-  seenRev = revOf(first) ?? 0
+  confirmed = !first.fromCache
+  const remote = first.data
+  seenRev = first.rev ?? 0
   let data = remote
   // Each record is merged against the version it was built on, when known; otherwise nothing is removed.
   for (const [, r] of records) if (r.local != null) data = data === undefined ? r.local : mergeData(r.seen && r.base != null ? r.base : undefined, r.local, data)
@@ -433,7 +582,7 @@ async function connect(user: User) {
     // Settings the account has no copy of yet (they used to stay on each device): this device's, sent up.
     else if (!sameData(snapshot().prefs, (seenData(remote) as { prefs?: unknown } | undefined)?.prefs)) markDirty()
     else if (inherited.length) void Promise.all(inherited.map(dropPending)).then(() => (inherited = []))
-  } else if (!snap.metadata.fromCache) {
+  } else if (!first.fromCache) {
     // First sign-in: whatever was already in this browser becomes the account's starting data.
     // A new account's years start now (or at the earliest month already planned here), not at Dizayr's first year.
     const planned = Object.keys(useStore.getState().months).map((k) => Number(k.slice(0, 4))).filter((y) => y > 0)
@@ -474,7 +623,7 @@ async function connect(user: User) {
       }
       const d = s.data()
       if (d.clientId === clientId) return // this tab's own save
-      receive({ data: dataOf(d), rev: revOf(d) })
+      void take(d)
     },
     (e) => console.error(e),
   )
@@ -496,7 +645,7 @@ async function connect(user: User) {
       const d = s.exists() ? s.data() : undefined
       if (!d || d.clientId === clientId) return
       const missed = (revOf(d) ?? 0) > seenRev
-      receive({ data: dataOf(d), rev: revOf(d) })
+      await take(d)
       if (missed && !long && !saving) void reconnect()
     } catch {
       // No answer: a new connection, which delivers it once it can. (A save on its way is left alone: it reads the latest.)
@@ -509,6 +658,7 @@ async function connect(user: User) {
   // Hidden or closed: save now, and keep the changes on this device in case the save can't finish first.
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') {
+      void copyNow?.()
       if (!dirty) return
       void keep()
       void save()
@@ -519,7 +669,10 @@ async function connect(user: User) {
       void save()
     }
   }
-  const onPageHide = () => dirty && void keep()
+  const onPageHide = () => {
+    void copyNow?.()
+    if (dirty) void keep()
+  }
   const onOnline = () => {
     failures = 0
     // Nothing waiting: no longer "offline" (the server is asked for anything newer below).
@@ -552,12 +705,14 @@ async function connect(user: User) {
     stopReturn()
     clearTimeout(saveTimer)
     clearTimeout(keepTimer)
+    clearTimeout(takeTimer)
     // Taken now: once this returns, what's here may already be another account's.
     const last = dirty ? snapshot() : null
     if (saving) await saving
     if (dirty && live()) await save()
     stopped = true
     clearTimeout(retryTimer)
+    clearTimeout(copyTimer)
     if (dirty && last) await keepPending(recordKey, { uid, base: baseSeen ?? null, seen: true, app: __APP_VERSION__, local: last, at: Date.now() })
     return !dirty
   }
@@ -567,7 +722,7 @@ async function connect(user: User) {
 /** Merges saved data (see lib/merge.ts). School has its own merge, by each task's time and what was deleted. */
 function mergeData(base: unknown, local: unknown, remote: unknown): unknown {
   // Changes in the cloud are judged on its copy as this version reads it (the same form as base and local).
-  const out = merge3(base, local, remote, seenData(remote))
+  const out = inMonthOrder(merge3(base, local, remote, seenData(remote)))
   const ls = (local as { school?: unknown } | null)?.school
   const rs = (remote as { school?: unknown } | null)?.school
   if (out && typeof out === 'object' && !Array.isArray(out) && ls !== undefined && rs !== undefined) {
@@ -615,12 +770,14 @@ export const onBeforeSignOut = (fn: () => Promise<void>) => {
 /** Signs out and clears this browser, so the next person to sign in here never sees this account's data. */
 export async function signOut() {
   if (!auth) return
+  const uid = useCloud.getState().user?.uid
   await Promise.all(beforeSignOut.map((fn) => fn().catch(() => {})))
   const saved = (await stopSync?.()) ?? true
   stopSync = null
   // Not lost: they're kept on this device and merged in the next time this account signs in here.
   if (!saved) toast.notice('Some changes couldn’t reach the cloud yet (no connection). They’re kept on this device and will be saved the next time you sign in here.')
   await fbSignOut(auth)
+  if (uid) await dropCopy(uid)
   leaveSettings()
   // Not a deletion: the account keeps everything, this browser just forgets it.
   quietly(() =>
