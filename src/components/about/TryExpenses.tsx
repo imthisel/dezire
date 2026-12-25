@@ -7,10 +7,11 @@ import { DemoExpenseModal, type NewExpense } from './DemoDialogs'
 import { TryMoney, exampleWallet } from './TryMoney'
 import { walletState, type Wallet } from '../../lib/wallet'
 import { FitText } from '../FitText'
+import { SpendDonut, barColor } from '../SpendDonut'
 
 /*
  * A playable copy of Expenses on the About page: this month, with Your money (money on hand, which every expense comes
- * off), and the same "Add expense" window, overview, budget, chart by day and "where it went" breakdown as the app. It has
+ * off), and the same "Add expense" window, overview, budget and "where your money went" chart as the app. It has
  * its own monthly budget (the Wants playground plans Decembers years ahead, not this month). It lives only in this page's memory.
  */
 
@@ -21,7 +22,6 @@ const MONTH = NOW.getMonth()
 const TODAY = NOW.getDate()
 const DAYS = new Date(YEAR, MONTH + 1, 0).getDate()
 const MONTH_NAME = NOW.toLocaleDateString('en-US', { month: 'long' })
-const MONTH_SHORT = NOW.toLocaleDateString('en-US', { month: 'short' })
 /** A comfortable month's spending budget for the example. */
 const EXAMPLE_BUDGET = 180_000
 const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays']
@@ -74,24 +74,18 @@ export function TryExpenses() {
   const payFrom = money0?.accounts.map((a) => ({ id: a.account.id, name: a.account.name }))
 
   const total = sum(list)
-  const avg = total / TODAY
-  // Where the month ends up at this rate (as "On pace for" in the app).
-  const pace = avg * DAYS
   const biggest = list.reduce<Exp | null>((b, e) => (!b || e.amount > b.amount ? e : b), null)
   const byCat = useMemo(() => {
     const m = new Map<string, number>()
     for (const e of list) m.set(e.category, (m.get(e.category) ?? 0) + e.amount)
     return [...m].sort((a, b) => b[1] - a[1])
   }, [list])
-  const byDay = useMemo(() => {
-    const d = new Array<number>(DAYS).fill(0)
-    for (const e of list) d[dayOf(e.date) - 1] += e.amount
-    return d
-  }, [list])
+  const todays = list.filter((e) => dayOf(e.date) === TODAY)
+  const daysLeft = DAYS - TODAY
   const byWeekday = new Array<number>(7).fill(0)
   for (const e of list) byWeekday[weekday(e.date)] += e.amount
   const topDay = byWeekday.indexOf(Math.max(...byWeekday))
-  const shown = (filter ? list.filter((e) => e.category === filter) : list).slice().sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount)
+  const shown = (filter !== null ? list.filter((e) => e.category === filter) : list).slice().sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount)
 
   return (
     <div>
@@ -136,18 +130,11 @@ export function TryExpenses() {
                     className={`h-full rounded-full transition-all duration-500 ${total > budget ? 'bg-rose-400' : total / budget >= 0.85 ? 'bg-amber-300' : 'bg-emerald-400'}`}
                     style={{ width: `${Math.min(100, (total / budget) * 100)}%` }}
                   />
-                  {/* Where it's heading by the end of the month */}
-                  {pace > total && (
-                    <div
-                      className="absolute inset-y-0 rounded-full bg-white/10 transition-all duration-500"
-                      style={{ left: `${Math.min(100, (total / budget) * 100)}%`, width: `${Math.max(0, Math.min(100, (pace / budget) * 100) - Math.min(100, (total / budget) * 100))}%` }}
-                    />
-                  )}
                 </div>
                 <p className={`mt-1.5 text-xs ${total > budget ? 'text-rose-300' : 'text-zinc-400'}`}>
                   {total > budget
                     ? `${money(total - budget)} over budget`
-                    : `${money(budget - total)} left${pace > budget ? ` · at this pace you'll go ${moneyShort(pace - budget)} over` : ' · on track'}`}
+                    : `${money(budget - total)} left${daysLeft > 0 ? ` for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'}` : ' on the last day'}`}
                 </p>
               </>
             ) : (
@@ -156,17 +143,12 @@ export function TryExpenses() {
           </div>
         </div>
         <div className="grid min-w-0 grid-cols-3 gap-2 self-start sm:gap-2.5">
-          <Stat k="Daily average" v={money(avg)} sub={`over ${TODAY} day${TODAY > 1 ? "s" : ""} so far`} />
-          <Stat k="On pace for" v={moneyShort(pace)} sub={`by the end of ${MONTH_NAME}`} />
+          <Stat k="Today" v={money(sum(todays))} sub={todays.length ? `${todays.length} expense${todays.length === 1 ? '' : 's'}` : 'Nothing yet'} />
+          <Stat k="Top category" v={byCat[0] ? catOf(byCat[0][0]).label : '—'} sub={byCat[0] ? `${Math.round((byCat[0][1] / total) * 100)}% of it all` : 'None logged'} />
           <Stat k="Biggest" v={biggest ? money(biggest.amount) : '—'} sub={biggest ? biggest.name || catOf(biggest.category).label : `${list.length} expenses`} />
         </div>
         {list.length > 1 && (
           <div className="flex flex-wrap gap-2 border-t border-white/[0.06] pt-4 lg:col-span-2">
-            {byCat[0] && (
-              <Insight>
-                Most went to <b className="font-semibold text-white">{catOf(byCat[0][0]).label}</b> · {Math.round((byCat[0][1] / total) * 100)}%
-              </Insight>
-            )}
             {byWeekday[topDay] > 0 && (
               <Insight>
                 You spend most on <b className="font-semibold text-white">{WEEKDAYS[topDay]}</b>
@@ -202,13 +184,13 @@ export function TryExpenses() {
             />
           )}
           {/* No scrolling: on wide screens the list takes exactly the height left beside the charts and stops at the same
-              line as "Where it went" (size containment keeps its own length from stretching the row). */}
+              line as "Where your money went" (size containment keeps its own length from stretching the row). */}
           <section className="flex flex-col rounded-[24px] border border-white/[0.08] bg-[#0b0c10] p-4 sm:p-5 lg:min-h-0 lg:flex-1 lg:[contain:size]">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-semibold text-white">
-                {filter ? catOf(filter).label : 'Everything'} <span className="font-normal text-zinc-400">· {shown.length}</span>
+                {filter !== null ? catOf(filter).label : 'Everything'} <span className="font-normal text-zinc-400">· {shown.length}</span>
               </h3>
-              {filter && (
+              {filter !== null && (
                 <button onClick={() => setFilter(null)} className="inline-flex h-7 items-center gap-1 rounded-full bg-white/[0.06] px-2.5 text-xs text-zinc-300 hover:text-white">
                   Show all <X className="h-3 w-3" />
                 </button>
@@ -254,9 +236,18 @@ export function TryExpenses() {
 
         {/* Charts */}
         <div className="flex min-w-0 flex-col gap-4">
-          <ByDay byDay={byDay} />
           <section className="rounded-[24px] border border-white/[0.08] bg-[#0b0c10] p-4 sm:p-5">
-            <h3 className="font-semibold text-white">Where it went</h3>
+            <h3 className="font-semibold text-white">Where your money went</h3>
+            {total > 0 && (
+              <SpendDonut
+                className="mx-auto my-5 w-full max-w-[15rem]"
+                slices={byCat.map(([id, value]) => ({ id: id || '_none', label: catOf(id).label, value, color: barColor(catColor(catOf(id)).bar) }))}
+                picked={filter !== null && byCat.some(([id]) => id === filter) ? { slice: filter || '_none', label: catOf(filter).label, value: byCat.find(([id]) => id === filter)![1] } : null}
+                onPick={(id) => setFilter((x) => (x === (id === '_none' ? '' : id) ? null : id === '_none' ? '' : id))}
+                money={money}
+                caption={`${list.length} expense${list.length === 1 ? '' : 's'}`}
+              />
+            )}
             <ul className="mt-2 space-y-0.5">
               {byCat.map(([id, v]) => {
                 const c = catOf(id)
@@ -275,9 +266,6 @@ export function TryExpenses() {
                         <span className="min-w-0 flex-1 truncate text-zinc-200">{c.label}</span>
                         <span className="shrink-0 tabular-nums text-zinc-400">{Math.round((v / total) * 100)}%</span>
                         <span className="w-24 shrink-0 text-right font-semibold tabular-nums text-white">{money(v)}</span>
-                      </span>
-                      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-white/[0.05]">
-                        <span className={`block h-full rounded-full transition-all duration-500 ${col.bar}`} style={{ width: `${(v / byCat[0][1]) * 100}%` }} />
                       </span>
                     </button>
                   </li>
@@ -306,28 +294,4 @@ function Stat({ k, v, sub, className = '' }: { k: string; v: string; sub: string
 
 function Insight({ children }: { children: ReactNode }) {
   return <span className="rounded-full border border-white/[0.07] bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-300">{children}</span>
-}
-
-function ByDay({ byDay }: { byDay: number[] }) {
-  const max = Math.max(1, ...byDay)
-  return (
-    <section className="rounded-[24px] border border-white/[0.08] bg-[#0b0c10] p-4 sm:p-5">
-      <h3 className="font-semibold text-white">By day</h3>
-      <div className="mt-4 flex h-36 items-end gap-[3px]" role="img" aria-label={`Spending by day in ${MONTH_NAME}; the most was ${money(max)} in one day`}>
-        {byDay.map((v, i) => (
-          <span
-            key={i}
-            title={`${dayLabel(i + 1)}: ${money(v)}`}
-            className={`flex-1 rounded-t-[3px] transition-all duration-500 ${v ? 'bg-brand-400 hover:bg-brand-300' : i < TODAY ? 'bg-white/[0.06]' : 'bg-white/[0.025]'}`}
-            style={{ height: v ? `${Math.max(4, (v / max) * 100)}%` : '3px' }}
-          />
-        ))}
-      </div>
-      <div className="mt-2 flex justify-between text-[11px] text-zinc-400">
-        <span>{MONTH_SHORT} 1</span>
-        <span>{MONTH_SHORT} 15</span>
-        <span>{MONTH_SHORT} {DAYS}</span>
-      </div>
-    </section>
-  )
 }

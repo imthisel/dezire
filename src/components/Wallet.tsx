@@ -352,19 +352,20 @@ function Tracker({ state, today }: { state: WalletState; today: string }) {
           </p>
         )}
 
-        <div className="mt-4 flex gap-2">
+        {/* Phones: adding money on its own line, the other two side by side under it */}
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
             onClick={() => openWallet('add')}
-            className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.98] sm:h-10 sm:flex-none"
+            className="inline-flex h-11 basis-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.98] sm:h-10 sm:basis-auto"
           >
             <Plus className="h-4 w-4" strokeWidth={2.5} /> Add money
           </button>
           {state.accounts.length > 1 && (
-            <button onClick={() => openWallet('move')} title="Between accounts, e.g. withdraw from Bank to Cash" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-3.5 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98] sm:h-10">
+            <button onClick={() => openWallet('move')} title="Between accounts, e.g. withdraw from Bank to Cash" className="inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/10 px-3.5 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98] sm:h-10 sm:flex-none">
               <ArrowLeftRight className="h-4 w-4 text-zinc-400" /> Move
             </button>
           )}
-          <button onClick={() => openWallet('out')} title="Money that left, not spending (savings, lent…)" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-3.5 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98] sm:h-10">
+          <button onClick={() => openWallet('out')} title="Money that left, not spending (savings, lent…)" className="inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/10 px-3.5 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98] sm:h-10 sm:flex-none">
             <Minus className="h-4 w-4 text-zinc-400" /> Take out
           </button>
         </div>
@@ -674,14 +675,14 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
           <div className="px-2 pb-3 sm:px-4">
             {/* Filters: what kind, and which account */}
             <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
-              <div role="tablist" aria-label="Show" className="flex rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+              <div role="tablist" aria-label="Show" className="flex w-full rounded-lg border border-white/10 bg-white/[0.03] p-0.5 sm:w-auto">
                 {FILTERS.map((x) => (
                   <button
                     key={x.id}
                     role="tab"
                     aria-selected={filter === x.id}
                     onClick={() => setFilter(x.id)}
-                    className={`h-7 rounded-md px-2.5 text-xs font-medium transition ${filter === x.id ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+                    className={`h-7 flex-1 rounded-md px-2.5 text-xs font-medium transition ${filter === x.id ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
                   >
                     {x.label}
                   </button>

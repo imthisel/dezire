@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronLeft, ChevronRight, Download, Lightbulb, MapPin, NotebookPen, Plus, Receipt, Search, Settings2,
+  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Download, Lightbulb, MapPin, NotebookPen, Plus, Receipt, Search, Settings2,
   ShoppingBasket, Sparkles, Target, Trash2, X,
 } from 'lucide-react'
 import { useFmt, useStore } from '../store'
 import { useCatOf } from '../expenseHooks'
 import {
-  MAX_DATE, MIN_DATE, WEEKDAYS, WEEKDAYS_FULL, addDays, catColor, catIcon, dayLabel, fromKey, inPeriod, monthKeyOf, periodDays, periodLabel, periodOf,
+  MAX_DATE, MIN_DATE, WEEKDAYS_FULL, addDays, catColor, catIcon, dayLabel, fromKey, inPeriod, monthKeyOf, periodDays, periodLabel, periodOf,
   shiftPeriod, todayKey, type Period, type PeriodKind,
 } from '../lib/expenses'
-import { MONTHS, MONTHS_SHORT } from '../lib/time'
 import type { Expense } from '../lib/types'
 import { card } from './Dashboard'
 import { ChartToggle, useChartHidden } from './ChartToggle'
@@ -18,6 +17,7 @@ import { toast } from '../toast'
 import { useLinkSources, type LinkSource } from './Spent'
 import { WalletCard } from './Wallet'
 import { FitText } from './FitText'
+import { SpendDonut, barColor, type Slice } from './SpendDonut'
 import { oneOf, readView, setView } from '../views'
 
 const KINDS: { id: PeriodKind; label: string }[] = [
@@ -30,9 +30,9 @@ export const PERIOD_KEY = 'expense-period'
 
 const readKind = (): PeriodKind => readView<PeriodKind>(PERIOD_KEY, 'month', oneOf(['week', 'month', 'year']))
 
-/** Filters on the list: a day picked on the chart, a category, a place, and search text. */
-type Filters = { day: string | null; cat: string | null; place: string | null; q: string }
-const NO_FILTERS: Filters = { day: null, cat: null, place: null, q: '' }
+/** Filters on the list: a category, a place, and search text. */
+type Filters = { cat: string | null; place: string | null; q: string }
+const NO_FILTERS: Filters = { cat: null, place: null, q: '' }
 
 export const openAddExpense = (date?: string) => useStore.getState().openModal({ type: 'expense', date })
 
@@ -42,7 +42,6 @@ export function Expenses() {
   const today = todayKey()
   const [period, setPeriod] = useState<Period>(() => periodOf(readKind(), today))
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
-  const spendHidden = useChartHidden('spend')
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const bookName = useStore((s) => (s.books.length > 1 ? (s.books.find((b) => b.id === s.bookId)?.name ?? '') : ''))
 
@@ -50,12 +49,8 @@ export function Expenses() {
     setView(PERIOD_KEY, kind)
     // Keep looking at the same time: today if it's in view, otherwise the start of what's showing.
     setPeriod(periodOf(kind, inPeriod(today, period) ? today : period.start))
-    setFilters((x) => ({ ...x, day: null }))
   }
-  function shift(by: number) {
-    setPeriod((p) => shiftPeriod(p, by))
-    setFilters((x) => ({ ...x, day: null }))
-  }
+  const shift = (by: number) => setPeriod((p) => shiftPeriod(p, by))
   const prev = shiftPeriod(period, -1)
   const next = shiftPeriod(period, 1)
   const canPrev = prev.end >= MIN_DATE
@@ -63,7 +58,8 @@ export function Expenses() {
   const isNow = inPeriod(today, period)
 
   const inView = useMemo(() => expenses.filter((e) => inPeriod(e.date, period)), [expenses, period])
-  const fabAway = useAwayOnScrollDown()
+  const before = useMemo(() => compareWith(period, expenses, today), [period, expenses, today])
+  const fabAway = useFabAway()
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -88,9 +84,10 @@ export function Expenses() {
           </button>
           <button
             onClick={() => openAddExpense(isNow ? today : period.start)}
-            className="hidden h-10 shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-400 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-110 sm:inline-flex"
+            aria-label="Add expense"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-400 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-110 sm:w-auto sm:px-4"
           >
-            <Plus className="h-4 w-4" strokeWidth={2.5} /> Add expense
+            <Plus className="h-4 w-4" strokeWidth={2.5} /> <span className="hidden sm:inline">Add expense</span>
           </button>
         </div>
       </section>
@@ -122,54 +119,39 @@ export function Expenses() {
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1.5">
+            {/* One bar: an arrow at each end that never moves, and the way back to now under the name. */}
+            <div className="flex h-12 items-stretch overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] sm:h-[2.875rem] sm:w-80">
               <NavBtn label={`Previous ${NAMES[period.kind]}`} disabled={!canPrev} onClick={() => shift(-1)}>
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-5 w-5" />
               </NavBtn>
-              <span key={period.start} className="animate-tick min-w-0 flex-1 text-center text-sm font-semibold tabular-nums text-white sm:min-w-[12rem]">
-                {periodLabel(period)}
-              </span>
+              <div className="flex min-w-0 flex-1 flex-col items-center justify-center border-x border-white/[0.07] px-2 text-center">
+                <FitText key={period.start} className="animate-tick w-full text-sm font-semibold leading-5 tabular-nums text-white">
+                  {periodLabel(period)}
+                </FitText>
+                {!isNow && (
+                  <button onClick={() => setPeriod(periodOf(period.kind, today))} className="w-full text-[11px] font-medium leading-4 text-indigo-300 transition hover:text-indigo-200">
+                    Back to this {NAMES[period.kind]}
+                  </button>
+                )}
+              </div>
               <NavBtn label={`Next ${NAMES[period.kind]}`} disabled={!canNext} onClick={() => shift(1)}>
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-5 w-5" />
               </NavBtn>
-              {!isNow && (
-                <button
-                  onClick={() => setPeriod(periodOf(period.kind, today))}
-                  className="h-9 shrink-0 rounded-xl border border-white/10 px-3 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/10"
-                >
-                  {period.kind === 'week' ? 'This week' : period.kind === 'month' ? 'This month' : 'This year'}
-                </button>
-              )}
             </div>
           </div>
 
-          <Overview period={period} list={inView} all={expenses} />
+          <Overview period={period} list={inView} before={before} />
 
-          <div className="grid gap-4 sm:gap-6 lg:grid-cols-5">
-            <section className={`${card} ${spendHidden ? 'px-4 py-2.5 sm:px-5 lg:col-span-5' : 'p-4 sm:p-5 lg:col-span-3'}`}>
-              <SpendChart
-                hidden={spendHidden}
-                period={period}
-                list={inView}
-                day={filters.day}
-                onDay={(d) => setFilters((x) => ({ ...x, day: x.day === d ? null : d }))}
-                onMonth={(k) => {
-                  setPeriod(periodOf('month', `${k}-01`))
-                  setFilters((x) => ({ ...x, day: null }))
-                }}
-              />
-            </section>
-            <section className={`${card} p-4 sm:p-5 ${spendHidden ? 'lg:col-span-5' : 'lg:col-span-2'}`}>
-              <Breakdown list={inView} filters={filters} setFilters={setFilters} />
-            </section>
-          </div>
+          <section className={`${card} p-4 sm:p-6`}>
+            <Breakdown period={period} list={inView} before={before} filters={filters} setFilters={setFilters} />
+          </section>
 
           <List period={period} list={inView} filters={filters} setFilters={setFilters} f={f} />
         </>
       )}
 
-      {/* Phones: a round add button above the tab bar. It slides away while scrolling down the list, so it never sits
-          over the amounts being read, and comes back on the way up. */}
+      {/* Phones: a round add button above the tab bar, once the one in the title is out of sight. It slides away while
+          scrolling down, so it doesn't sit over the amounts being read, and comes back on the way up. */}
       <button
         onClick={() => openAddExpense(isNow ? today : period.start)}
         aria-label="Add expense"
@@ -184,15 +166,15 @@ export function Expenses() {
   )
 }
 
-/** True while the page is being scrolled down (past the top), false once it's scrolled back up. */
-function useAwayOnScrollDown() {
-  const [away, setAway] = useState(false)
+/** Whether the round add button is out of the way: near the top (the title has its own), and while scrolling down. */
+function useFabAway() {
+  const [away, setAway] = useState(true)
   useEffect(() => {
     let last = window.scrollY
     const onScroll = () => {
       const y = window.scrollY
-      if (Math.abs(y - last) < 8) return
-      setAway(y > last && y > 120)
+      if (y > 240 && Math.abs(y - last) < 8) return
+      setAway(y > last || y <= 240)
       last = y
     }
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -208,7 +190,7 @@ function NavBtn({ label, disabled, onClick, children }: { label: string; disable
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-30"
+      className="grid w-12 shrink-0 place-items-center text-zinc-300 transition hover:bg-white/5 active:bg-white/10 disabled:opacity-30"
     >
       {children}
     </button>
@@ -218,8 +200,8 @@ function NavBtn({ label, disabled, onClick, children }: { label: string; disable
 function Empty() {
   const steps = [
     { icon: Plus, title: 'Add what you spend', text: 'Just the amount and the day. The rest is optional.' },
-    { icon: CalendarRange, title: 'See your week & month', text: 'Totals, daily average, and how it compares.' },
-    { icon: Lightbulb, title: 'Spot where it goes', text: 'Top categories and places, at a glance.' },
+    { icon: CalendarRange, title: 'See your week & month', text: 'Totals, budget, and how it compares.' },
+    { icon: Lightbulb, title: 'Spot where it goes', text: 'A chart of your categories and places.' },
   ]
   return (
     <section className={`${card} p-6 text-center sm:p-10`}>
@@ -249,27 +231,39 @@ function Empty() {
   )
 }
 
-// ---- Overview: total, comparison, average, pace, budget ----
+// ---- Overview: total, comparison, budget, what stands out ----
 
 const sum = (list: Expense[]) => list.reduce((s, e) => s + e.amount, 0)
 
-function Overview({ period, list, all }: { period: Period; list: Expense[]; all: Expense[] }) {
+/** The expenses of the period before, up to the same point when this one is still going. */
+function compareWith(period: Period, all: Expense[], today: string) {
+  const prev = shiftPeriod(period, -1)
+  const end = inPeriod(today, period) ? addDays(prev.start, periodDays({ ...period, end: today }) - 1) : prev.end
+  return all.filter((e) => e.date >= prev.start && e.date <= end && e.date <= prev.end)
+}
+
+/** Totals by category or place, biggest first. */
+function totalsBy(list: Expense[], key: (e: Expense) => string) {
+  const m = new Map<string, { value: number; count: number }>()
+  for (const e of list) {
+    const r = m.get(key(e)) ?? { value: 0, count: 0 }
+    m.set(key(e), { value: r.value + e.amount, count: r.count + 1 })
+  }
+  return new Map([...m].sort((a, b) => b[1].value - a[1].value))
+}
+
+const countOf = (n: number) => `${n} expense${n === 1 ? '' : 's'}`
+
+function Overview({ period, list, before }: { period: Period; list: Expense[]; before: Expense[] }) {
   const f = useFmt()
   const catOf = useCatOf()
   const months = useStore((s) => s.months)
   const today = todayKey()
   const total = sum(list)
-  const days = periodDays(period)
   const isNow = inPeriod(today, period)
-  const future = period.start > today
-  // Days lived so far in this period (all of them for a past one).
-  const elapsed = isNow ? periodDays({ ...period, end: today }) : future ? 0 : days
-  const avg = elapsed > 0 ? total / elapsed : 0
+  const daysLeft = isNow ? periodDays({ ...period, start: today }) - 1 : 0
 
-  // Compared with the period before, up to the same point when this one is still going.
-  const prev = shiftPeriod(period, -1)
-  const prevEnd = isNow ? addDays(prev.start, elapsed - 1) : prev.end
-  const prevTotal = sum(all.filter((e) => e.date >= prev.start && e.date <= prevEnd))
+  const prevTotal = sum(before)
   const change = prevTotal > 0 ? (total - prevTotal) / prevTotal : null
   const word = NAMES[period.kind]
 
@@ -280,13 +274,18 @@ function Overview({ period, list, all }: { period: Period; list: Expense[]; all:
       : period.kind === 'year'
         ? Object.entries(months).reduce((s, [k, m]) => (k.startsWith(period.start.slice(0, 4)) ? s + m.budget : s), 0)
         : 0
-  const pace = isNow && elapsed > 0 ? avg * days : null
   const biggest = list.reduce<Expense | null>((b, e) => (!b || e.amount > b.amount ? e : b), null)
 
-  // Insights
-  const byCat = new Map<string, number>()
-  for (const e of list) byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amount)
-  const topCat = [...byCat].sort((a, b) => b[1] - a[1])[0]
+  const byCat = totalsBy(list, (e) => catOf(e.category).id)
+  const topCat = [...byCat][0]
+  const todays = list.filter((e) => e.date === today)
+  // The category that moved the most against the period before.
+  const prevCat = totalsBy(before, (e) => catOf(e.category).id)
+  const moved = prevTotal > 0 && total > 0
+    ? [...new Set([...byCat.keys(), ...prevCat.keys()])]
+        .map((id) => ({ id, by: (byCat.get(id)?.value ?? 0) - (prevCat.get(id)?.value ?? 0) }))
+        .sort((a, b) => Math.abs(b.by) - Math.abs(a.by))[0]
+    : null
   const byWeekday = Array(7).fill(0) as number[]
   for (const e of list) byWeekday[fromKey(e.date).getDay()] += e.amount
   const topDay = byWeekday.indexOf(Math.max(...byWeekday))
@@ -331,47 +330,31 @@ function Overview({ period, list, all }: { period: Period; list: Expense[]; all:
                   className={`h-full rounded-full transition-all duration-500 ${total > budget ? 'bg-rose-400' : total / budget >= 0.85 ? 'bg-amber-300' : 'bg-emerald-400'}`}
                   style={{ width: `${Math.min(100, (total / budget) * 100)}%` }}
                 />
-                {pace !== null && pace > total && (
-                  <div className="absolute inset-y-0 rounded-full bg-white/10" style={{ left: `${Math.min(100, (total / budget) * 100)}%`, width: `${Math.max(0, Math.min(100, (pace / budget) * 100) - Math.min(100, (total / budget) * 100))}%` }} />
-                )}
               </div>
               <p className={`mt-1.5 text-xs ${total > budget ? 'text-rose-300' : 'text-zinc-500'}`}>
                 {total > budget
                   ? `${f(total - budget)} over budget`
-                  : `${f(budget - total)} left${pace !== null ? (pace > budget ? ` · at this pace you'll go ${f(pace - budget, true)} over` : ' · on track') : ''}`}
+                  : `${f(budget - total)} left${isNow ? (daysLeft > 0 ? ` for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'}` : ` on the last day`) : ''}`}
               </p>
             </div>
           )}
         </div>
 
-        {/* Four tiles while there's a pace to show (a 2 × 2 grid, or a row of 4), three otherwise (the last one full width when in pairs). */}
-        <div className={`grid min-w-0 grid-cols-2 gap-2.5 self-start lg:grid-cols-2 ${pace !== null ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
-          <Stat k="Daily average" v={elapsed > 0 ? f(avg) : '—'} sub={elapsed > 0 ? `over ${elapsed} day${elapsed > 1 ? 's' : ''}` : 'Not started yet'} />
-          <Stat k={pace !== null ? `On pace for` : 'Expenses'} v={pace !== null ? f(pace, true) : String(list.length)} sub={pace !== null ? `by the end of the ${word}` : `in this ${word}`} />
-          <Stat k="Expenses" v={String(list.length)} sub={list.length ? `${f(total / list.length, true)} each on average` : 'None logged'} className={pace !== null ? '' : 'hidden'} />
-          <Stat k="Biggest" v={biggest ? f(biggest.amount, true) : '—'} sub={biggest ? biggest.name || catOf(biggest.category).label : '—'} className={pace !== null ? '' : 'col-span-2 sm:col-span-1 lg:col-span-2'} />
+        <div className="grid min-w-0 grid-cols-2 gap-2.5 self-start sm:grid-cols-4 lg:grid-cols-2">
+          {isNow ? (
+            <Stat k="Today" v={f(sum(todays), true)} sub={todays.length ? countOf(todays.length) : 'Nothing yet'} />
+          ) : (
+            <Stat k="Top category" v={topCat ? catOf(topCat[0]).label : '—'} sub={topCat ? `${f(topCat[1].value, true)} · ${Math.round((topCat[1].value / total) * 100)}% of it all` : 'None logged'} />
+          )}
+          <Stat
+            k="Biggest change"
+            v={moved && moved.by ? catOf(moved.id).label : '—'}
+            sub={moved && moved.by ? `${f(Math.abs(moved.by), true)} ${moved.by > 0 ? 'more' : 'less'} than ${isNow ? `last ${word}` : `the ${word} before`}` : 'Nothing to compare yet'}
+          />
+          <Stat k="Biggest expense" v={biggest ? f(biggest.amount, true) : '—'} sub={biggest ? `${biggest.name || catOf(biggest.category).label} · ${Math.round((biggest.amount / total) * 100)}%` : 'None logged'} />
+          <Stat k="Expenses" v={String(list.length)} sub={!list.length ? 'None logged' : period.kind !== 'week' && list.length > 1 ? `Most spent on ${WEEKDAYS_FULL[topDay]}s` : `this ${word}`} />
         </div>
       </div>
-
-      {list.length > 1 && (
-        <div className="relative mt-5 flex flex-wrap gap-2 border-t border-white/[0.06] pt-4">
-          {topCat && topCat[1] > 0 && (
-            <Insight>
-              Most went to <b className="font-semibold text-white">{catOf(topCat[0]).label}</b> · {Math.round((topCat[1] / total) * 100)}%
-            </Insight>
-          )}
-          {period.kind !== 'week' && byWeekday[topDay] > 0 && (
-            <Insight>
-              You spend most on <b className="font-semibold text-white">{WEEKDAYS_FULL[topDay]}s</b>
-            </Insight>
-          )}
-          {biggest && total > 0 && biggest.amount / total > 0.3 && (
-            <Insight>
-              One expense was <b className="font-semibold text-white">{Math.round((biggest.amount / total) * 100)}%</b> of it all
-            </Insight>
-          )}
-        </div>
-      )}
     </section>
   )
 }
@@ -389,213 +372,140 @@ function Stat({ k, v, sub, className = '' }: { k: string; v: string; sub: string
   )
 }
 
-function Insight({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-3 py-1 text-xs text-zinc-400">
-      <Lightbulb className="h-3.5 w-3.5 text-amber-300" /> <span>{children}</span>
-    </span>
-  )
-}
+// ---- Where it went: a ring of categories or places, and the same as a list ----
 
-// ---- Chart: spending per day (or per month for a year) ----
+/** How many get their own slice; the rest share one. */
+const SLICES = 6
+const REST = '_rest'
+const REST_COLOR = 'var(--color-zinc-600)'
 
-type Bar = { key: string; label: string; tick: string | null; value: number; count: number; future: boolean; today: boolean }
-
-/** `hidden`: folded to just its header (the average, or the picked day, still shows). */
-function SpendChart({ period, list, day, onDay, onMonth, hidden }: { period: Period; list: Expense[]; day: string | null; onDay: (d: string) => void; onMonth: (monthKey: string) => void; hidden: boolean }) {
-  const f = useFmt()
-  const today = todayKey()
-  const [hover, setHover] = useState<number | null>(null)
-  useEffect(() => setHover(null), [period.start, period.kind])
-
-  const bars: Bar[] = useMemo(() => {
-    if (period.kind === 'year') {
-      const y = period.start.slice(0, 4)
-      return MONTHS.map((m, i) => {
-        const key = `${y}-${String(i + 1).padStart(2, '0')}`
-        const inM = list.filter((e) => e.date.startsWith(key))
-        return { key, label: `${m} ${y}`, tick: MONTHS_SHORT[i].slice(0, 1), value: sum(inM), count: inM.length, future: `${key}-01` > today, today: today.startsWith(key) }
-      })
-    }
-    const n = periodDays(period)
-    const totals = new Map<string, { v: number; c: number }>()
-    for (const e of list) {
-      const t = totals.get(e.date) ?? { v: 0, c: 0 }
-      totals.set(e.date, { v: t.v + e.amount, c: t.c + 1 })
-    }
-    return Array.from({ length: n }, (_, i) => {
-      const key = addDays(period.start, i)
-      const d = fromKey(key)
-      const t = totals.get(key)
-      const tick = period.kind === 'week' ? WEEKDAYS[d.getDay()].slice(0, 2) : d.getDate() === 1 || d.getDate() % 7 === 1 ? String(d.getDate()) : null
-      return { key, label: dayLabel(key, today), tick, value: t?.v ?? 0, count: t?.c ?? 0, future: key > today, today: key === today }
-    })
-  }, [period, list, today])
-
-  const max = Math.max(...bars.map((b) => b.value), 1)
-  const lived = bars.filter((b) => !b.future)
-  const avg = lived.length ? lived.reduce((s, b) => s + b.value, 0) / lived.length : 0
-  const shown = hover ?? (day ? bars.findIndex((b) => b.key === day) : -1)
-  const tip = shown >= 0 ? bars[shown] : null
-  const yearMode = period.kind === 'year'
-
-  return (
-    <div>
-      <div className={`flex items-center justify-between gap-3 ${hidden ? '' : 'mb-4'}`}>
-        <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-white">{yearMode ? 'By month' : 'By day'}</h3>
-          <p className="truncate text-xs text-zinc-500">{hidden ? 'Chart hidden' : yearMode ? 'Tap a month to open it' : 'Tap a day to see just that day'}</p>
-        </div>
-        <div className="min-h-[2.5rem] shrink-0 text-right" aria-live="polite">
-          {tip ? (
-            <>
-              <p className="text-sm font-semibold tabular-nums text-white">{f(tip.value)}</p>
-              <p className="text-[11px] text-zinc-500">
-                {tip.label} · {tip.count} expense{tip.count === 1 ? '' : 's'}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm font-semibold tabular-nums text-zinc-300">{f(avg)}</p>
-              <p className="text-[11px] text-zinc-500">average {yearMode ? 'month' : 'day'}</p>
-            </>
-          )}
-        </div>
-        <ChartToggle id="spend" name="spending chart" />
-      </div>
-
-      {!hidden && (
-      <div className="animate-fade">
-      <div className="relative h-40 sm:h-44" onMouseLeave={() => setHover(null)}>
-        {/* Average line */}
-        {avg > 0 && (
-          <div className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-white/20" style={{ bottom: `${(avg / max) * 100}%` }}>
-            <span className="absolute -top-2 right-0 -translate-y-full rounded bg-[#0e1016] px-1 text-[10px] text-zinc-500">avg</span>
-          </div>
-        )}
-        <div className="absolute inset-0 flex items-end gap-[2px] border-b border-white/10">
-          {bars.map((b, i) => {
-            const picked = day === b.key
-            const lit = shown === i
-            const h = b.value > 0 ? Math.max(3, (b.value / max) * 100) : 0
-            return (
-              <button
-                key={b.key}
-                onMouseEnter={() => setHover(i)}
-                onFocus={() => setHover(i)}
-                onBlur={() => setHover(null)}
-                onClick={() => (yearMode ? onMonth(b.key) : onDay(b.key))}
-                aria-label={`${b.label}: ${f(b.value)}, ${b.count} expense${b.count === 1 ? '' : 's'}`}
-                aria-pressed={!yearMode ? picked : undefined}
-                className="group relative flex h-full min-w-0 flex-1 items-end justify-center outline-none"
-              >
-                {/* Taller hit area than the bar itself */}
-                <span className={`absolute inset-x-0 bottom-0 top-0 rounded-md transition ${lit ? 'bg-white/[0.04]' : ''}`} />
-                {b.value > 0 ? (
-                  <span
-                    className={`relative w-full max-w-[28px] rounded-t-[4px] transition-all duration-300 ${
-                      picked ? 'bg-indigo-300' : lit ? 'bg-indigo-300/90' : day ? 'bg-indigo-400/35' : 'bg-indigo-400/80'
-                    }`}
-                    style={{ height: `${h}%` }}
-                  />
-                ) : (
-                  !b.future && <span className="relative h-[2px] w-full max-w-[28px] rounded-full bg-white/[0.08]" />
-                )}
-                {b.today && <span className="absolute -bottom-[5px] h-1 w-1 rounded-full bg-emerald-400" />}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-      <div className="mt-2 flex gap-[2px]" aria-hidden>
-        {bars.map((b) => (
-          <span key={b.key} className={`min-w-0 flex-1 text-center text-[10px] tabular-nums ${b.today ? 'font-semibold text-emerald-300' : 'text-zinc-500'}`}>
-            {b.tick ?? ''}
-          </span>
-        ))}
-      </div>
-      </div>
-      )}
-    </div>
-  )
-}
-
-// ---- Breakdown: categories and places ----
-
-function Breakdown({ list, filters, setFilters }: { list: Expense[]; filters: Filters; setFilters: (fn: (x: Filters) => Filters) => void }) {
+function Breakdown({ period, list, before, filters, setFilters }: { period: Period; list: Expense[]; before: Expense[]; filters: Filters; setFilters: (fn: (x: Filters) => Filters) => void }) {
   const f = useFmt()
   const catOf = useCatOf()
+  const hidden = useChartHidden('spend')
   const [tab, setTab] = useState<'cats' | 'places'>('cats')
+  const [all, setAll] = useState(false)
+  const isCat = tab === 'cats'
   const total = sum(list)
+  const key = (e: Expense) => (isCat ? catOf(e.category).id : e.place)
+  const prev = totalsBy(before, key)
+  const word = NAMES[period.kind]
 
-  const totals = new Map<string, { value: number; count: number }>()
-  for (const e of list) {
-    const k = tab === 'cats' ? catOf(e.category).id : e.place
-    const r = totals.get(k) ?? { value: 0, count: 0 }
-    totals.set(k, { value: r.value + e.amount, count: r.count + 1 })
-  }
-  const rows = [...totals].sort((a, b) => b[1].value - a[1].value)
+  const rows = [...totalsBy(list, key)].map(([id, r], i) => {
+    const c = catOf(id)
+    return {
+      id, ...r,
+      label: isCat ? c.label : id || 'No place',
+      Icon: isCat ? catIcon(c) : MapPin,
+      // Places have no colour of their own: one hue, from the most spent to the least.
+      color: isCat ? barColor(catColor(c).bar) : id ? `color-mix(in oklab, var(--color-amber-300) ${Math.max(35, 100 - i * 13)}%, #0e1016)` : 'var(--color-zinc-500)',
+    }
+  })
+  // One left over keeps its own slice; "1 more" would say less.
+  const cutAt = rows.length > SLICES + 1 ? SLICES : rows.length
+  const rest = rows.slice(cutAt)
+  const restValue = rest.reduce((n, r) => n + r.value, 0)
+  const slices: Slice[] = rows.slice(0, cutAt).map((r) => ({ id: `s-${r.id}`, label: r.label, value: r.value, color: r.color }))
+  if (rest.length) slices.push({ id: REST, label: `${rest.length} more`, value: restValue, color: REST_COLOR })
+
+  const on = isCat ? filters.cat : filters.place
+  const pick = (id: string) => setFilters((x) => (isCat ? { ...x, cat: x.cat === id ? null : id } : { ...x, place: x.place === id ? null : id }))
+  const chosen = on === null ? undefined : rows.find((r) => r.id === on)
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h3 className="font-semibold text-white">Where it went</h3>
-        <div className="flex rounded-lg border border-white/10 p-0.5 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold text-white">Where your money went</h3>
+          <p className="text-xs text-zinc-500">Tap one to see its expenses</p>
+        </div>
+        <div className="order-last grid w-full grid-cols-2 rounded-xl border border-white/10 p-1 text-sm sm:order-none sm:w-auto sm:rounded-lg sm:p-0.5 sm:text-xs">
           {(['cats', 'places'] as const).map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => {
+                setTab(t)
+                setAll(false)
+              }}
               aria-pressed={tab === t}
-              className={`h-7 rounded-md px-2.5 font-medium transition ${tab === t ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
+              className={`h-8 rounded-lg px-2.5 font-medium transition sm:h-7 sm:rounded-md ${tab === t ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
             >
               {t === 'cats' ? 'Categories' : 'Places'}
             </button>
           ))}
         </div>
+        <ChartToggle id="spend" name="spending chart" />
       </div>
+
       {rows.length === 0 ? (
-        <p className="py-8 text-center text-sm text-zinc-500">Nothing spent in this stretch.</p>
+        <p className="py-10 text-center text-sm text-zinc-500">Nothing spent this {word}.</p>
       ) : (
-        <ul className="space-y-1">
-          {rows.slice(0, 8).map(([k, r]) => {
-            const share = total > 0 ? r.value / total : 0
-            const isCat = tab === 'cats'
-            const c = catOf(k)
-            const col = catColor(c)
-            const Icon = isCat ? catIcon(c) : MapPin
-            const on = isCat ? filters.cat === k : filters.place === k
-            const label = isCat ? c.label : k || 'No place'
-            return (
-              <li key={k || '_none'}>
-                <button
-                  onClick={() => setFilters((x) => (isCat ? { ...x, cat: x.cat === k ? null : k } : { ...x, place: x.place === k ? null : k }))}
-                  aria-pressed={on}
-                  className={`w-full rounded-xl px-2 py-2 text-left transition ${on ? 'bg-white/[0.07] ring-1 ring-white/15' : 'hover:bg-white/[0.04]'}`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${isCat ? `${col.soft} ${col.text}` : 'bg-amber-300/10 text-amber-200'}`}>
-                      <Icon className="h-4 w-4" />
+        <div className={`mt-5 grid items-center gap-5 ${hidden ? '' : 'md:grid-cols-[16rem_minmax(0,1fr)] md:gap-8 lg:gap-12'}`}>
+          {!hidden && (
+            <SpendDonut
+              className="animate-fade mx-auto w-full max-w-[15rem] md:max-w-none"
+              slices={slices}
+              picked={chosen ? { slice: rest.includes(chosen) ? REST : `s-${chosen.id}`, label: chosen.label, value: chosen.value } : null}
+              onPick={(id) => (id === REST ? setAll(true) : pick(id.slice(2)))}
+              money={(n) => f(n)}
+              caption={countOf(list.length)}
+            />
+          )}
+          <ul className="min-w-0 space-y-0.5">
+            {(all ? rows : rows.slice(0, cutAt)).map((r) => {
+              const share = total > 0 ? r.value / total : 0
+              const was = prev.get(r.id)?.value ?? 0
+              const by = r.value - was
+              return (
+                <li key={r.id || '_none'}>
+                  <button
+                    onClick={() => pick(r.id)}
+                    aria-pressed={on === r.id}
+                    className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition ${on === r.id ? 'bg-white/[0.07] ring-1 ring-inset ring-white/15' : 'hover:bg-white/[0.04]'}`}
+                  >
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl" style={{ color: r.color, background: `color-mix(in oklab, ${r.color} 16%, transparent)` }}>
+                      <r.Icon className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className={`truncate text-sm font-medium ${k || isCat ? 'text-zinc-100' : 'text-zinc-500'}`}>{label}</span>
-                        <span className="shrink-0 text-sm font-semibold tabular-nums text-zinc-100">{f(r.value, true)}</span>
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="truncate text-sm font-medium text-zinc-100">{r.label}</span>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-white">{f(r.value)}</span>
                       </span>
-                      <span className="mt-1 flex items-center gap-2">
-                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
-                          <span className={`block h-full rounded-full transition-all duration-500 ${isCat ? col.bar : 'bg-amber-300/80'}`} style={{ width: `${share * 100}%` }} />
+                      <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs tabular-nums text-zinc-500">
+                        <span className="truncate">
+                          {countOf(r.count)}
+                          {before.length > 0 && Math.abs(by) >= 1 && (
+                            <span className={by > 0 ? 'text-rose-300/80' : 'text-emerald-300/80'}> · {f(Math.abs(by), true)} {by > 0 ? 'more' : 'less'}</span>
+                          )}
                         </span>
-                        <span className="w-14 shrink-0 text-right text-[11px] tabular-nums text-zinc-500">
-                          {Math.round(share * 100)}% · {r.count}
-                        </span>
+                        <span className="shrink-0">{share < 0.01 ? '<1' : Math.round(share * 100)}%</span>
                       </span>
+                      {hidden && (
+                        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                          <span className="block h-full rounded-full transition-all duration-500" style={{ width: `${share * 100}%`, background: r.color }} />
+                        </span>
+                      )}
                     </span>
+                  </button>
+                </li>
+              )
+            })}
+            {rest.length > 0 && (
+              <li>
+                <button onClick={() => setAll(!all)} aria-expanded={all} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm font-medium text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-200">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.06]">
+                    <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${all ? 'rotate-180' : ''}`} />
                   </span>
+                  <span className="flex-1">{all ? 'Show less' : `${rest.length} more`}</span>
+                  {!all && <span className="tabular-nums">{f(restValue)}</span>}
                 </button>
               </li>
-            )
-          })}
-        </ul>
+            )}
+            {before.length > 0 && (
+              <li className="px-2 pt-2 text-[11px] text-zinc-500">More and less are compared with {inPeriod(todayKey(), period) ? `this time last ${word}` : `the ${word} before`}.</li>
+            )}
+          </ul>
+        </div>
       )}
     </div>
   )
@@ -610,14 +520,13 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
   const shown = list
     .filter(
       (e) =>
-        (!filters.day || e.date === filters.day) &&
         (filters.cat === null || catOf(e.category).id === filters.cat) &&
         (filters.place === null || e.place === filters.place) &&
         (!q || [e.name, e.place, e.notes, catOf(e.category).label].some((t) => t.toLowerCase().includes(q))),
     )
     .sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1))
   const days = [...new Set(shown.map((e) => e.date))]
-  const active = filters.day || filters.cat !== null || filters.place !== null || q
+  const active = filters.cat !== null || filters.place !== null || q
 
   function exportCsv() {
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
@@ -669,7 +578,6 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
 
       {active && (
         <div className="animate-fade mt-3 flex flex-wrap items-center gap-1.5">
-          {filters.day && <FilterChip onClear={() => setFilters((x) => ({ ...x, day: null }))}>{dayLabel(filters.day, today)}</FilterChip>}
           {filters.cat !== null && <FilterChip onClear={() => setFilters((x) => ({ ...x, cat: null }))}>{catOf(filters.cat).label}</FilterChip>}
           {filters.place !== null && <FilterChip onClear={() => setFilters((x) => ({ ...x, place: null }))}>{filters.place || 'No place'}</FilterChip>}
           {q && <FilterChip onClear={() => setFilters((x) => ({ ...x, q: '' }))}>“{filters.q.trim()}”</FilterChip>}
@@ -694,7 +602,7 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
             const items = shown.filter((e) => e.date === d)
             return (
               <div key={d}>
-                <div className="sticky top-0 z-10 -mx-1 mb-1 flex items-baseline justify-between gap-3 bg-[#0b0c11]/90 px-1 py-1.5 backdrop-blur">
+                <div className="sticky top-0 z-10 -mx-1 mb-1 flex items-center justify-between gap-3 bg-[#0b0c11]/90 px-1 py-1.5 backdrop-blur">
                   <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                     {dayLabel(d, today)}
                     {d === today && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
