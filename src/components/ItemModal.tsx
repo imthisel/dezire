@@ -42,7 +42,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
   const [notes, setNotes] = useState(editing?.notes ?? '')
   const [links, setLinks] = useState<ItemLink[]>(editing?.links ?? [])
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null)
-  const [notesOpen, setNotesOpen] = useState(!!editing?.notes)
+  const [notesOpen, setNotesOpen] = useState(true)
   // Vehicles: car, motorcycle or other. Until one is picked, it follows what the name suggests.
   const [pickedType, setPickedType] = useState<VehicleType | null>(editing?.vehicleType ?? null)
   const guessedType = guessVehicleType(name)
@@ -307,7 +307,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
         )}
 
         {/* Vehicles: yearly running costs (advanced, optional) */}
-        {category === 'vehicle' && <RunningCostsField value={running} onChange={setRunning} startOpen={!!editing?.running} />}
+        {category === 'vehicle' && <RunningCostsField value={running} onChange={setRunning} />}
 
         {category === 'vehicle' && <PaintField value={color} onChange={setColor} icon={VEHICLE_TYPES[vehicleType].icon} name={name} />}
 
@@ -457,7 +457,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
           </section>
         )}
 
-        {/* Notes (optional, folded away until asked for) */}
+        {/* Notes (optional) */}
         <section>
           <button
             type="button"
@@ -486,7 +486,6 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
                   setLinks((l) => addUrls(l, [url]))
                   toast.success('Added to Links.')
                 }}
-                autoFocus={!editing?.notes}
                 rows={3}
                 maxLength={2000}
                 placeholder="Anything to remember: where to buy it, the exact model, why you want it…"

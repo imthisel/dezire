@@ -30,11 +30,11 @@ const box =
   'h-11 w-full rounded-lg border border-white/10 bg-black/30 px-3 text-base tabular-nums text-zinc-100 outline-none transition placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'
 
 /** Add / edit item, vehicles: an optional, folded section for what the car costs to run each year. */
-export function RunningCostsField({ value, onChange, startOpen }: { value: RunningDraft; onChange: (d: RunningDraft) => void; startOpen: boolean }) {
+export function RunningCostsField({ value, onChange }: { value: RunningDraft; onChange: (d: RunningDraft) => void }) {
   const f = useFmt()
   const u = useAlt()
   const altCode = useStore((s) => s.currency.alt.code)
-  const [open, setOpen] = useState(startOpen)
+  const [open, setOpen] = useState(true)
   const r = runningOf(value)
   const fuel = fuelPerYear(r)
   const total = runningPerYear(r)
