@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { CalendarDays, ChevronDown, History, Link2, MapPin, NotebookPen, Plus, Settings2, Star, Tag, Trash2, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, Eye, EyeOff, History, Link2, MapPin, NotebookPen, Plus, Settings2, Star, Tag, Trash2, X } from 'lucide-react'
 import { useFmt, useStore } from '../store'
 import { useCatOf, useExpenseCats, useHistory } from '../expenseHooks'
 import { MAX_ITEM_NAME, MAX_PLACE_NAME, addDays, catColor, catIcon, dayLabel, fromKey, longDate, todayKey } from '../lib/expenses'
@@ -12,6 +12,7 @@ import { toast } from '../toast'
 import { useLinkSources } from './Spent'
 import { walletState } from '../lib/wallet'
 import { AccountPicker } from './Wallet'
+import { isBool, useView } from '../views'
 
 /** The account expenses are paid from by default: the last one picked on this device. */
 export const PAID_KEY = 'dizayr-paid-with'
@@ -263,7 +264,7 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
   )
 }
 
-export function Section({ label, required, onClear, children }: { label: string; required?: boolean; onClear?: () => void; children: ReactNode }) {
+export function Section({ label, required, onClear, action, children }: { label: string; required?: boolean; onClear?: () => void; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="min-w-0">
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -271,6 +272,7 @@ export function Section({ label, required, onClear, children }: { label: string;
           {label}
           {!required && <span className="ml-1.5 font-normal text-zinc-600">optional</span>}
         </span>
+        {action}
         {onClear && (
           <button type="button" onClick={onClear} aria-label={`Remove ${label.toLowerCase()}`} className="rounded-md p-1 text-zinc-500 transition hover:bg-white/5 hover:text-white">
             <X className="h-3.5 w-3.5" />
@@ -279,6 +281,23 @@ export function Section({ label, required, onClear, children }: { label: string;
       </div>
       {children}
     </div>
+  )
+}
+
+/** Hides or shows the suggestions under a box (`what`: whose, e.g. "Where"). */
+function SuggestToggle({ hidden, setHidden, what }: { hidden: boolean; setHidden: (v: boolean) => void; what: string }) {
+  const Icon = hidden ? Eye : EyeOff
+  const text = `${hidden ? 'Show' : 'Hide'} suggestions under “${what}”`
+  return (
+    <button
+      type="button"
+      onClick={() => setHidden(!hidden)}
+      aria-label={text}
+      title={text}
+      className="-my-1.5 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200"
+    >
+      <Icon className="h-3.5 w-3.5" /> {hidden ? 'Show suggestions' : 'Hide'}
+    </button>
   )
 }
 
@@ -314,6 +333,7 @@ export function NameField(props: {
   const f = useFmt()
   const catOf = useCatOf()
   const { names } = useHistory()
+  const [hidden, setHidden] = useView<boolean>('hide-name-suggestions', false, isBool)
   const q = name.trim().toLowerCase()
   const usual = catOf(category).items
   const past = names.find((n) => n.name.toLowerCase() === q)
@@ -338,13 +358,16 @@ export function NameField(props: {
     if (p && !category && p.category) props.setCategory(p.category)
   }
 
+  const label = props.label ?? 'What was it'
+  const any = names.length > 0 || usual.length > 0
+
   return (
-    <Section label={props.label ?? 'What was it'}>
+    <Section label={label} action={(any || hidden) && <SuggestToggle hidden={hidden} setHidden={setHidden} what={label} />}>
       <div className="relative">
         <Tag className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-        <input value={name} maxLength={MAX_ITEM_NAME} onChange={(e) => setName(e.target.value)} placeholder={props.placeholder ?? 'e.g. Lunch, Grab ride, Groceries'} className={`${field} pl-9`} />
+        <input value={name} autoComplete="off" maxLength={MAX_ITEM_NAME} onChange={(e) => setName(e.target.value)} placeholder={props.placeholder ?? 'e.g. Lunch, Grab ride, Groceries'} className={`${field} pl-9`} />
       </div>
-      {past && (past.amount !== props.amount || (past.place && !props.place)) && (
+      {!hidden && past && (past.amount !== props.amount || (past.place && !props.place)) && (
         <div className="animate-fade mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
           <History className="h-3.5 w-3.5" /> Last time:
           {past.amount !== props.amount && (
@@ -359,7 +382,7 @@ export function NameField(props: {
           )}
         </div>
       )}
-      {suggestions.length > 0 && (
+      {!hidden && suggestions.length > 0 && (
         <div className="scrollbar-none -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible">
           {suggestions.map((s) => (
             <button
@@ -422,6 +445,7 @@ function CategoryField({ category, setCategory, name, setName, onEdit }: { categ
 export function PlaceField({ place, setPlace, onEdit, label = 'Where' }: { place: string; setPlace: (v: string) => void; onEdit: () => void; label?: string }) {
   const saved = useStore((s) => s.places)
   const { places: past } = useHistory()
+  const [hidden, setHidden] = useView<boolean>('hide-place-suggestions', false, isBool)
   const q = place.trim().toLowerCase()
   const isSaved = !!q && saved.some((p) => p.toLowerCase() === q)
 
@@ -451,10 +475,10 @@ export function PlaceField({ place, setPlace, onEdit, label = 'Where' }: { place
   }
 
   return (
-    <Section label={label}>
+    <Section label={label} action={<SuggestToggle hidden={hidden} setHidden={setHidden} what={label} />}>
       <div className="relative">
         <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-        <input value={place} maxLength={MAX_PLACE_NAME} onChange={(e) => setPlace(e.target.value)} placeholder="e.g. SM North, 7-Eleven, Home" className={`${field} pl-9 pr-11`} />
+        <input value={place} autoComplete="off" maxLength={MAX_PLACE_NAME} onChange={(e) => setPlace(e.target.value)} placeholder="e.g. SM North, 7-Eleven, Home" className={`${field} pl-9 pr-11`} />
         {q && (
           <button
             type="button"
@@ -468,29 +492,31 @@ export function PlaceField({ place, setPlace, onEdit, label = 'Where' }: { place
           </button>
         )}
       </div>
-      <div className="scrollbar-none -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible">
-        {options.map((o) => (
+      {!hidden && (
+        <div className="scrollbar-none -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible">
+          {options.map((o) => (
+            <button
+              key={o.name}
+              type="button"
+              onClick={() => setPlace(o.name)}
+              title={o.count ? `Used ${o.count} time${o.count > 1 ? 's' : ''}` : undefined}
+              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition active:scale-95 ${
+                o.saved ? 'border-amber-300/25 bg-amber-300/[0.06] text-amber-50 hover:border-amber-300/50' : 'border-dashed border-white/15 text-zinc-400 hover:border-white/30 hover:text-zinc-200'
+              }`}
+            >
+              {o.saved ? <Star className="h-3 w-3 fill-amber-300 text-amber-300" /> : <MapPin className="h-3 w-3" />}
+              {o.name}
+            </button>
+          ))}
           <button
-            key={o.name}
             type="button"
-            onClick={() => setPlace(o.name)}
-            title={o.count ? `Used ${o.count} time${o.count > 1 ? 's' : ''}` : undefined}
-            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition active:scale-95 ${
-              o.saved ? 'border-amber-300/25 bg-amber-300/[0.06] text-amber-50 hover:border-amber-300/50' : 'border-dashed border-white/15 text-zinc-400 hover:border-white/30 hover:text-zinc-200'
-            }`}
+            onClick={onEdit}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed border-white/15 px-3 text-xs text-zinc-500 transition hover:border-white/30 hover:text-zinc-200"
           >
-            {o.saved ? <Star className="h-3 w-3 fill-amber-300 text-amber-300" /> : <MapPin className="h-3 w-3" />}
-            {o.name}
+            {saved.length ? <Settings2 className="h-3 w-3" /> : <Plus className="h-3 w-3" />} {saved.length ? 'Your places' : 'Add places you go often'}
           </button>
-        ))}
-        <button
-          type="button"
-          onClick={onEdit}
-          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed border-white/15 px-3 text-xs text-zinc-500 transition hover:border-white/30 hover:text-zinc-200"
-        >
-          {saved.length ? <Settings2 className="h-3 w-3" /> : <Plus className="h-3 w-3" />} {saved.length ? 'Your places' : 'Add places you go often'}
-        </button>
-      </div>
+        </div>
+      )}
     </Section>
   )
 }
