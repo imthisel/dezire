@@ -1656,8 +1656,8 @@ const QUALITY: Record<string, string> = {
   Fair: 'border-amber-400/30 bg-amber-500/10 text-amber-200',
   Poor: 'border-rose-400/30 bg-rose-500/10 text-rose-200',
 }
-/** A night's bar colour: in the healthy range, a little off, or far off. */
-const barTone = (m: number) => (m >= GOOD_SLEEP[0] && m <= GOOD_SLEEP[1] ? 'from-emerald-500/70 to-emerald-300' : m >= 6 * 60 && m <= 10 * 60 ? 'from-sky-500/70 to-sky-300' : 'from-amber-500/70 to-amber-300')
+/** A night's bar colour: good (7 hours or more), a little short, or far too short. */
+const barTone = (m: number) => (m >= GOOD_SLEEP ? 'from-emerald-500/70 to-emerald-300' : m >= 6 * 60 ? 'from-sky-500/70 to-sky-300' : 'from-amber-500/70 to-amber-300')
 
 /** The week the day is in (the same row as on the calendar): a bar per night, and how the week's sleep went. */
 function SleepWeek({ day, today, go }: { day: string; today: string; go: (k: string) => void }) {
@@ -1693,12 +1693,12 @@ function SleepWeek({ day, today, go }: { day: string; today: string; go: (k: str
           )}
         </div>
 
-        {/* A bar per night: the band behind them is 7–9 hours */}
+        {/* A bar per night: the band behind them is 7 hours and up */}
         <div className="relative mt-3 h-28">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 rounded-md border-y border-dashed border-emerald-400/20 bg-emerald-400/[0.04]"
-            style={{ bottom: `calc(1.25rem + (100% - 2.25rem) * ${GOOD_SLEEP[0] / top})`, height: `calc((100% - 2.25rem) * ${(GOOD_SLEEP[1] - GOOD_SLEEP[0]) / top})` }}
+            style={{ bottom: `calc(1.25rem + (100% - 2.25rem) * ${GOOD_SLEEP / top})`, height: `calc((100% - 2.25rem) * ${(top - GOOD_SLEEP) / top})` }}
           />
           <div className="relative grid h-full grid-cols-7 gap-1.5 sm:gap-2">
             {keys.map((k, i) => {
@@ -1735,7 +1735,7 @@ function SleepWeek({ day, today, go }: { day: string; today: string; go: (k: str
               <dd className="text-sm font-bold tabular-nums text-white">{hoursLabel(week.avg)}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">7–9h nights</dt>
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">7h+ nights</dt>
               <dd className="text-sm font-bold tabular-nums text-white">
                 {week.inRange} <span className="font-medium text-zinc-500">of {week.logged}</span>
               </dd>
