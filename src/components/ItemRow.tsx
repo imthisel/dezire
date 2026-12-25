@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type MouseEvent } from 'react'
-import { AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, BadgeDollarSign, Car, Check, CopyPlus, Eye, EyeClosed, GripVertical, Home, Link2, Pencil, Plus, Star, StickyNote, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, BadgeDollarSign, Car, Check, CopyPlus, Eye, EyeClosed, GripVertical, Home, Pencil, Plus, Star, StickyNote, Trash2 } from 'lucide-react'
 import type { Item } from '../lib/types'
 import { TREND, kindIcon } from '../lib/meta'
 import { VEHICLE_TYPES, VehicleIcon, vehicleTypeOf } from '../lib/vehicleTypes'
@@ -8,7 +8,7 @@ import { labelOfKey } from '../lib/time'
 import { goToMonth } from '../nav'
 import { drag, dragIds, groupDragImage } from '../dnd'
 import { selection, usePicking, useSelected } from '../selection'
-import { ItemLinks } from './ItemLinks'
+import { ItemLinks, LinkMark } from './ItemLinks'
 import { PaintDot } from './PaintPicker'
 import { NotYet } from './Kept'
 import { RunningCostsSummary } from './RunningCosts'
@@ -242,9 +242,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
             </StickyNote>
           )}
           {hasLinks && !open && (
-            <Link2 aria-label="Has links" className="h-3 w-3 shrink-0 text-sky-300/70">
-              <title>Has links · click to see them</title>
-            </Link2>
+            <LinkMark count={item.links!.length} hint=" · click to see" />
           )}
         </p>
         <p className={`flex items-center gap-1 truncate text-[11px] ${t.text}`}>
@@ -318,6 +316,12 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
         ))}
       </div>
 
+      {/* Links first: the quickest thing to want from an opened item */}
+      {open && hasLinks && (
+        <div className="animate-fade basis-full" onClick={(e) => e.stopPropagation()}>
+          <ItemLinks links={item.links} />
+        </div>
+      )}
       {/* Property: the vehicles kept here. Vehicle: where it's kept. Only shown once clicked open. */}
       {open && isProperty && (
         <div className="animate-fade basis-full rounded-lg border border-teal-300/15 bg-black/30 p-2" onClick={(e) => e.stopPropagation()}>
@@ -413,17 +417,16 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
       {/* Note: only shown once the item is clicked open */}
       {open && (
         <div className="animate-fade basis-full" onClick={(e) => e.stopPropagation()}>
-          {note || hasLinks ? (
+          {note ? (
             <div className="flex gap-2.5 rounded-lg border border-amber-200/15 bg-black/30 py-2 pl-2.5 pr-1.5">
               <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-200/70" />
               <div className="min-w-0 flex-1">
-                {note && <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-300">{note}</p>}
-                <ItemLinks links={item.links} className={note ? 'mt-2' : ''} />
+                <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-300">{note}</p>
               </div>
               <button
                 onClick={edit}
-                title="Edit notes and links"
-                aria-label="Edit notes and links"
+                title="Edit note"
+                aria-label="Edit note"
                 className="-my-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 transition hover:bg-white/10 hover:text-white"
               >
                 <Pencil className="h-3 w-3" />
@@ -434,7 +437,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
               onClick={edit}
               className="inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-xs text-zinc-500 transition hover:text-amber-200"
             >
-              <Plus className="h-3 w-3" /> Add a note or link
+              <Plus className="h-3 w-3" /> {hasLinks ? 'Add a note' : 'Add a note or link'}
             </button>
           )}
         </div>
