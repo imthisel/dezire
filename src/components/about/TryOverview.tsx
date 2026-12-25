@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Eraser, Home, Plus, RotateCcw, Star, StickyNote, Target, X } from 'lucide-react'
+import { LinkMark } from '../ItemLinks'
 import { overLimitIds, valueAfter } from '../../lib/calc'
 import { DEFAULT_KINDS, TREND, kindColor, kindIcon } from '../../lib/meta'
 import type { Item, MonthData } from '../../lib/types'
@@ -418,7 +419,8 @@ function SimItem({ it, keptAt, over, onEdit, onRemove, onStar }: { it: Item; kep
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className={`truncate text-sm font-medium ${over ? 'text-rose-200' : 'text-zinc-100'}`}>{it.name}</span>
-          {(it.notes?.trim() || it.links?.length) && <StickyNote aria-label="Has notes" className="h-3 w-3 shrink-0 text-amber-200/80" />}
+          {it.notes?.trim() && <StickyNote aria-label="Has notes" className="h-3 w-3 shrink-0 text-amber-200/80" />}
+          {!!it.links?.length && <LinkMark count={it.links.length} />}
         </span>
         <span title={it.notes?.trim() || undefined} className={`flex items-center gap-1 truncate text-[11px] ${t.text}`}>
           <t.icon className="h-3 w-3 shrink-0" /> {t.label}

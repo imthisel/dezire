@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, CalendarDays, Check, ChevronDown, History, Home, Link2, MapPin, NotebookPen, Settings2, StickyNote, Tag, X } from 'lucide-react'
+import { AlertTriangle, CalendarDays, Check, ChevronDown, History, Home, MapPin, NotebookPen, Settings2, StickyNote, Tag, X } from 'lucide-react'
 import { Modal } from '../Modal'
 import { Calendar } from '../Calendar'
-import { LinksEditor, emptyDraft, withDraft, type LinkDraft } from '../ItemLinks'
+import { LinksField, addUrls, withDraft, type LinkDraft } from '../ItemLinks'
 import { DEFAULT_KINDS, TREND, kindColor, kindIcon } from '../../lib/meta'
 import { DEFAULT_EXPENSE_CATS, MAX_ITEM_NAME, MAX_PLACE_NAME, addDays, catColor, catIcon, fromKey, longDate } from '../../lib/expenses'
 import { MAX_LINKS, pastedUrl } from '../../lib/links'
@@ -108,7 +108,7 @@ export function DemoItemModal({ month, budget, spent, available, editing, places
   const [notes, setNotes] = useState(editing?.notes ?? '')
   const [links, setLinks] = useState<ItemLink[]>(editing?.links ?? [])
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null)
-  const [notesOpen, setNotesOpen] = useState(!!editing?.notes || !!editing?.links?.length)
+  const [notesOpen, setNotesOpen] = useState(!!editing?.notes)
   const [kindsHint, setKindsHint] = useState(false)
   const [propertyId, setPropertyId] = useState<string | null>(editing?.propertyId && places.some((p) => p.id === editing.propertyId) ? editing.propertyId : null)
   // Properties already bought by this month come first, the ones still to buy after (as in the app).
@@ -136,8 +136,7 @@ export function DemoItemModal({ month, budget, spent, available, editing, places
     if (!ready) return
     const allLinks = withDraft(links, linkDraft)
     if (!allLinks) {
-      setNotesOpen(true)
-      setLinkDraft({ ...linkDraft!, bad: true, focus: 'url' })
+      setLinkDraft({ url: linkDraft!.url, bad: 'address' })
       return
     }
     onAdd({
@@ -272,6 +271,8 @@ export function DemoItemModal({ month, budget, spent, available, editing, places
           </div>
         </Step>
 
+        <LinksField links={links} onChange={setLinks} draft={linkDraft} setDraft={setLinkDraft} note={notes} onNote={setNotes} />
+
         {/* Vehicles: which property it's kept at (optional) */}
         {category === 'vehicle' && (
           <section className="animate-fade">
@@ -319,16 +320,11 @@ export function DemoItemModal({ month, budget, spent, available, editing, places
 
         <section>
           <button type="button" onClick={() => setNotesOpen((o) => !o)} aria-expanded={notesOpen} className="group flex w-full items-center gap-2.5 text-left">
-            <span className={`grid h-6 w-6 place-items-center rounded-full transition ${notes.trim() || links.length ? 'bg-amber-300/20 text-amber-200' : 'bg-white/10 text-zinc-300'}`}>
+            <span className={`grid h-6 w-6 place-items-center rounded-full transition ${notes.trim() ? 'bg-amber-300/20 text-amber-200' : 'bg-white/10 text-zinc-300'}`}>
               <StickyNote className="h-3.5 w-3.5" />
             </span>
-            <span className="text-sm font-semibold text-zinc-200">Notes &amp; links</span>
+            <span className="text-sm font-semibold text-zinc-200">Notes</span>
             <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-medium uppercase tracking-wider text-zinc-500">optional</span>
-            {!notesOpen && links.length > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs text-sky-200/80">
-                <Link2 className="h-3 w-3" /> {links.length}
-              </span>
-            )}
             {!notesOpen && notes.trim() && <span className="min-w-0 flex-1 truncate text-xs text-zinc-500">{notes.trim()}</span>}
             <ChevronDown className={`ml-auto h-4 w-4 shrink-0 text-zinc-500 transition-transform group-hover:text-zinc-300 ${notesOpen ? 'rotate-180' : ''}`} />
           </button>
@@ -339,17 +335,16 @@ export function DemoItemModal({ month, budget, spent, available, editing, places
                 onChange={(e) => setNotes(e.target.value)}
                 onPaste={(e) => {
                   const url = pastedUrl(e.clipboardData.getData('text'))
-                  if (!url || linkDraft || links.length >= MAX_LINKS) return
+                  if (!url || links.length >= MAX_LINKS) return
                   e.preventDefault()
-                  setLinkDraft(emptyDraft(url))
+                  setLinks((l) => addUrls(l, [url]))
                 }}
-                autoFocus={!editing?.notes && !editing?.links?.length}
+                autoFocus={!editing?.notes}
                 rows={3}
                 maxLength={2000}
                 placeholder="Anything to remember: where to buy it, the exact model, why you want it…"
                 className="mt-2.5 block min-h-[5.5rem] w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-base leading-relaxed text-zinc-100 outline-none transition [field-sizing:content] placeholder:text-zinc-600 hover:border-white/20 focus:border-amber-300/50 focus:ring-2 focus:ring-amber-300/15 sm:text-sm"
               />
-              <LinksEditor links={links} onChange={setLinks} draft={linkDraft} setDraft={setLinkDraft} note={notes} onNote={setNotes} />
             </div>
           )}
         </section>
