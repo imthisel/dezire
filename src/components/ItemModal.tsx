@@ -65,6 +65,8 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
       else n.add(id)
       return n
     })
+  /** Where a vehicle is kept: folded away until asked for (its name still shows) */
+  const [placesOpen, setPlacesOpen] = useState(false)
   const [propertyId, setPropertyId] = useState<string | null>(
     editing?.propertyId && index.byId.get(editing.propertyId)?.item.category === 'property' ? editing.propertyId : null,
   )
@@ -264,8 +266,6 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
           </div>
         </Step>
 
-        <LinksField links={links} onChange={setLinks} draft={linkDraft} setDraft={setLinkDraft} note={notes} onNote={setNotes} />
-
         {/* Vehicles: car, motorcycle or other (its own icon and colour in Setups and lists) */}
         {category === 'vehicle' && (
           <section className="animate-fade">
@@ -306,63 +306,77 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
           </section>
         )}
 
+        {/* Vehicles: yearly running costs (advanced, optional) */}
+        {category === 'vehicle' && <RunningCostsField value={running} onChange={setRunning} startOpen={!!editing?.running} />}
+
         {category === 'vehicle' && <PaintField value={color} onChange={setColor} icon={VEHICLE_TYPES[vehicleType].icon} name={name} />}
+
+        <LinksField links={links} onChange={setLinks} draft={linkDraft} setDraft={setLinkDraft} note={notes} onNote={setNotes} />
 
         {/* Vehicles: which property it's kept at (optional) */}
         {category === 'vehicle' && (
           <section className="animate-fade">
-            <div className="mb-2.5 flex items-center gap-2.5">
-              <span className={`grid h-6 w-6 place-items-center rounded-full transition ${propertyId ? 'bg-teal-400/20 text-teal-200' : 'bg-white/10 text-zinc-300'}`}>
+            <button type="button" onClick={() => setPlacesOpen((o) => !o)} aria-expanded={placesOpen} className="group flex w-full items-center gap-2.5 text-left">
+              <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full transition ${propertyId ? 'bg-teal-400/20 text-teal-200' : 'bg-white/10 text-zinc-300'}`}>
                 <Home className="h-3.5 w-3.5" />
               </span>
-              <h3 className="text-sm font-semibold text-zinc-200">Where is it kept?</h3>
-              <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-medium uppercase tracking-wider text-zinc-500">optional</span>
-            </div>
-            {index.properties.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-xs text-zinc-500">
-                {kinds.some((k) => k.id === 'property') ? (
-                  <>Add a <span className="text-zinc-300">{kindOf('property').label}</span> item to any month and you can keep this vehicle there.</>
+              <span className="shrink-0 text-sm font-semibold text-zinc-200">Where is it kept?</span>
+              {propertyId ? (
+                <span className="min-w-0 truncate text-xs text-teal-200/80">{index.byId.get(propertyId)?.item.name}</span>
+              ) : (
+                <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-medium uppercase tracking-wider text-zinc-500">optional</span>
+              )}
+              <ChevronDown className={`ml-auto h-4 w-4 shrink-0 text-zinc-500 transition-transform group-hover:text-zinc-300 ${placesOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {placesOpen && (
+              <div className="animate-fade mt-2.5">
+                {index.properties.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-xs text-zinc-500">
+                    {kinds.some((k) => k.id === 'property') ? (
+                      <>Add a <span className="text-zinc-300">{kindOf('property').label}</span> item to any month and you can keep this vehicle there.</>
+                    ) : (
+                      'Add the starter kind “Land / Property” back (Edit kinds) to keep vehicles at a property.'
+                    )}
+                  </p>
                 ) : (
-                  'Add the starter kind “Land / Property” back (Edit kinds) to keep vehicles at a property.'
+                  <>
+                    {/* Which properties are already yours by this vehicle's month */}
+                    <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-emerald-400" /> {owned.length} yours by {labelOfKey(monthKey)}
+                      </span>
+                      {later.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-full bg-rose-300/70" /> {later.length} not bought yet
+                        </span>
+                      )}
+                    </p>
+                    <div className="scrollbar-none -mx-1 max-h-64 space-y-1.5 overflow-y-auto px-1 py-0.5" role="radiogroup" aria-label="Where is it kept?">
+                      <PlaceOption on={!propertyId} onClick={() => setPropertyId(null)} title="Not at a property" sub="Leave it unassigned" />
+                      {[...owned, ...later].map((p) => {
+                        const here = (index.vehiclesAt.get(p.item.id) ?? []).filter((v) => v.item.id !== editId).length
+                        const isOwned = p.key <= monthKey
+                        return (
+                          <PlaceOption
+                            key={p.item.id}
+                            on={propertyId === p.item.id}
+                            onClick={() => setPropertyId(p.item.id)}
+                            title={p.item.name}
+                            sub={
+                              isOwned
+                                ? `${p.key === monthKey ? 'Bought this month' : `Yours since ${labelOfKey(p.key)}`} · ${f(p.item.price, true)}`
+                                : `Not bought yet · planned for ${labelOfKey(p.key)} · ${f(p.item.price, true)}`
+                            }
+                            count={here}
+                            home
+                            status={isOwned ? 'owned' : 'later'}
+                          />
+                        )
+                      })}
+                    </div>
+                  </>
                 )}
-              </p>
-            ) : (
-              <>
-                {/* Which properties are already yours by this vehicle's month */}
-                <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400" /> {owned.length} yours by {labelOfKey(monthKey)}
-                  </span>
-                  {later.length > 0 && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-rose-300/70" /> {later.length} not bought yet
-                    </span>
-                  )}
-                </p>
-                <div className="scrollbar-none -mx-1 max-h-64 space-y-1.5 overflow-y-auto px-1 py-0.5" role="radiogroup" aria-label="Where is it kept?">
-                  <PlaceOption on={!propertyId} onClick={() => setPropertyId(null)} title="Not at a property" sub="Leave it unassigned" />
-                  {[...owned, ...later].map((p) => {
-                    const here = (index.vehiclesAt.get(p.item.id) ?? []).filter((v) => v.item.id !== editId).length
-                    const isOwned = p.key <= monthKey
-                    return (
-                      <PlaceOption
-                        key={p.item.id}
-                        on={propertyId === p.item.id}
-                        onClick={() => setPropertyId(p.item.id)}
-                        title={p.item.name}
-                        sub={
-                          isOwned
-                            ? `${p.key === monthKey ? 'Bought this month' : `Yours since ${labelOfKey(p.key)}`} · ${f(p.item.price, true)}`
-                            : `Not bought yet · planned for ${labelOfKey(p.key)} · ${f(p.item.price, true)}`
-                        }
-                        count={here}
-                        home
-                        status={isOwned ? 'owned' : 'later'}
-                      />
-                    )
-                  })}
-                </div>
-              </>
+              </div>
             )}
           </section>
         )}
@@ -385,9 +399,6 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
             price={price ?? 0}
           />
         )}
-
-        {/* Vehicles: yearly running costs (advanced, optional) */}
-        {category === 'vehicle' && <RunningCostsField value={running} onChange={setRunning} startOpen={!!editing?.running} />}
 
         {/* Properties: tick the vehicles kept here (optional) */}
         {category === 'property' && (
