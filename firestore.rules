@@ -25,14 +25,17 @@ service cloud.firestore {
     // - `v` 3 or more: every save is a transaction that merges with what's in the cloud and keeps whatever that copy of the
     //   app doesn't know. Copies of the app from before (and any save one of them queued offline) are turned down, so
     //   they can never write over newer data. A future change to how data is saved raises the number here.
+    // - `v` never goes down: once an account's expenses are kept by month (`v` 4, below), a copy of the app that doesn't
+    //   know about that can't save over it.
     // - `rev` exactly one above the copy it replaces: a save has to have read the newest copy first. A blind overwrite,
     //   or one built on an old copy, is turned down.
     function validSave() {
       let d = request.resource.data;
       let prevRev = resource == null ? 0 : resource.data.get('rev', 0);
+      let prevV = resource == null ? 0 : resource.data.get('v', 0);
       return d.keys().hasOnly(['data', 'clientId', 'updatedAt', 'v', 'rev', 'app'])
         && d.keys().hasAll(['data', 'updatedAt', 'v', 'rev'])
-        && d.v is int && d.v >= 3
+        && d.v is int && d.v >= 3 && d.v >= prevV
         && d.rev is int && d.rev == prevRev + 1
         && d.data is map
         && (!('clientId' in d) || (d.clientId is string && d.clientId.size() <= 64))
@@ -42,6 +45,23 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if isOwner(uid) && hasAccess(uid);
       allow create, update: if isOwner(uid) && hasAccess(uid) && validSave();
+    }
+
+    // ---- Expenses (see src/lib/expenseMonths.ts) ----
+    // One document per month, so expenses never outgrow a single document. A month is only ever written together with the
+    // main document, in one transaction, and carries that save's `rev`: the two can never get out of step.
+    // Never deleted from the browser (a month with nothing left is saved empty).
+    match /users/{uid}/expenseMonths/{month} {
+      allow read: if isOwner(uid) && hasAccess(uid);
+      allow create, update: if isOwner(uid) && hasAccess(uid)
+        && month.matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['rev', 'books', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['rev', 'books', 'updatedAt'])
+        && request.resource.data.books is map
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.rev == getAfter(/databases/$(database)/documents/users/$(uid)).data.rev
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.v >= 4
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.updatedAt == request.time;
     }
 
     // ---- Journal (see src/journalCloud.ts) ----

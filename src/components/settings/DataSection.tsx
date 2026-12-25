@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CalendarDays, Check, Download, Flag, Gem, Receipt, Trash2, Upload } from 'lucide-react'
 import { clearData, downloadBackup, downloadCalendar, downloadExpensesCsv, downloadGoalsCsv, downloadItemsCsv, readBackup, restoreBackup, type BackupInfo, type ClearPart } from '../../backup'
-import { snapshot } from '../../cloud'
+import { snapshot, useCloud } from '../../cloud'
+import { splitData } from '../../lib/expenseMonths'
 import { inNeedsMode, useStore } from '../../store'
 import { Modal } from '../Modal'
 import { ActionRow, Button, Group, Row, ToggleRow } from './ui'
@@ -33,7 +34,9 @@ export function DataSection() {
   const setPrefs = useStore.getState().setPrefs
 
   // Worked out when the page opens: the whole plan has to be measured, so not on every change.
-  const bytes = useMemo(() => new Blob([JSON.stringify(snapshot())]).size, [])
+  // Expenses kept by month have room of their own, so they don't count.
+  const apart = useCloud((s) => s.expensesApart)
+  const bytes = useMemo(() => new Blob([JSON.stringify(apart ? splitData(snapshot()).main : snapshot())]).size, [apart])
   const used = bytes / MAX_BYTES
   const tight = used > 0.8
 
@@ -64,7 +67,7 @@ export function DataSection() {
       </Group>
 
       <Group title="Your account’s data">
-        <Row id="storage" title="Space used" hint={tight ? 'You’re getting close to the limit. Clearing old expenses or modes you don’t need makes room.' : 'How much of the space for your plan is in use.'} stacked>
+        <Row id="storage" title="Space used" hint={tight ? 'You’re getting close to the limit. Clearing modes or items you don’t need makes room.' : apart ? 'How much of the space for your plan is in use. Expenses and the journal don’t count: they’re kept separately.' : 'How much of the space for your plan is in use.'} stacked>
           <div>
             <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="Space used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used * 100)}>
               <div className={`h-full rounded-full ${tight ? 'bg-amber-400' : 'bg-gradient-to-r from-indigo-500 to-emerald-400'}`} style={{ width: `${Math.max(1, Math.min(100, used * 100))}%` }} />
