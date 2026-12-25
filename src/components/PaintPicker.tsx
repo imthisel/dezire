@@ -1,5 +1,5 @@
-import { memo, useCallback, useState, type KeyboardEvent } from 'react'
-import { Palette, type LucideIcon } from 'lucide-react'
+import { memo, useCallback, useRef, useState, type KeyboardEvent } from 'react'
+import { ChevronDown, Palette, type LucideIcon } from 'lucide-react'
 import { PAINTS, PAINT_COLS, isLightPaint, paintName } from '../lib/paint'
 
 /** A small square of a vehicle's colour, shown next to its name. Nothing when no colour was picked. */
@@ -64,53 +64,68 @@ const Squares = memo(function Squares({ value, onPick, onPeek }: { value?: strin
   )
 })
 
-/** Vehicles: its colour (optional). The squares, with a preview beside them. */
+/** Vehicles: its colour (optional). The squares with a preview beside them until one is picked, then one line that opens them again. */
 export function PaintField({ value, onChange, icon: Icon, name }: { value?: string; onChange: (c: string | undefined) => void; icon: LucideIcon; name: string }) {
+  const [reopened, setReopened] = useState(false)
+  const open = !value || reopened
+  const header = useRef<HTMLButtonElement>(null)
   const [peek, setPeek] = useState<string | null>(null)
   // Clicking the picked square again takes the colour off.
-  const pick = useCallback((c: string) => onChange(c === value ? undefined : c), [onChange, value])
+  const pick = useCallback(
+    (c: string) => {
+      onChange(c === value ? undefined : c)
+      setReopened(false)
+      setPeek(null)
+      // The squares fold away: stay at this section, wherever the window was scrolled to.
+      if (c !== value) header.current?.focus()
+    },
+    [onChange, value],
+  )
   const shown = peek ?? value
   return (
     <section className="animate-fade">
-      <div className="mb-2.5 flex items-center gap-2.5">
+      <button ref={header} type="button" onClick={() => value && setReopened((o) => !o)} aria-expanded={open} className={`group flex w-full items-center gap-2.5 text-left ${value ? '' : 'cursor-default'}`}>
         <span
           style={value ? { backgroundColor: value } : undefined}
           className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${value ? `ring-1 ring-white/45 ${isLightPaint(value) ? 'text-black/70' : 'text-white/90'}` : 'bg-white/10 text-zinc-300'}`}
         >
           <Palette className="h-3.5 w-3.5" />
         </span>
-        <h3 className="text-sm font-semibold text-zinc-200">Colour</h3>
+        <span className="text-sm font-semibold text-zinc-200">Colour</span>
         {value ? (
           <span className="truncate text-xs text-zinc-400">{paintName(value)}</span>
         ) : (
           <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-medium uppercase tracking-wider text-zinc-500">optional</span>
         )}
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <Squares value={value} onPick={pick} onPeek={setPeek} />
-        <div className="flex min-w-0 flex-1 items-center gap-3 sm:flex-col sm:justify-center sm:text-center">
-          <span
-            style={shown ? { backgroundColor: shown } : undefined}
-            className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl sm:h-24 sm:w-24 ${
-              shown ? `ring-1 ring-white/25 ${isLightPaint(shown) ? 'text-black/75' : 'text-white/90'}` : 'border border-dashed border-white/15 text-zinc-600'
-            }`}
-          >
-            <Icon className="h-7 w-7 sm:h-11 sm:w-11" strokeWidth={1.5} />
-          </span>
-          <span className="min-w-0 flex-1 sm:w-full sm:flex-none">
-            <span className="block truncate text-sm font-semibold text-white">{shown ? paintName(shown) : 'Pick a colour'}</span>
-            <span className="block truncate text-xs text-zinc-500">{name.trim() || 'Shows next to its name'}</span>
-          </span>
-          {/* Keeps its place when there's nothing to remove, so the preview doesn't jump */}
-          <button
-            type="button"
-            onClick={() => onChange(undefined)}
-            className={`h-8 shrink-0 rounded-lg px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white ${value ? '' : 'invisible'}`}
-          >
-            Remove
-          </button>
+        {value && <ChevronDown className={`ml-auto h-4 w-4 shrink-0 text-zinc-500 transition-transform group-hover:text-zinc-300 ${open ? 'rotate-180' : ''}`} />}
+      </button>
+      {open && (
+        <div className="animate-fade mt-2.5 flex flex-col gap-3 sm:flex-row">
+          <Squares value={value} onPick={pick} onPeek={setPeek} />
+          <div className="flex min-w-0 flex-1 items-center gap-3 sm:flex-col sm:justify-center sm:text-center">
+            <span
+              style={shown ? { backgroundColor: shown } : undefined}
+              className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl sm:h-24 sm:w-24 ${
+                shown ? `ring-1 ring-white/25 ${isLightPaint(shown) ? 'text-black/75' : 'text-white/90'}` : 'border border-dashed border-white/15 text-zinc-600'
+              }`}
+            >
+              <Icon className="h-7 w-7 sm:h-11 sm:w-11" strokeWidth={1.5} />
+            </span>
+            <span className="min-w-0 flex-1 sm:w-full sm:flex-none">
+              <span className="block truncate text-sm font-semibold text-white">{shown ? paintName(shown) : 'Pick a colour'}</span>
+              <span className="block truncate text-xs text-zinc-500">{name.trim() || 'Shows next to its name'}</span>
+            </span>
+            {/* Keeps its place when there's nothing to remove, so the preview doesn't jump */}
+            <button
+              type="button"
+              onClick={() => onChange(undefined)}
+              className={`h-8 shrink-0 rounded-lg px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white ${value ? '' : 'invisible'}`}
+            >
+              Remove
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </section>
   )
 }

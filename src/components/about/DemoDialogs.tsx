@@ -108,7 +108,7 @@ export function DemoItemModal({ month, budget, spent, available, editing, places
   const [notes, setNotes] = useState(editing?.notes ?? '')
   const [links, setLinks] = useState<ItemLink[]>(editing?.links ?? [])
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null)
-  const [notesOpen, setNotesOpen] = useState(!!editing?.notes)
+  const [notesOpen, setNotesOpen] = useState(true)
   const [kindsHint, setKindsHint] = useState(false)
   /** Where a vehicle is kept: folded away until asked for (its name still shows) */
   const [placesOpen, setPlacesOpen] = useState(false)
@@ -350,7 +350,6 @@ export function DemoItemModal({ month, budget, spent, available, editing, places
                   e.preventDefault()
                   setLinks((l) => addUrls(l, [url]))
                 }}
-                autoFocus={!editing?.notes}
                 rows={3}
                 maxLength={2000}
                 placeholder="Anything to remember: where to buy it, the exact model, why you want it…"
