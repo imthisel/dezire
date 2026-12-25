@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth'
-import { doc, getDoc, getDocFromCache, getDocFromServer, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
-import { auth, db, googleProvider, popupResolver, withTimeout } from './lib/firebase'
+import { doc, getDoc, getDocFromCache, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
+import { auth, db, googleProvider, popupResolver, readFresh, reconnect, withTimeout } from './lib/firebase'
+import { onReturn } from './wake'
 import { savedData, seenData, separateDuplicates, useStore } from './store'
 import { DEFAULT_PREFS } from './lib/prefs'
 import { toast } from './toast'
@@ -150,9 +151,6 @@ setBeforeUpdate(() => flush?.() ?? Promise.resolve())
 /** A save with no answer after this long is tried again (a connection that went dead without saying so). */
 const SAVE_WAIT = 25_000
 
-/** Back after this long away: ask the server for the latest directly, in case the live connection went quiet meanwhile. */
-const STALE_AFTER = 30_000
-
 /**
  * The account's data, kept in step with the cloud, without ever losing changes:
  * - Every save is a transaction: it reads what's in the cloud, and if anything changed since this device last had it
@@ -164,6 +162,8 @@ const STALE_AFTER = 30_000
  * - Another device's changes arriving while this one has unsaved changes are merged in too, never dropped.
  * - Changes not saved yet are kept on this device (lib/pending.ts) until they are, so closing the tab, going offline or a
  *   failed save loses nothing: they're merged in the next time the app opens here.
+ * - An open tab never stays behind: each time it's looked at again (and now and then while it's on screen) it checks with
+ *   the server itself, and replaces a live connection that went dead without saying so (after sleep, or a change of Wi-Fi).
  * - A failed save is tried again, waiting a little longer each time, and right away when the connection comes back.
  */
 async function connect(user: User) {
@@ -205,7 +205,6 @@ async function connect(user: User) {
   let warnedTooBig = false
   /** Saves the way firestore.rules expect now (version and revision). Turned off while the rules are still from before. */
   let modern = true
-  let hiddenAt = 0
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   let keepTimer: ReturnType<typeof setTimeout> | undefined
@@ -480,24 +479,36 @@ async function connect(user: User) {
     (e) => console.error(e),
   )
 
-  /** Asks the server for the latest directly (back on screen after a while, or back online), in case anything was missed. */
-  const refresh = () => {
-    if (!navigator.onLine || !live()) return
-    getDocFromServer(ref)
-      .then((s) => {
-        confirm()
-        const d = s.exists() ? s.data() : undefined
-        if (d && d.clientId !== clientId) receive({ data: dataOf(d), rev: revOf(d) })
-      })
-      .catch(() => {
-        // The live connection still delivers it once it can.
-      })
+  let checking = false
+  /**
+   * Makes sure this tab has the latest. `long`: after a while away or asleep, straight to a new live connection (the
+   * journal's too), which brings whatever was missed. Otherwise the server is asked, and the connection is only replaced
+   * when it turns out to have missed something, or there's no answer.
+   */
+  const refresh = async (long: boolean) => {
+    if (!navigator.onLine || !live() || checking) return
+    checking = true
+    try {
+      if (long && !saving) void reconnect()
+      const s = await readFresh(ref)
+      if (!live()) return
+      confirm()
+      const d = s.exists() ? s.data() : undefined
+      if (!d || d.clientId === clientId) return
+      const missed = (revOf(d) ?? 0) > seenRev
+      receive({ data: dataOf(d), rev: revOf(d) })
+      if (missed && !long && !saving) void reconnect()
+    } catch {
+      // No answer: a new connection, which delivers it once it can. (A save on its way is left alone: it reads the latest.)
+      if (live() && !long && !saving) void reconnect()
+    } finally {
+      checking = false
+    }
   }
 
   // Hidden or closed: save now, and keep the changes on this device in case the save can't finish first.
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') {
-      hiddenAt = Date.now()
       if (!dirty) return
       void keep()
       void save()
@@ -507,8 +518,6 @@ async function connect(user: User) {
       failures = 0
       void save()
     }
-    if (hiddenAt && Date.now() - hiddenAt > STALE_AFTER) refresh()
-    hiddenAt = 0
   }
   const onPageHide = () => dirty && void keep()
   const onOnline = () => {
@@ -516,13 +525,14 @@ async function connect(user: User) {
     // Nothing waiting: no longer "offline" (the server is asked for anything newer below).
     if (!dirty) useCloud.setState({ status: idle() })
     void save()
-    refresh()
+    void refresh(true)
   }
   const onOffline = () => useCloud.setState({ status: 'offline' })
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
+  const stopReturn = onReturn((long) => void refresh(long))
 
   const flushNow = async () => {
     if (!dirty || !live()) return
@@ -539,6 +549,7 @@ async function connect(user: User) {
     window.removeEventListener('pagehide', onPageHide)
     window.removeEventListener('online', onOnline)
     window.removeEventListener('offline', onOffline)
+    stopReturn()
     clearTimeout(saveTimer)
     clearTimeout(keepTimer)
     // Taken now: once this returns, what's here may already be another account's.

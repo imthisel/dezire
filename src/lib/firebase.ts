@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app'
 import { browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth'
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore'
+import { disableNetwork, enableNetwork, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, runTransaction, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
 
 const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname)
 
@@ -73,4 +73,35 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     t = setTimeout(() => no(Object.assign(new Error('No answer from the server'), { code: 'deadline-exceeded' })), ms)
   })
   return Promise.race([p, late]).finally(() => clearTimeout(t))
+}
+
+/**
+ * A document straight from the server. Firebase's own getDocFromServer doesn't do this while the document is also being
+ * listened to: it answers with what the live connection last said, so a connection that went dead without saying so
+ * is never found out. A transaction's read is a request of its own (stopped after the read: nothing is written).
+ */
+export async function readFresh(ref: DocumentReference): Promise<DocumentSnapshot> {
+  let snap: DocumentSnapshot | undefined
+  const enough = new Error('Read')
+  await withTimeout(
+    runTransaction(ref.firestore, async (tx) => {
+      snap = await tx.get(ref)
+      throw enough
+    }),
+    10_000,
+  ).catch((e) => {
+    if (e !== enough) throw e
+  })
+  return snap!
+}
+
+let reconnecting: Promise<void> | null = null
+/** Drops the live connection and opens a new one: everything listened to picks up whatever it missed. */
+export function reconnect(): Promise<void> {
+  if (!db) return Promise.resolve()
+  return (reconnecting ??= disableNetwork(db)
+    .catch(() => {})
+    .then(() => enableNetwork(db!))
+    .catch((e) => console.error(e))
+    .finally(() => (reconnecting = null)))
 }
