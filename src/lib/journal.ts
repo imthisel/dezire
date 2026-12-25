@@ -387,22 +387,22 @@ export function streaks(months: Record<string, Record<string, Summary>>, today: 
   return { current, best }
 }
 
-/** Healthy sleep for adults: 7 to 9 hours. */
-export const GOOD_SLEEP: [number, number] = [7 * 60, 9 * 60]
+/** A good night: 7 hours or more. Sleeping long (over 9 hours) counts as good too. */
+export const GOOD_SLEEP = 7 * 60
 
 /**
  * How a week of sleep went, from each night's minutes (null: not filled in) and bedtimes (minutes from noon, -1 unknown).
- * The score (0–100) weighs the average against 8 hours, how many nights were 7–9 hours, and how steady bedtime was.
+ * The score (0–100) weighs the average against 8 hours (more is as good), how many nights were 7 hours or more, and how steady bedtime was.
  */
 export function sleepWeek(nights: (number | null)[], beds: number[]) {
   const logged = nights.filter((n): n is number => n !== null && n > 0)
   if (!logged.length) return null
   const avg = Math.round(logged.reduce((a, b) => a + b, 0) / logged.length)
-  const inRange = logged.filter((n) => n >= GOOD_SLEEP[0] && n <= GOOD_SLEEP[1]).length
+  const inRange = logged.filter((n) => n >= GOOD_SLEEP).length
   const known = beds.filter((b) => b >= 0)
   const mean = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 0
   const spread = known.length >= 2 ? Math.round(Math.sqrt(known.reduce((a, b) => a + (b - mean) ** 2, 0) / known.length)) : null
-  const avgScore = Math.max(0, 1 - Math.abs(avg - 480) / 180)
+  const avgScore = Math.max(0, 1 - Math.max(0, 480 - avg) / 180)
   const rangeScore = inRange / logged.length
   const steadyScore = spread === null ? rangeScore : Math.max(0, 1 - spread / 120)
   const score = Math.round((avgScore * 0.4 + rangeScore * 0.4 + steadyScore * 0.2) * 100)
