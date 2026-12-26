@@ -48,13 +48,13 @@ import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, startOfWeek, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hasWriting, hoursLabel, isActive, levelOf, listFilled, openItems, streaks, napMinutes, newId, nightMinutes, totalSleep, SECTIONS_MAX, type Check as CheckItem, type Day, type Section, type SectionKind, type Sleep, type Template, type Titles } from '../../lib/journal'
-import { downloadJournal, editDay, editTemplate, carriedBefore, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
+import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, openItems, streaks, napMinutes, newId, nightMinutes, totalSleep, SECTIONS_MAX, type Check as CheckItem, type Day, type Section, type SectionKind, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { downloadJournal, editDay, editTemplate, copyFromBefore, restoreJournal, templateFor, useJournal, watchDay, watchYear, type CopyPart } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
 import { Checklist } from './Checklist'
 import { Modal } from '../Modal'
-import { oneOf, useView } from '../../views'
+import { isBool, oneOf, useView } from '../../views'
 
 /** Sent on `window` to open the journal on today (the side menu's "Today"). */
 export const JOURNAL_TODAY_EVENT = 'dz-journal-today'
@@ -553,6 +553,7 @@ function SaveState() {
 function Menu() {
   const [open, setOpen] = useState(false)
   const noticeHidden = useNotice((s) => s.hidden !== null)
+  const [copyShown, showCopy] = useCopyButton()
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!open) return
@@ -568,7 +569,7 @@ function Menu() {
   }, [open])
   return (
     <div data-jr-menu className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Backup" aria-label="Journal backup" className="grid h-9 w-9 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/[0.07] hover:text-white sm:h-8 sm:w-8">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="More" aria-label="Journal options" className="grid h-9 w-9 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/[0.07] hover:text-white sm:h-8 sm:w-8">
         <MoreHorizontal className="h-4 w-4" />
       </button>
       {open && (
@@ -596,6 +597,15 @@ function Menu() {
               Show the sync notice again
             </MenuItem>
           )}
+          <MenuItem
+            icon={copyShown ? EyeOff : Eye}
+            onClick={() => {
+              setOpen(false)
+              showCopy(!copyShown)
+            }}
+          >
+            {copyShown ? 'Hide' : 'Show'} the copy buttons
+          </MenuItem>
           <input
             ref={file}
             type="file"
@@ -994,6 +1004,9 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
   },
 ]
 
+const GOAL_PARTS = ['todo', 'weekly', 'monthly'] as const
+const EXTRA_PARTS = ['extra'] as const
+
 function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: string; today: string; calendar: ReactNode; go: (k: string) => void; phone: boolean; tab: Tab; setTab: (t: Tab) => void }) {
   const entry = useJournal((s) => s.days[day])
   const tpl = useJournal((s) => templateFor(day, s))
@@ -1084,10 +1097,10 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
               <div className="mt-1">
                 <Checklist label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => ({ text: g.from(late, day), old: g.old(late, day) }) : undefined} />
               </div>
-              {g.id === 'todo' && day === today && !listFilled(d.todo) && <BringBack key={day} day={day} part="todo" onBring={(from) => edit({ todo: from.todo })} />}
             </div>
           ))}
         </div>
+        <CopyBefore key={day} day={day} parts={GOAL_PARTS} what="to-dos and goals" />
       </Card>
 
       <HabitsCard off={off('habits')} day={day} d={d} tpl={tpl} setTpl={setTpl} title={title('habits')} />
@@ -1101,7 +1114,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
         <div className="mt-4" data-write>
           <RichText key={`${day}-x`} label="Extras" value={d.extra} onChange={(extra) => edit({ extra })} placeholder="Anything you like: notes, lists… right-click (or type /) to add a table." minHeight={200} />
         </div>
-        {day === today && !hasWriting(d.extra) && <BringBack key={day} day={day} part="extra" onBring={(from) => edit({ extra: from.extra })} />}
+        <CopyBefore key={day} day={day} parts={EXTRA_PARTS} what="Extras" />
       </Card>
 
       <OwnSections day={day} d={d} tpl={tpl} setTpl={setTpl} edit={edit} phone={phone} off={off('extra')} />
@@ -1125,25 +1138,50 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
   )
 }
 
-/** Under today's empty things to do or Extras: puts back what the last day that had any would carry over. Not shown when there's nothing. */
-function BringBack({ day, part, onBring }: { day: string; part: 'todo' | 'extra'; onBring: (from: Day) => void }) {
-  const [from, setFrom] = useState<Day | null>(null)
-  useEffect(() => {
-    let on = true
-    void carriedBefore(day, part).then((x) => on && setFrom(x))
-    return () => {
-      on = false
+const useCopyButton = () => useView<boolean>('journal-copy', true, isBool)
+
+/**
+ * A quiet way to put back what didn't carry over: copies what's missing from the latest day before this one that has it.
+ * It can be hidden (on every device), and shown again from the ⋯ menu.
+ */
+function CopyBefore({ day, parts, what }: { day: string; parts: readonly CopyPart[]; what: string }) {
+  const [shown, setShown] = useCopyButton()
+  const [busy, setBusy] = useState(false)
+  if (!shown) return null
+  const quiet = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] text-zinc-600 transition hover:bg-white/[0.05] hover:text-zinc-300 focus-visible:text-zinc-300 disabled:opacity-50'
+
+  async function copy() {
+    setBusy(true)
+    try {
+      const done = await copyFromBefore(day, parts)
+      if (done) toast.action(`Copied your ${what} from ${longDate(done.from)}.`, 'Undo', done.undo)
+      else toast.notice(`Nothing to copy: no ${what} from before are missing here.`)
+    } catch (e) {
+      console.error(e)
+      toast.error('That couldn’t be copied just now. Try again in a moment.')
+    } finally {
+      setBusy(false)
     }
-  }, [day, part])
-  if (!from || (part === 'todo' && !from.todo.length)) return null
+  }
+
   return (
-    <button
-      type="button"
-      onClick={() => onBring(from)}
-      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-left text-[12px] font-medium text-zinc-300 transition hover:bg-white/[0.06]"
-    >
-      <Repeat className="h-3.5 w-3.5 shrink-0" /> {part === 'todo' ? `Bring back ${from.todo.length} unfinished from earlier` : 'Bring back your last Extras'}
-    </button>
+    <div className="mt-3 flex items-center justify-end">
+      <button type="button" onClick={copy} disabled={busy} title={`Adds any ${what} missing here from the latest day before this one. Nothing here is replaced.`} className={quiet}>
+        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Repeat className="h-3 w-3" />} Copy {what} from the day before
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setShown(false)
+          toast.action('Copy buttons hidden. Bring them back from the ⋯ menu.', 'Undo', () => setShown(true))
+        }}
+        title="Hide this button"
+        aria-label="Hide the copy buttons"
+        className={quiet}
+      >
+        <EyeOff className="h-3 w-3" />
+      </button>
+    </div>
   )
 }
 
@@ -1152,7 +1190,7 @@ const PROGRESS = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', '
 
 /**
  * Clearing a day, at the very bottom of it: a quiet link, then a dialog that says exactly what goes, with the button
- * that does it on the far side. Extras and things to do that aren't done stay, so they still carry over. An Undo follows for a few seconds. It can be used as often as you like.
+ * that does it on the far side. Extras stay, and so do to-dos and goals that aren't done, so they still carry over. An Undo follows for a few seconds. It can be used as often as you like.
  */
 function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
   const [asking, setAsking] = useState(false)
@@ -1170,13 +1208,16 @@ function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
     const before = Object.fromEntries(PROGRESS.map((k) => [k, d[k]])) as Partial<Day>
     const e = emptyDay()
     const patch = Object.fromEntries(PROGRESS.map((k) => [k, e[k]])) as Partial<Day>
-    patch.todo = openItems(d.todo)
-    // Nothing taken out of the list: left alone, so to-dos only carried over don't count as worked on.
-    const same = JSON.stringify(patch.todo) === JSON.stringify(d.todo)
-    if (same) delete patch.todo
+    let same = true
+    for (const { id } of GOALS) {
+      patch[id] = openItems(d[id])
+      // Nothing taken out of the list: left alone, so what was only carried over doesn't count as worked on.
+      if (JSON.stringify(patch[id]) === JSON.stringify(d[id])) delete patch[id]
+      else same = false
+    }
     editDay(day, patch)
     setAsking(false)
-    if (same && dayIsBlank({ ...d, todo: [], extra: '' })) toast.info(`${name === 'today' ? 'Today' : name} is already clear.`)
+    if (same && dayIsBlank({ ...d, todo: [], weekly: [], monthly: [], extra: '' })) toast.info(`${name === 'today' ? 'Today' : name} is already clear.`)
     else toast.action(`Cleared ${name}.`, 'Undo', () => editDay(day, before))
   }
 
@@ -1213,13 +1254,13 @@ function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
           <div className="space-y-3 text-sm leading-relaxed text-zinc-300">
             <p>All progress recorded for this date will be removed:</p>
             <ul className="grid gap-1 pl-1 text-[13px] text-zinc-400">
-              {['Sleep and naps', 'Journal entry', 'Grateful for', 'To-dos that are done', 'Weekly and monthly goals, including any carried over', 'Daily habit check-ins', 'Your own sections'].map((x) => (
+              {['Sleep and naps', 'Journal entry', 'Grateful for', 'To-dos, weekly and monthly goals that are done', 'Daily habit check-ins', 'Your own sections'].map((x) => (
                 <li key={x} className="flex gap-2">
                   <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-500" /> {x}
                 </li>
               ))}
             </ul>
-            <p className="text-[13px] text-zinc-300">Your Extras stay, and so do to-dos that aren’t done. Both carry over to the next day.</p>
+            <p className="text-[13px] text-zinc-300">Your Extras stay, and so do to-dos and goals that aren’t done. They carry over to the next day.</p>
             <p className="text-[13px] text-zinc-500">Your headings and list of habits stay as they are. Entries on other dates are not affected.</p>
           </div>
         </Modal>

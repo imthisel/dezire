@@ -29,8 +29,11 @@ import { localDays, localFlush, localGet, localNextFormat, localPrevDay, localPu
 import {
   DAY_FIELDS,
   DEFAULT_TEMPLATE,
+  addMissing,
+  carriedOf,
   carryFrom,
   emptyDay,
+  followDay,
   hasWriting,
   listFilled,
   parseDay,
@@ -38,6 +41,7 @@ import {
   parseSummaries,
   parseTemplate,
   summaryOf,
+  type Carried,
   type Day,
   type DayField,
   type Summary,
@@ -89,6 +93,8 @@ type Rec = Entry & {
   tried?: Partial<Record<DayField, Try[]>>
   /** Parts that replace the cloud's instead of being merged into it (a restored backup) */
   force?: DayField[]
+  /** What was carried over to it from the day before (see `followPrev`) */
+  made?: Partial<Carried>
 }
 type Try = { at: number; v: unknown }
 /** `base`: the format the change not sent yet was made from. */
@@ -138,6 +144,8 @@ const bases = new Map<string, unknown>()
 const tried = new Map<string, Try[]>()
 /** Parts that replace the cloud's version (a restored backup). */
 const forced = new Set<string>()
+/** What each day here was started from: the parts carried over from the day before it (see `followPrev`). */
+const made = new Map<string, Partial<Carried>>()
 let templateAt = 0
 /** When the format known here was changed (the cloud's time for it), and the one a change not sent yet was made from. */
 let templateSeen = 0
@@ -438,7 +446,7 @@ function keepDay(key: string) {
     if (tried.has(k)) tries[f] = tried.get(k)
     if (forced.has(k)) force.push(f)
   }
-  localPut(localDay(key), { day: e.day, exists: e.exists, edited: e.edited, dirty, base, tried: tries, force } satisfies Rec)
+  localPut(localDay(key), { day: e.day, exists: e.exists, edited: e.edited, dirty, base, tried: tries, force, made: made.get(key) } satisfies Rec)
 }
 
 /** A day from this device, put in with everything on it that the cloud doesn't have yet (together: neither is ever without the other). */
@@ -455,6 +463,7 @@ function putBack(key: string, r: Rec) {
     }
     pending.set(key, p)
   }
+  if (r.made) made.set(key, r.made)
   set((s) => ({ days: { ...s.days, [key]: toEntry(r) } }))
 }
 
@@ -499,7 +508,7 @@ async function boot(u: string) {
     if (!r.sent && !archives.has(id)) archives.set(id, { day: r.day, field: r.field, value: r.value, edited: r.edited, device: r.device, reason: r.reason })
   }
   attachTemplate()
-  void loadDay(todayKey())
+  void loadDay(todayKey()).then(() => followPrev(todayKey()))
   const ym = todayKey().slice(0, 7)
   void localGet<Record<string, Summary>>(`${u}:m:${ym}`).then((x) => {
     if (x && uid === u && !get().months[ym]) set((s) => ({ months: { ...s.months, [ym]: parseSummaries(x) } }))
@@ -530,6 +539,9 @@ function stopJournal() {
   bases.clear()
   tried.clear()
   forced.clear()
+  made.clear()
+  following.clear()
+  followedAt.clear()
   again = false
   inflight = 0
   epoch++
@@ -724,58 +736,131 @@ async function loadDay(key: string) {
       prev = e.day
     }
   if (uid !== me || get().days[key]) return
-  set((s) => ({ days: { ...s.days, [key]: { day: carryFrom(prev, prevKey, key, templateFor(key).sections), exists: false, edited: {} } } }))
-  void checkPrev(key, prevKey)
+  startFrom(key, carryFrom(prev, prevKey, key, templateFor(key).sections))
 }
 
+/** A new day, made from the one before it. */
+function startFrom(key: string, day: Day) {
+  made.set(key, carriedOf(day))
+  set((s) => ({ days: { ...s.days, [key]: { day, exists: false, edited: {} } } }))
+}
+
+/** The last day written before `key`, as this device has it. `mine`: with changes the cloud doesn't have yet. */
+async function lastHere(me: string, key: string): Promise<{ key: string; day: Day; mine: boolean } | null> {
+  const found = await localPrevDay<Rec>(me, key)
+  let best = found ? { key: found[0], day: parseDay(found[1].day), mine: Object.keys(found[1].dirty ?? {}).length > 0 } : null
+  for (const [k, e] of Object.entries(get().days))
+    if (k < key && (!best || k >= best.key) && (e.exists || pending.has(k))) best = { key: k, day: e.day, mine: Object.keys(dirtyOf(k)).length > 0 }
+  return best
+}
+
+const following = new Map<string, Promise<void>>()
+/** When each day was last brought up to date with the cloud's copy of the day before it. */
+const followedAt = new Map<string, number>()
+
 /**
- * In the background: is there a later day in the cloud than the one this new day was made from, or a newer copy of it
- * (goals ticked on another device)? Then it's made from that one instead, as long as nothing has been changed on it yet.
+ * Makes sure a day has everything the day before it carries over, whichever copy it was started from: the newest may
+ * arrive after the first thing is typed, and the day before can be written on after this one was started (or on another
+ * device). A day nothing is written on is simply made again. Today, once written on, gets what's missing put in, and
+ * what was edited, ticked or deleted on it stays that way (see followDay). Written days in the past are left as they are.
  */
-async function checkPrev(key: string, prevKey: string) {
-  if (!db || !uid || blocked) return
+function followPrev(key: string): Promise<void> {
+  const running = following.get(key)
+  if (running) return running
+  const run = follow(key)
+    .catch((e) => console.error('Journal: could not check the day before', e))
+    .finally(() => following.get(key) === run && following.delete(key))
+  following.set(key, run)
+  return run
+}
+
+const unwritten = (key: string) => !get().days[key]?.exists && !Object.keys(dirtyOf(key)).length
+
+async function follow(key: string) {
   const me = uid
-  try {
-    const q = query(collection(db, ...base(), 'journal'), where(documentId(), '<', key), orderBy(documentId(), 'desc'), limit(1))
-    const res = await getDocsFromServer(q)
-    const d = res.docs[0]
-    const e = get().days[key]
-    if (uid !== me || !d || d.id < prevKey || !e || e.exists || pending.has(key)) return
-    // The same day, with changes here the cloud doesn't have yet: this device's copy is the one to go by.
-    if (d.id === prevKey && Object.keys(dirtyOf(prevKey)).length) return
-    set((s) => ({ days: { ...s.days, [key]: { ...e, day: carryFrom(parseDay(d.data()), d.id, key, templateFor(key).sections) } } }))
-  } catch (e) {
-    if (denied(e)) block()
-  }
+  if (!me || !get().days[key] || (key !== todayKey() && !unwritten(key))) return
+  let cloud: { key: string; day: Day } | null = null
+  if (db && !blocked && navigator.onLine)
+    try {
+      const q = query(collection(db, ...base(), 'journal'), where(documentId(), '<', key), orderBy(documentId(), 'desc'), limit(1))
+      const [own, before] = await withTimeout(Promise.all([getDocFromServer(dayRef(key)), getDocsFromServer(q)]), 15_000)
+      if (uid !== me) return
+      // The day itself first: another device may have started it already.
+      if (own.exists()) take(key, own.data())
+      const d = before.docs[0]
+      if (d) cloud = { key: d.id, day: parseDay(d.data()) }
+      followedAt.set(key, Date.now())
+    } catch (e) {
+      if (uid !== me) return
+      if (denied(e)) block()
+    }
+  // The newest of the two. The same day on both: the cloud's, unless there are changes here it doesn't have yet.
+  const here = await lastHere(me, key)
+  const e = get().days[key]
+  if (uid !== me || !e) return
+  const prev = here && (!cloud || here.key > cloud.key || (here.key === cloud.key && here.mine)) ? here : cloud
+  if (!prev) return
+  const fresh = carryFrom(prev.day, prev.key, key, templateFor(key).sections)
+  if (unwritten(key)) return startFrom(key, fresh)
+  if (key !== todayKey()) return
+  const touched = touchedOf(key, e)
+  const patch = followDay(e.day, made.get(key) ?? {}, (f) => touched.has(f), prev.day, fresh, mergeHtml)
+  made.set(key, carriedOf(fresh))
+  if (Object.keys(patch).length) editDay(key, patch)
+  else keepDay(key)
 }
 
+/** The parts of a day that can be copied over by hand. */
+export type CopyPart = 'todo' | 'weekly' | 'monthly' | 'extra'
+const COPY_DAYS = 31
+
 /**
- * What would carry over to `key` from the last day (of the week before it) that had any things to do, or any Extras.
- * For a day where that part was emptied: clearing a day used to take them out too. null: no such day.
+ * Copies what's missing on a day from the latest day before it that has each part (up to a month back). It only adds:
+ * nothing on the day is replaced or removed. Gives back how it was, for Undo, or null when nothing was missing.
  */
-export async function carriedBefore(key: string, part: 'todo' | 'extra'): Promise<Day | null> {
+export async function copyFromBefore(key: string, parts: readonly CopyPart[]): Promise<{ from: string; undo: () => void } | null> {
   const me = uid
   if (!me) return null
-  const from = addDays(key, -7)
+  const start = addDays(key, -COPY_DAYS)
   const days = new Map<string, Day>()
-  const unsentHere = new Set<string>()
+  const mine = new Set<string>()
   for (const [k, r] of await localDays<Rec>(me)) {
-    if (k < from || k >= key) continue
+    if (k < start || k >= key) continue
     days.set(k, parseDay(r.day))
-    if (Object.keys(r.dirty ?? {}).length) unsentHere.add(k)
+    if (Object.keys(r.dirty ?? {}).length) mine.add(k)
   }
   // The cloud's copies are the newest, except of days with changes here it doesn't have yet.
   if (db && uid === me && !blocked && navigator.onLine)
     try {
-      const q = query(collection(db, 'users', me, 'journal'), where(documentId(), '>=', from), where(documentId(), '<', key), orderBy(documentId()))
-      for (const d of (await getDocsFromServer(q)).docs) if (!unsentHere.has(d.id)) days.set(d.id, parseDay(d.data()))
+      const q = query(collection(db, 'users', me, 'journal'), where(documentId(), '>=', start), where(documentId(), '<', key), orderBy(documentId()))
+      for (const d of (await withTimeout(getDocsFromServer(q), 10_000)).docs) if (!mine.has(d.id)) days.set(d.id, parseDay(d.data()))
     } catch {
       // What's kept on this device will do.
     }
-  if (uid !== me) return null
-  const has = (d: Day) => (part === 'todo' ? listFilled(d.todo) : hasWriting(d.extra))
-  const last = [...days.keys()].filter((k) => has(days.get(k)!)).sort().pop()
-  return last ? carryFrom(days.get(last)!, last, key) : null
+  const e = get().days[key]
+  if (uid !== me || !e) return null
+  const order = [...days.keys()].sort().reverse()
+  const patch: Partial<Day> = {}
+  let from = ''
+  for (const f of parts) {
+    const last = order.find((k) => (f === 'extra' ? hasWriting(days.get(k)!.extra) : listFilled(days.get(k)![f])))
+    if (!last) continue
+    const old = carryFrom(days.get(last)!, last, key)
+    if (f === 'extra') {
+      const next = hasWriting(e.day.extra) ? mergeHtml(undefined, e.day.extra, old.extra, true) : old.extra
+      if (next === e.day.extra) continue
+      patch.extra = next
+    } else {
+      const next = addMissing(e.day[f], old[f])
+      if (next === e.day[f]) continue
+      patch[f] = next
+    }
+    if (last > from) from = last
+  }
+  if (!from) return null
+  const before = Object.fromEntries(Object.keys(patch).map((f) => [f, e.day[f as CopyPart]])) as Partial<Day>
+  editDay(key, patch)
+  return { from, undo: () => editDay(key, before) }
 }
 
 function attachDay(key: string) {
@@ -804,7 +889,7 @@ export function watchDay(key: string): () => void {
     dayWatch.set(key, { n: 1, off: null })
     attachDay(key)
   }
-  void loadDay(key)
+  void loadDay(key).then(() => followPrev(key))
   void resolveFormat(key)
   probeNow()
   return () => {
@@ -826,7 +911,7 @@ export function watchDay(key: string): () => void {
  * The cloud's copy of a day, taken in. What's edited here and not in the cloud yet is put together with it, part by part,
  * and any part older than the one here (a copy that arrived late) is left alone.
  */
-function take(key: string, data: DocumentData) {
+function take(key: string, data: DocumentData, own = false) {
   const remote = parseDay(data)
   const theirs = parseEdited(data.edited)
   const cur = get().days[key]
@@ -848,6 +933,8 @@ function take(key: string, data: DocumentData) {
         else delete edited[f]
         continue
       }
+      // Edited on another device: what this one started the part from says nothing about what was deleted there.
+      if (!own && at > known) delete made.get(key)?.[f as keyof Carried]
       if (waiting === undefined) continue
       const r = combine(key, f, cur.day[f], remote[f], at, known, waiting)
       both ||= r.both
@@ -879,17 +966,11 @@ function combined() {
   void localFlush()
 }
 
-/** A new day on screen that nothing is written on yet: made again if the day before it has changed elsewhere meanwhile. */
-async function refreshNew() {
-  const me = uid
-  if (!me || blocked || !navigator.onLine) return
-  for (const key of [...dayWatch.keys()]) {
-    const e = get().days[key]
-    if (!e || e.exists || pending.has(key)) continue
-    const prev = await localPrevDay<Rec>(me, key)
-    if (uid !== me) return
-    await checkPrev(key, prev?.[0] ?? '')
-  }
+/** Today and the days on screen: brought up to date with the day before them, which may have changed elsewhere meanwhile. */
+function refreshNew() {
+  if (!uid || blocked || !navigator.onLine) return
+  // Coming back to the app over and over: at most once a minute.
+  for (const key of new Set([todayKey(), ...dayWatch.keys()])) if (get().days[key] && Date.now() - (followedAt.get(key) ?? 0) > 60_000) void followPrev(key)
 }
 
 const RECENT_DAYS = 31
@@ -1299,7 +1380,7 @@ function save() {
         }
       // This device now matches the cloud (parts edited here since stay, as they're still waiting).
       for (const { key, merged } of done) {
-        take(key, merged)
+        take(key, merged, true)
         const e = get().days[key]
         if (e) summarize(key, summaryOf(e.day, templateFor(key), touchedOf(key, e)))
       }

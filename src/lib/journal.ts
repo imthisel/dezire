@@ -1,4 +1,5 @@
 import { startOfWeek } from './expenses'
+import { sameData } from './merge'
 
 /**
  * The Journal: one page per day, kept in the cloud as one document per day (users/{uid}/journal/{YYYY-MM-DD}), plus one
@@ -11,7 +12,7 @@ import { startOfWeek } from './expenses'
  * - things to do, weekly goals and monthly goals that aren't done. Ticked ones are cleared the next day, once the week is
  *   over (it ends on Saturday, unless the week starts on another day in Settings), and once the month is over. What wasn't
  *   done by then stays, with a small note of when it's from (`late`), until it is. Clearing a day keeps its unfinished
- *   things to do and its Extras too, so they always reach the next day.
+ *   things to do, unfinished goals and its Extras too, so they always reach the next day.
  * - your own sections: a checklist's unfinished items stay (as to-dos do); bullet points and notes start empty, unless
  *   the section is set to carry over
  * - the format (headings, subheadings, the list of daily habits, your own sections) is shared, so every day from today on follows the newest one.
@@ -134,6 +135,72 @@ export function carryFrom(prev: Day | null, prevKey: string, key: string, sectio
     monthly: sameMonth ? structuredClone(prev.monthly) : closeList(prev.monthly, prevKey),
     extra: prev.extra,
   }
+}
+
+/** The parts of a day that come from the one before it. */
+export const CARRIED = ['todo', 'weekly', 'monthly', 'extra', 'custom'] as const satisfies readonly (keyof Day)[]
+export type Carried = Pick<Day, (typeof CARRIED)[number]>
+export const carriedOf = (d: Day): Carried => ({ todo: d.todo, weekly: d.weekly, monthly: d.monthly, extra: d.extra, custom: d.custom })
+type MergeText = (base: string | undefined, mine: string, theirs: string) => string
+
+/**
+ * A carried list, brought up to date with the day before it. `base`: what it was started from, `prev`: the list on the day
+ * before now, `fresh`: what that carries over. Added there: added here. Changed or ticked there: the same here, if it
+ * wasn't touched here. Never undone: what was edited, ticked or deleted here. Nothing goes away unless it was ticked.
+ */
+export function followList(cur: Check[], base: Check[], prev: Check[], fresh: Check[]): Check[] {
+  const [was, now, before, here] = [base, fresh, prev, cur].map((l) => new Map(l.map((c) => [c.id, c])))
+  const out: Check[] = []
+  for (const c of cur) {
+    const untouched = was.has(c.id) && sameData(was.get(c.id), c)
+    if (untouched && now.has(c.id)) out.push(now.get(c.id)!)
+    else if (!(untouched && before.get(c.id)?.done)) out.push(c)
+  }
+  return [...out, ...fresh.filter((c) => !here.has(c.id) && !was.has(c.id))]
+}
+
+/** Same for carried writing. It's never emptied from the day before. */
+function followText(cur: string, base: string, fresh: string, merge: MergeText): string {
+  if (cur === fresh || base === fresh || !hasWriting(fresh)) return cur
+  return cur === base ? fresh : merge(base, cur, fresh)
+}
+
+/**
+ * What changes on a day already started, so it has everything the day before it (`prev`) carries over: that day may have
+ * been written on since, or its newest copy may have arrived late. `made`: what the day was started from, as far as this
+ * device knows. `touched`: a part was edited on the day itself (one that wasn't is still just what it was started from).
+ */
+export function followDay(cur: Day, made: Partial<Carried>, touched: (f: keyof Carried) => boolean, prev: Day, fresh: Day, merge: MergeText): Partial<Carried> {
+  const base = <K extends keyof Carried>(f: K): Carried[K] | undefined => (touched(f) ? made[f] : cur[f])
+  const out: Partial<Carried> = {}
+  for (const f of ['todo', 'weekly', 'monthly'] as const) {
+    const b = base(f)
+    if (b) out[f] = followList(cur[f], b, prev[f], fresh[f])
+  }
+  const extra = base('extra')
+  if (extra !== undefined) out.extra = followText(cur.extra, extra, fresh.extra, merge)
+  const own = base('custom')
+  if (own) {
+    const custom = { ...cur.custom }
+    for (const [id, f] of Object.entries(fresh.custom)) {
+      const [c, b, p] = [cur.custom[id], own[id], prev.custom[id]]
+      if (Array.isArray(f)) custom[id] = followList(Array.isArray(c) ? c : [], Array.isArray(b) ? b : [], Array.isArray(p) ? p : [], f)
+      else custom[id] = followText(typeof c === 'string' ? c : '', typeof b === 'string' ? b : '', f, merge)
+    }
+    out.custom = custom
+  }
+  for (const f of CARRIED) if (f in out && sameData(out[f], cur[f])) delete out[f]
+  return out
+}
+
+/** A list with what's missing from it added at the end (nothing twice: not by id, nor the same words). */
+export function addMissing(cur: Check[], from: Check[]): Check[] {
+  const kept = cur.filter((c) => c.text.trim() || c.sub.length)
+  const word = (c: Check) => c.text.trim().toLowerCase()
+  const ids = new Set(kept.flatMap((c) => [c.id, ...c.sub.map((s) => s.id)]))
+  const words = new Set(kept.map(word).filter(Boolean))
+  const add = from.filter((c) => !ids.has(c.id) && !words.has(word(c)))
+  return add.length ? [...kept, ...add] : cur
 }
 
 // ---- Reading saved data (from the cloud, a draft or a backup): anything odd is cleaned up, never trusted ----
