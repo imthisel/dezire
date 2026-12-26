@@ -10,7 +10,8 @@ import { startOfWeek } from './expenses'
  * - Extras, as they were on the last day written
  * - things to do, weekly goals and monthly goals that aren't done. Ticked ones are cleared the next day, once the week is
  *   over (it ends on Saturday, unless the week starts on another day in Settings), and once the month is over. What wasn't
- *   done by then stays, with a small note of when it's from (`late`), until it is.
+ *   done by then stays, with a small note of when it's from (`late`), until it is. Clearing a day keeps its unfinished
+ *   things to do too, so they always reach the next day.
  * - your own sections: a checklist's unfinished items stay (as to-dos do); bullet points and notes start empty, unless
  *   the section is set to carry over
  * - the format (headings, subheadings, the list of daily habits, your own sections) is shared, so every day from today on follows the newest one.
@@ -105,11 +106,12 @@ export const emptyDay = (): Day => ({
 
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
-/** A list once its day, week or month is over: ticked items (and empty ones) are gone, the rest are marked late. */
-const closeList = (list: Check[], lastDay: string): Check[] =>
-  list
-    .filter((c) => !c.done && (c.text.trim() || c.sub.length))
-    .map((c) => ({ ...c, sub: c.sub.filter((s) => !s.done && s.text.trim()).map((s) => ({ ...s })), late: c.late ?? lastDay }))
+/** What isn't done yet in a list: ticked items (and empty ones) are gone. */
+export const openItems = (list: Check[]): Check[] =>
+  list.filter((c) => !c.done && (c.text.trim() || c.sub.length)).map((c) => ({ ...c, sub: c.sub.filter((s) => !s.done && s.text.trim()).map((s) => ({ ...s })) }))
+
+/** A list once its day, week or month is over: what isn't done stays, marked late. */
+const closeList = (list: Check[], lastDay: string): Check[] => openItems(list).map((c) => ({ ...c, late: c.late ?? lastDay }))
 
 /** The new day `key`, carrying over what stays from `prev`, the last day written before it (`prevKey`). */
 export function carryFrom(prev: Day | null, prevKey: string, key: string, sections: Section[] = []): Day {
@@ -310,7 +312,7 @@ const PARTS: Record<DayField, string> = {
 }
 export const PART_COUNT = new Set(Object.values(PARTS)).size
 
-const listFilled = (list: Check[]) => list.some((c) => c.text.trim() || c.sub.some((s) => s.text.trim()))
+export const listFilled = (list: Check[]) => list.some((c) => c.text.trim() || c.sub.some((s) => s.text.trim()))
 /** Whether a part of the day has anything in it now. A part that was edited but is empty again (cleared) isn't progress. */
 const FILLED: Record<string, (d: Day) => boolean> = {
   sleep: (d) => !!(d.sleep.bed || d.sleep.wake || d.sleep.naps.length),

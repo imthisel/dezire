@@ -23,7 +23,7 @@ import { merge3 } from './lib/merge'
 import { mergeHtml } from './lib/mergeText'
 import { onBeforeSignOut, onServerBack, useCloud } from './cloud'
 import { setBeforeUpdate } from './appUpdate'
-import { todayKey } from './lib/expenses'
+import { addDays, todayKey } from './lib/expenses'
 import { toast } from './toast'
 import { localDays, localFlush, localGet, localNextFormat, localPrevDay, localPut, localScan, queued } from './lib/journalLocal'
 import {
@@ -31,6 +31,7 @@ import {
   DEFAULT_TEMPLATE,
   carryFrom,
   emptyDay,
+  listFilled,
   parseDay,
   parseField,
   parseSummaries,
@@ -745,6 +746,34 @@ async function checkPrev(key: string, prevKey: string) {
   } catch (e) {
     if (denied(e)) block()
   }
+}
+
+/**
+ * The unfinished things to do from the last day (of the week before `key`) that had any, as they'd carry over to `key`.
+ * For a day whose list was emptied: clearing a day used to take them out too.
+ */
+export async function openTodosBefore(key: string): Promise<Day['todo']> {
+  const me = uid
+  if (!me) return []
+  const from = addDays(key, -7)
+  const days = new Map<string, Day>()
+  const unsentHere = new Set<string>()
+  for (const [k, r] of await localDays<Rec>(me)) {
+    if (k < from || k >= key) continue
+    days.set(k, parseDay(r.day))
+    if (Object.keys(r.dirty ?? {}).length) unsentHere.add(k)
+  }
+  // The cloud's copies are the newest, except of days with changes here it doesn't have yet.
+  if (db && uid === me && !blocked && navigator.onLine)
+    try {
+      const q = query(collection(db, 'users', me, 'journal'), where(documentId(), '>=', from), where(documentId(), '<', key), orderBy(documentId()))
+      for (const d of (await getDocsFromServer(q)).docs) if (!unsentHere.has(d.id)) days.set(d.id, parseDay(d.data()))
+    } catch {
+      // What's kept on this device will do.
+    }
+  if (uid !== me) return []
+  const last = [...days.keys()].filter((k) => listFilled(days.get(k)!.todo)).sort().pop()
+  return last ? carryFrom(days.get(last)!, last, key).todo : []
 }
 
 function attachDay(key: string) {

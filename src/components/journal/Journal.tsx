@@ -48,8 +48,8 @@ import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, startOfWeek, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, streaks, napMinutes, newId, nightMinutes, totalSleep, SECTIONS_MAX, type Check as CheckItem, type Day, type Section, type SectionKind, type Sleep, type Template, type Titles } from '../../lib/journal'
-import { downloadJournal, editDay, editTemplate, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
+import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, listFilled, openItems, streaks, napMinutes, newId, nightMinutes, totalSleep, SECTIONS_MAX, type Check as CheckItem, type Day, type Section, type SectionKind, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { downloadJournal, editDay, editTemplate, openTodosBefore, restoreJournal, templateFor, useJournal, watchDay, watchYear } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
 import { Checklist } from './Checklist'
@@ -1084,6 +1084,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
               <div className="mt-1">
                 <Checklist label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => ({ text: g.from(late, day), old: g.old(late, day) }) : undefined} />
               </div>
+              {g.id === 'todo' && day === today && !listFilled(d.todo) && <BringBack key={day} day={day} onBring={(todo) => edit({ todo })} />}
             </div>
           ))}
         </div>
@@ -1123,12 +1124,34 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
   )
 }
 
+/** Under today's empty things to do: puts back what wasn't done on the last day that had any. Not shown when there's nothing. */
+function BringBack({ day, onBring }: { day: string; onBring: (todo: CheckItem[]) => void }) {
+  const [items, setItems] = useState<CheckItem[]>([])
+  useEffect(() => {
+    let on = true
+    void openTodosBefore(day).then((x) => on && setItems(x))
+    return () => {
+      on = false
+    }
+  }, [day])
+  if (!items.length) return null
+  return (
+    <button
+      type="button"
+      onClick={() => onBring(items)}
+      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-left text-[12px] font-medium text-zinc-300 transition hover:bg-white/[0.06]"
+    >
+      <Repeat className="h-3.5 w-3.5 shrink-0" /> Bring back {items.length} unfinished from earlier
+    </button>
+  )
+}
+
 /** Everything that can be written or ticked on a day (not its headings or the list of habits, which are its format). */
 const PROGRESS = ['sleep', 'journal', 'typedAt', 'grateful', 'todo', 'weekly', 'monthly', 'habitsDone', 'extra', 'custom'] as const satisfies readonly (keyof Day)[]
 
 /**
  * Clearing a day, at the very bottom of it: a quiet link, then a dialog that says exactly what goes, with the button
- * that does it on the far side. An Undo follows for a few seconds. It can be used as often as you like.
+ * that does it on the far side. Things to do that aren't done stay, so they still carry over. An Undo follows for a few seconds. It can be used as often as you like.
  */
 function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
   const [asking, setAsking] = useState(false)
@@ -1145,9 +1168,14 @@ function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
   function clear() {
     const before = Object.fromEntries(PROGRESS.map((k) => [k, d[k]])) as Partial<Day>
     const e = emptyDay()
-    editDay(day, Object.fromEntries(PROGRESS.map((k) => [k, e[k]])) as Partial<Day>)
+    const patch = Object.fromEntries(PROGRESS.map((k) => [k, e[k]])) as Partial<Day>
+    patch.todo = openItems(d.todo)
+    // Nothing taken out of the list: left alone, so to-dos only carried over don't count as worked on.
+    const same = JSON.stringify(patch.todo) === JSON.stringify(d.todo)
+    if (same) delete patch.todo
+    editDay(day, patch)
     setAsking(false)
-    if (blank) toast.info(`${name === 'today' ? 'Today' : name} is already clear.`)
+    if (same && dayIsBlank({ ...d, todo: [] })) toast.info(`${name === 'today' ? 'Today' : name} is already clear.`)
     else toast.action(`Cleared ${name}.`, 'Undo', () => editDay(day, before))
   }
 
@@ -1184,12 +1212,13 @@ function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
           <div className="space-y-3 text-sm leading-relaxed text-zinc-300">
             <p>All progress recorded for this date will be removed:</p>
             <ul className="grid gap-1 pl-1 text-[13px] text-zinc-400">
-              {['Sleep and naps', 'Journal entry', 'Grateful for', 'To-dos, weekly and monthly goals, including any carried over', 'Daily habit check-ins', 'Extras', 'Your own sections'].map((x) => (
+              {['Sleep and naps', 'Journal entry', 'Grateful for', 'To-dos that are done', 'Weekly and monthly goals, including any carried over', 'Daily habit check-ins', 'Extras', 'Your own sections'].map((x) => (
                 <li key={x} className="flex gap-2">
                   <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-500" /> {x}
                 </li>
               ))}
             </ul>
+            <p className="text-[13px] text-zinc-300">To-dos that aren’t done stay, and carry over to the next day until they are.</p>
             <p className="text-[13px] text-zinc-500">Your headings and list of habits stay as they are. Entries on other dates are not affected.</p>
           </div>
         </Modal>
