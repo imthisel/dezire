@@ -762,12 +762,13 @@ function Footer() {
   const link = 'transition hover:text-white'
   const cols: { title: string; links: [string, string][] }[] = [
     { title: 'Product', links: [['Try it now', '#try'], ['How it works', '#how'], ['Download', '#download'], ['Pricing', '#pricing']] },
+    { title: 'Guides', links: [['Dream life cost', '/guides/dream-life-cost'], ['Monthly savings', '/guides/save-each-month-for-a-goal'], ['Vision board to plan', '/guides/vision-board-to-plan']] },
     { title: 'Trust', links: [['Security', '#security'], ['Privacy Policy', '/privacy'], ['Terms', '/terms'], ['Refunds', '/refunds']] },
     { title: 'Support', links: [['Questions', '#faq'], ['Contact us', 'contact']] },
   ]
   return (
     <footer className="border-t border-white/[0.06] px-5 pb-10 pt-16 text-sm text-zinc-400 sm:px-8">
-      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-[1.4fr_repeat(3,1fr)] md:gap-12">
+      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-[1.4fr_repeat(4,1fr)] md:gap-12">
         <div className="col-span-2 md:col-span-1">
           <span className="flex items-center gap-2.5">
             <Logo size="h-8 w-8" /> <span className="text-base font-semibold text-zinc-100">Dizayr</span>

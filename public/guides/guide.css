@@ -1,0 +1,21 @@
+/* The guide pages (/guides/…): plain pages, no scripts, so every search engine can read them. */
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body { margin: 0; background: #07080c; color: #d4d4d8; font: 17px/1.7 Inter, system-ui, sans-serif; }
+a { color: #8fb6ff; }
+header, main, footer { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem; }
+header { display: flex; align-items: center; justify-content: space-between; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+.brand { display: flex; align-items: center; gap: 0.6rem; color: #fff; font-weight: 600; text-decoration: none; }
+h1 { margin: 2rem 0 1rem; color: #fff; font-size: clamp(2rem, 6vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; }
+h2 { margin: 2.5rem 0 0.5rem; color: #fff; font-size: 1.45rem; line-height: 1.25; letter-spacing: -0.02em; }
+li { margin: 0.35rem 0; }
+.scroll { overflow-x: auto; }
+table { width: 100%; margin: 1rem 0; border-collapse: collapse; font-size: 0.95rem; }
+th, td { padding: 0.6rem 0.75rem; border-bottom: 1px solid #ffffff1a; text-align: left; }
+th { color: #fff; }
+td:not(:first-child), th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.math { padding: 0.9rem 1.1rem; border: 1px solid #ffffff1a; border-radius: 0.8rem; background: #ffffff08; color: #fff; }
+.cta { margin: 3rem 0; padding: 1.5rem; border: 1px solid #8fb6ff40; border-radius: 1.2rem; background: #3a6df01a; }
+.cta h2 { margin-top: 0; }
+.button { display: inline-block; padding: 0.65rem 1.2rem; border-radius: 0.8rem; background: #3a6df0; color: #fff; font-weight: 600; text-decoration: none; }
+footer { margin-top: 3rem; padding-top: 1.5rem; padding-bottom: 3rem; border-top: 1px solid #ffffff1a; color: #a1a1aa; font-size: 0.9rem; }

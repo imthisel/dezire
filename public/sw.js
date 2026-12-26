@@ -120,7 +120,9 @@ async function page(req) {
     if (saved) return saved
   }
   const network = fetch(req).then((res) => {
-    if (res.ok) saveShell(res.clone()).catch(() => {})
+    // The legal pages are the app's page with their own title: the one kept for offline is always the home page.
+    const legal = /^\/(terms|privacy|refunds)\/?$/.test(new URL(req.url).pathname)
+    if (res.ok) saveShell(legal ? undefined : res.clone()).catch(() => {})
     return res
   })
   const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_WAIT))

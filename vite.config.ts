@@ -30,8 +30,43 @@ const versionFile = (): Plugin => ({
   },
 })
 
+/**
+ * /terms, /privacy and /refunds are the app's page with their own title, description and address, so search engines
+ * don't take them for copies of the home page (Cloudflare serves terms.html at /terms).
+ */
+const LEGAL_HEADS = {
+  terms: ['Terms of Service', 'The terms for using Dizayr: accounts, the free trial, subscriptions, Lifetime access and cancelling.'],
+  privacy: ['Privacy Policy', 'What Dizayr keeps about you, where it is stored, who can see it, and how to download or delete it.'],
+  refunds: ['Refund Policy', 'How refunds work at Dizayr: a 14-day money-back guarantee, and how to ask for one.'],
+} as const
+
+const legalPages = (): Plugin => ({
+  name: 'legal-pages',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const index = bundle['index.html']
+    if (index?.type !== 'asset') throw new Error('legal-pages: no index.html in the build')
+    const html = String(index.source)
+    for (const [path, [title, text]] of Object.entries(LEGAL_HEADS)) {
+      let page = html
+      const swap = (from: RegExp, to: string) => {
+        if (!from.test(page)) throw new Error(`legal-pages: ${from} isn't in index.html any more`)
+        page = page.replace(from, to)
+      }
+      swap(/<title>[^<]*<\/title>/, `<title>${title} · Dizayr</title>`)
+      swap(/(<meta name="description" content=")[^"]*/, `$1${text}`)
+      swap(/(<link rel="canonical" href=")[^"]*/, `$1https://dizayr.com/${path}`)
+      swap(/(<meta property="og:url" content=")[^"]*/, `$1https://dizayr.com/${path}`)
+      swap(/(<meta property="og:title" content=")[^"]*/, `$1${title} · Dizayr`)
+      swap(/(<meta property="og:description" content=")[^"]*/, `$1${text}`)
+      this.emitFile({ type: 'asset', fileName: `${path}.html`, source: page })
+    }
+  },
+})
+
 export default defineConfig(({ command }) => ({
-  plugins: [react(), tailwindcss(), versionFile()],
+  plugins: [react(), tailwindcss(), versionFile(), legalPages()],
   define: {
     __APP_VERSION__: JSON.stringify(command === 'build' ? version : 'dev'),
     __APP_BUILT__: JSON.stringify(builtAt),
