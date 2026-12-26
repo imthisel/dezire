@@ -31,6 +31,7 @@ import {
   DEFAULT_TEMPLATE,
   carryFrom,
   emptyDay,
+  hasWriting,
   listFilled,
   parseDay,
   parseField,
@@ -749,12 +750,12 @@ async function checkPrev(key: string, prevKey: string) {
 }
 
 /**
- * The unfinished things to do from the last day (of the week before `key`) that had any, as they'd carry over to `key`.
- * For a day whose list was emptied: clearing a day used to take them out too.
+ * What would carry over to `key` from the last day (of the week before it) that had any things to do, or any Extras.
+ * For a day where that part was emptied: clearing a day used to take them out too. null: no such day.
  */
-export async function openTodosBefore(key: string): Promise<Day['todo']> {
+export async function carriedBefore(key: string, part: 'todo' | 'extra'): Promise<Day | null> {
   const me = uid
-  if (!me) return []
+  if (!me) return null
   const from = addDays(key, -7)
   const days = new Map<string, Day>()
   const unsentHere = new Set<string>()
@@ -771,9 +772,10 @@ export async function openTodosBefore(key: string): Promise<Day['todo']> {
     } catch {
       // What's kept on this device will do.
     }
-  if (uid !== me) return []
-  const last = [...days.keys()].filter((k) => listFilled(days.get(k)!.todo)).sort().pop()
-  return last ? carryFrom(days.get(last)!, last, key).todo : []
+  if (uid !== me) return null
+  const has = (d: Day) => (part === 'todo' ? listFilled(d.todo) : hasWriting(d.extra))
+  const last = [...days.keys()].filter((k) => has(days.get(k)!)).sort().pop()
+  return last ? carryFrom(days.get(last)!, last, key) : null
 }
 
 function attachDay(key: string) {

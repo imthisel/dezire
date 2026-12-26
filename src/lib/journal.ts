@@ -11,7 +11,7 @@ import { startOfWeek } from './expenses'
  * - things to do, weekly goals and monthly goals that aren't done. Ticked ones are cleared the next day, once the week is
  *   over (it ends on Saturday, unless the week starts on another day in Settings), and once the month is over. What wasn't
  *   done by then stays, with a small note of when it's from (`late`), until it is. Clearing a day keeps its unfinished
- *   things to do too, so they always reach the next day.
+ *   things to do and its Extras too, so they always reach the next day.
  * - your own sections: a checklist's unfinished items stay (as to-dos do); bullet points and notes start empty, unless
  *   the section is set to carry over
  * - the format (headings, subheadings, the list of daily habits, your own sections) is shared, so every day from today on follows the newest one.
