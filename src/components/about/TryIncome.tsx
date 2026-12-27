@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { create } from 'zustand'
+import { create } from '../../lib/createStore'
 import type { IncomeSource, PlanStep } from '../../lib/types'
 import { IncomePlanView, type IncomeApi, type IncomeData } from '../MoneyPlan'
 import { Toolbar, compute, money, moneyShort } from './TryOverview'

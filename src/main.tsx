@@ -9,6 +9,7 @@ import { startHistory } from './history'
 import { startViews } from './views'
 import { isGoogleReturn } from './googleRedirect'
 import { SigningIn } from './components/SigningIn'
+import { AppBoundary } from './components/ErrorBoundary'
 
 /** The admin page (/admin) is its own small app, downloaded only by whoever opens it. */
 const isAdmin = /^\/admin(\/|$)/.test(location.pathname)
@@ -18,30 +19,41 @@ const isSignInReturn = isGoogleReturn()
 
 if (!movingHome) start()
 
+/** Runs a start-up step; if it breaks, the app still opens without it. */
+function step(fn: () => void) {
+  try {
+    fn()
+  } catch (e) {
+    console.error('Start-up step failed', e)
+  }
+}
+
 function start() {
   // A file of an old version gone from the site after a deploy: reload into the new version instead of breaking.
-  recoverFromMissingFiles()
+  step(recoverFromMissingFiles)
 
   // Installing as an app, and offering updates whenever a new version is pushed.
-  if (!isAdmin && !isSignInReturn) startApp()
+  if (!isAdmin && !isSignInReturn) step(startApp)
 
   // Ctrl+Z / Ctrl+Shift+Z for any change to your plan.
-  if (!isAdmin && !isSignInReturn) startHistory()
+  if (!isAdmin && !isSignInReturn) step(startHistory)
 
   // Settings and the choices pages remember, kept with the account so every device shows the same.
-  if (!isAdmin && !isSignInReturn) startViews()
+  if (!isAdmin && !isSignInReturn) step(startViews)
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      {isSignInReturn ? (
-        <SigningIn />
-      ) : isAdmin ? (
-        <Suspense fallback={null}>
-          <AdminApp />
-        </Suspense>
-      ) : (
-        <App />
-      )}
+      <AppBoundary>
+        {isSignInReturn ? (
+          <SigningIn />
+        ) : isAdmin ? (
+          <Suspense fallback={null}>
+            <AdminApp />
+          </Suspense>
+        ) : (
+          <App />
+        )}
+      </AppBoundary>
     </StrictMode>,
   )
 

@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create } from './createStore'
 
 /*
  * How the School page shows its tasks: as a board, a list or a calendar. Kept here (not inside the page) so the sidebar

@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create } from '../lib/createStore'
 
 /** The admin page's own small router: /admin, /admin/users, /admin/users/<uid>, /admin/users/<uid>/planner, /admin/activity. */
 const here = () => location.pathname.replace(/\/$/, '') || '/admin'

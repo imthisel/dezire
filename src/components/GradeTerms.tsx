@@ -42,7 +42,7 @@ const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
 /** The term switcher under the Grades title. It only shows once there's more than one term. */
 export function TermBar({ onManage }: { onManage: () => void }) {
-  const terms = useStore((s) => termsOf(s.school))
+  const terms = termsOf(useStore((s) => s.school))
   const [term, setTerm] = useTerm()
   if (terms.length < 2) return null
   return (

@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create } from './lib/createStore'
 import { doc, onSnapshot, serverTimestamp, setDoc, type Timestamp } from 'firebase/firestore'
 import type { User } from 'firebase/auth'
 import { auth, db } from './lib/firebase'

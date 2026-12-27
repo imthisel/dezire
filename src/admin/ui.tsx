@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { DialogBoundary } from '../components/ErrorBoundary'
 import { Check, Copy, Loader2, X, type LucideIcon } from 'lucide-react'
 import { GROUP, MEMBERSHIP_LABEL, groupOf, membershipOf } from './data'
 import type { Sub } from './api'
@@ -156,7 +157,9 @@ export function Dialog({ title, children, onClose, footer, width = 'max-w-md' }:
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="px-6 py-4 text-sm text-zinc-300">{children}</div>
+        <div className="px-6 py-4 text-sm text-zinc-300">
+          <DialogBoundary>{children}</DialogBoundary>
+        </div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-white/[0.06] bg-black/20 px-6 py-4">{footer}</div>}
       </div>
     </div>,

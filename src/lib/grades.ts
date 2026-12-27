@@ -368,8 +368,11 @@ export const TEMPLATES: { id: string; label: string; parts: { name: string; weig
 export const MAIN_TERM = 'main'
 const FIRST_TERM: GradeTerm = { id: MAIN_TERM, name: 'Term 1', createdAt: 0 }
 
+/** One and the same list every time: a new one on each call would redraw whatever shows it forever. */
+const ONE_TERM: GradeTerm[] = [FIRST_TERM]
+
 /** The terms, in order (just the first one until another is added). */
-export const termsOf = (s: School): GradeTerm[] => (s.terms?.length ? s.terms : [FIRST_TERM])
+export const termsOf = (s: School): GradeTerm[] => (s.terms?.length ? s.terms : ONE_TERM)
 export const termOf = (x: { term?: string }) => x.term ?? MAIN_TERM
 /** The term `id`, or the first one when it's gone (deleted on another device). */
 export const pickTerm = (s: School, id: string) => termsOf(s).find((t) => t.id === id) ?? termsOf(s)[0]

@@ -13,6 +13,7 @@ import { Activity } from './Activity'
 import { Preview } from './Preview'
 import { Inbox, loadInbox, useInboxCount } from './Inbox'
 import { go, useRoute } from './router'
+import { PageBoundary } from '../components/ErrorBoundary'
 
 /*
  * Viewing someone's planner loads their data into the app's own store. Point its saving at nothing first, so nothing
@@ -250,11 +251,13 @@ function Signed() {
   if (route.page === 'planner') return <Preview uid={route.uid} />
   return (
     <Shell route={route}>
-      {route.page === 'overview' && <Overview />}
-      {route.page === 'users' && <Users />}
-      {route.page === 'activity' && <Activity />}
-      {route.page === 'inbox' && <Inbox id={route.id} />}
-      {route.page === 'user' && <UserPage key={route.uid} uid={route.uid} />}
+      <PageBoundary name={`admin: ${route.page}`} resetKey={path}>
+        {route.page === 'overview' && <Overview />}
+        {route.page === 'users' && <Users />}
+        {route.page === 'activity' && <Activity />}
+        {route.page === 'inbox' && <Inbox id={route.id} />}
+        {route.page === 'user' && <UserPage key={route.uid} uid={route.uid} />}
+      </PageBoundary>
     </Shell>
   )
 }

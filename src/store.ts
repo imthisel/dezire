@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { create } from 'zustand'
+import { create } from './lib/createStore'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
 import type { Category, Expense, ExpenseBook, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale, VehicleType } from './lib/types'
 import {

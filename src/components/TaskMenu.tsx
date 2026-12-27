@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { create } from 'zustand'
+import { create } from '../lib/createStore'
 import { ArrowLeftRight, Check, Copy, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useStore } from '../store'
 import { dayLabel } from '../lib/expenses'

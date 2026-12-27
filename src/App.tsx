@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useEffect, useMemo } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, type ReactNode } from 'react'
 import { inNeedsMode, useStore, type View } from './store'
 import { Header } from './components/Header'
 import { Dashboard } from './components/Dashboard'
@@ -44,19 +44,39 @@ import { startSettingsNav } from './settingsNav'
 import { Settings } from './components/settings/Settings'
 import { Help } from './components/Help'
 import { Journal } from './components/journal/Journal'
+import { CloseOnFail, ErrorBoundary, PageBoundary } from './components/ErrorBoundary'
+import { toast } from './toast'
 
 export default function App() {
   return (
     <>
       <AuthGate>
         <Planner />
-        <BackgroundJobs />
+        <ErrorBoundary name="background jobs">
+          <BackgroundJobs />
+        </ErrorBoundary>
       </AuthGate>
       {/* Everywhere, signed in or not (the About page too) */}
-      <Toasts />
-      <UpdateBanner />
-      <InstallGuide />
+      <ErrorBoundary name="messages">
+        <Toasts />
+      </ErrorBoundary>
+      <ErrorBoundary name="update banner">
+        <UpdateBanner />
+      </ErrorBoundary>
+      <ErrorBoundary name="install guide">
+        <InstallGuide />
+      </ErrorBoundary>
     </>
+  )
+}
+
+/** A piece of the frame around the page: if it breaks, only it goes, and it's tried again on the next page. */
+function Part({ name, children }: { name: string; children: ReactNode }) {
+  const view = useStore((s) => s.view)
+  return (
+    <ErrorBoundary name={name} resetKey={view}>
+      {children}
+    </ErrorBoundary>
   )
 }
 
@@ -79,25 +99,45 @@ export function Planner() {
         <div className={`absolute -top-32 right-0 h-[360px] w-[480px] rounded-full blur-[120px] ${needs ? 'bg-teal-400/15' : 'bg-emerald-500/10'}`} />
       </div>
 
-      <SidebarM />
+      <Part name="side menu">
+        <SidebarM />
+      </Part>
 
       <div className={`relative transition-[padding] duration-200 ease-out ${sidebar ? 'lg:pl-64' : ''}`}>
-        <TrialBanner />
-        <HeaderM />
+        <Part name="trial banner">
+          <TrialBanner />
+        </Part>
+        <Part name="header">
+          <HeaderM />
+        </Part>
         <Pages />
         <footer className="px-4 pb-28 text-center text-xs text-zinc-600 sm:pb-[calc(2.5rem+var(--dock,0rem))]">
           Saved automatically to your Google account{!hideBackup && ' · use Export for an offline backup'}
         </footer>
       </div>
 
-      <MobileNavM />
-      <DeskDockM />
-      <ClipboardBar />
-      <SelectionBar />
-      <ZoomHud />
-      <DayLookup />
+      <Part name="tab bar">
+        <MobileNavM />
+      </Part>
+      <Part name="dock">
+        <DeskDockM />
+      </Part>
+      <Part name="clipboard bar">
+        <ClipboardBar />
+      </Part>
+      <Part name="selection bar">
+        <SelectionBar />
+      </Part>
+      <Part name="zoom">
+        <ZoomHud />
+      </Part>
+      <Part name="day lookup">
+        <DayLookup />
+      </Part>
       <Modals />
-      <PlansModal />
+      <Part name="plans">
+        <PlansModal />
+      </Part>
     </div>
   )
 }
@@ -149,7 +189,7 @@ const Pages = memo(function Pages() {
       className={`mx-auto max-w-[1440px] px-4 pb-16 transition-opacity duration-150 sm:px-6 sm:pb-32 lg:px-8 ${view !== shown ? 'opacity-50' : ''}`}
     >
       <div key={`${shown}-${needs}-${years}`} className="animate-page space-y-6 sm:space-y-8">
-        {content}
+        <PageBoundary name={`page: ${shown}`}>{content}</PageBoundary>
       </div>
     </main>
   )
@@ -165,8 +205,12 @@ function Modals() {
   const modal = useStore((s) => s.modal)
   if (!modal) return null
   const close = useStore.getState().closeModal
+  const failed = () => {
+    close()
+    toast.error('That window couldn’t open. Try again, or reload Dizayr.')
+  }
   return (
-    <>
+    <ErrorBoundary name={`dialog: ${modal.type}`} resetKey={modal} fallback={() => <CloseOnFail onFail={failed} />}>
       {modal.type === 'item' && <ItemModal key={`${modal.key}-${modal.editId ?? 'new'}`} monthKey={modal.key} editId={modal.editId} />}
       {modal.type === 'move' && <MoveDialog key={modal.id} monthKey={modal.key} id={modal.id} group={modal.group} startCopy={modal.copy} />}
       {modal.type === 'expense' && <ExpenseModal key={modal.editId ?? `new-${modal.date ?? ''}`} editId={modal.editId} date={modal.date} />}
@@ -182,6 +226,6 @@ function Modals() {
       {modal.type === 'goal' && (
         <GoalModal key={`${modal.year}-${modal.editId ?? modal.area ?? 'new'}`} year={modal.year} editId={modal.editId} area={modal.area} lifeId={modal.lifeId} />
       )}
-    </>
+    </ErrorBoundary>
   )
 }

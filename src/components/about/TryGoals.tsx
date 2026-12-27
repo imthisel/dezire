@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { create } from 'zustand'
+import { create } from '../../lib/createStore'
 import { DEFAULT_GOAL_AREAS } from '../../lib/meta'
 import type { Goal, GoalArea, LifeGoal } from '../../lib/types'
 import { MAX_GOAL_NOTE } from '../../store'

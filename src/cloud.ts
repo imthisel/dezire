@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create } from './lib/createStore'
 import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth'
 import { doc, getDoc, getDocFromCache, getDocFromServer, onSnapshot, runTransaction, serverTimestamp, type DocumentData, type DocumentReference } from 'firebase/firestore'
 import { auth, db, googleProvider, popupResolver, readFresh, reconnect, withTimeout } from './lib/firebase'

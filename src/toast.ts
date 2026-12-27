@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create } from './lib/createStore'
 import type { Result } from './lib/types'
 import { latestStep, undoStep } from './history'
 import { live } from './lib/prefs'

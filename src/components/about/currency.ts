@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create } from '../../lib/createStore'
 
 /*
  * The About page's currency: pesos, or US dollars at a fixed rate. Every example on the page is planned in pesos; in dollars

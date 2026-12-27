@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { create } from 'zustand'
+import { create } from '../lib/createStore'
 import {
   ArrowLeft, Bug, CheckCircle2, Circle, Clock, ExternalLink, Heart, Inbox as InboxIcon, Info, Lightbulb, Lock, MessageCircleQuestion, NotebookPen, RefreshCw,
   Search, Send, Star, type LucideIcon,

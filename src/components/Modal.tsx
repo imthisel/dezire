@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
+import { DialogBoundary } from './ErrorBoundary'
 
 interface Props {
   title: ReactNode
@@ -83,7 +84,9 @@ export function Modal({ title, subtitle, onClose, children, footer, width = 'max
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+          <DialogBoundary>{children}</DialogBoundary>
+        </div>
         {footer && (
           <div className="border-t border-white/[0.06] bg-black/20 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">{footer}</div>
         )}

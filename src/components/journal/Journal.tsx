@@ -38,7 +38,7 @@ import {
 import { moveIn, useDragId, useSortable } from '../../sortable'
 import { DropLine, Grip } from '../DropLine'
 import { flushSync } from 'react-dom'
-import { create } from 'zustand'
+import { create } from '../../lib/createStore'
 import { card } from '../Dashboard'
 import { toast } from '../../toast'
 import { OPEN_EVENT, goTo } from '../../nav'
