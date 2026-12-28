@@ -1095,7 +1095,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
               <Title {...title(g.id)} size="h3" />
               <Progress items={d[g.id]} />
               <div className="mt-1">
-                <Checklist label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => ({ text: g.from(late, day), old: g.old(late, day) }) : undefined} />
+                <Checklist addFirst label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => ({ text: g.from(late, day), old: g.old(late, day) }) : undefined} />
               </div>
             </div>
           ))}

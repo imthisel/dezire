@@ -11,7 +11,7 @@ import { useSortable } from '../../sortable'
  * A task is ticked on its own, whatever its sub-tasks are (some can stay open). Ticking the last open sub-task ticks the
  * task too, as a shortcut; unticking a sub-task leaves the task as it is.
  */
-export function Checklist({ items, onChange, placeholder = 'Add a task', label, lateNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The small note under a task that wasn't done in time: from when that was, and `old` if it's well past due */ lateNote?: (late: string) => { text: string; old: boolean } }) {
+export function Checklist({ items, onChange, placeholder = 'Add a task', label, addFirst, lateNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The box to add a task goes above the list, and what's added there goes first */ addFirst?: boolean; /** The small note under a task that wasn't done in time: from when that was, and `old` if it's well past due */ lateNote?: (late: string) => { text: string; old: boolean } }) {
   const [focus, setFocus] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -133,7 +133,8 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
   const addNew = () => {
     const text = draft.trim()
     if (!text) return
-    onChange([...items, { id: newId(), text, done: false, sub: [] }])
+    const fresh: Check = { id: newId(), text, done: false, sub: [] }
+    onChange(addFirst ? [fresh, ...items] : [...items, fresh])
     setDraft('')
   }
 
@@ -143,8 +144,31 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
     onChange(next)
   }
 
+  const addBox = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        addNew()
+      }}
+      className="mt-1 flex items-center gap-2 rounded-lg px-1.5 py-1 transition max-sm:min-h-11 focus-within:bg-white/[0.03]"
+    >
+      <span className="w-4 shrink-0 max-sm:hidden" />
+      <Plus className="h-4 w-4 shrink-0 text-zinc-500" />
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={addNew}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        maxLength={2000}
+        className="min-w-0 flex-1 bg-transparent py-1 text-[15px] text-zinc-100 outline-none placeholder:text-zinc-500"
+      />
+    </form>
+  )
+
   return (
     <div role="group" aria-label={label}>
+      {addFirst && addBox}
       {items.length > 0 && (
         <ul className="space-y-0.5">
           {items.map((c, i) => (
@@ -167,25 +191,7 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
           ))}
         </ul>
       )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          addNew()
-        }}
-        className="mt-1 flex items-center gap-2 rounded-lg px-1.5 py-1 transition max-sm:min-h-11 focus-within:bg-white/[0.03]"
-      >
-        <span className="w-4 shrink-0 max-sm:hidden" />
-        <Plus className="h-4 w-4 shrink-0 text-zinc-500" />
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={addNew}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          maxLength={2000}
-          className="min-w-0 flex-1 bg-transparent py-1 text-[15px] text-zinc-100 outline-none placeholder:text-zinc-500"
-        />
-      </form>
+      {!addFirst && addBox}
     </div>
   )
 }
