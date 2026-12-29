@@ -1,7 +1,6 @@
 import type { Expense, WalletLink } from './types'
 import { round, type Wallet, type WalletAccount, type WalletEntry } from './wallet'
 import type { MonthCalc } from './calc'
-import { indexOfKey } from './time'
 
 /*
  * What a Wants mode is compared with: the real money in the accounts it follows (see `ModeInfo.wallet`), month by month.
@@ -23,6 +22,8 @@ export interface WalletMonth {
   spent: number
   /** Everything that came in up to the end of the month, with what was there at the start */
   earnedTotal: number
+  /** Everything that left up to the end of the month */
+  spentTotal: number
   /** In the accounts at the end of the month (this month: now) */
   balance: number
 }
@@ -36,6 +37,11 @@ export interface WalletMonths {
   start: string
   now: string
   months: Map<string, WalletMonth>
+  /**
+   * Every expense logged in each month, whichever account paid: the same total as the Expenses page. This is what a
+   * month's budget is held against, so it also covers months before the money was tracked.
+   */
+  expenses: Map<string, number>
   balance: number
 }
 
@@ -76,6 +82,8 @@ export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], t
       push(e.to, { ...step, by: e.amount, flow: !followed.has(e.account) })
     }
   }
+  const logged = new Map<string, number>()
+  for (const e of expenses) logged.set(e.date.slice(0, 7), round((logged.get(e.date.slice(0, 7)) ?? 0) + e.amount))
   // Kept from another expense mode: never paid from this one's money.
   for (const e of expenses) if (!e.kept) push(e.account || main, { date: e.date, at: e.createdAt, by: -e.amount, flow: true })
 
@@ -124,10 +132,11 @@ export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], t
       made: round(made.get(key) ?? 0),
       spent: round(spent.get(key) ?? 0),
       earnedTotal: round(balance + out),
+      spentTotal: round(out),
       balance: round(balance),
     })
   }
-  return { accounts, all: accounts.length === tracked.length, start, now, months, balance: round(balance) }
+  return { accounts, all: accounts.length === tracked.length, start, now, months, expenses: logged, balance: round(balance) }
 }
 
 /** Cleans up a mode's wallet choice from a backup file, the cloud or this browser. undefined = none. */
@@ -143,20 +152,10 @@ export function parseWalletLink(raw: unknown): WalletLink | undefined {
 
 /** A figure on both sides: what the wallet says, and what the plan says. */
 export type Pair = { wallet: number; plan: number }
-export type Totals = { /** null = the wallet doesn't know enough (see `knowsAll`) */ earned: Pair | null; left: Pair; /** The months compared, as positions in the plan */ from: number; to: number }
+export type Totals = { earned: Pair; spent: Pair; left: Pair; /** The months compared, as positions in the plan */ from: number; to: number }
 
 /**
- * Was the wallet tracked for as long as the plan has had money in it? Only then is its total earned worth comparing:
- * what came in and was spent before tracking began left no trace. (What's left of it is in the balance either way.)
- */
-export function knowsAll(w: WalletMonths, plan: MonthCalc[]) {
-  const before = plan[indexOfKey(w.start) - 1]
-  return !before || (!before.cumEarned && !before.cumSpent)
-}
-
-/**
- * Total earned and money left on both sides. Spending isn't compared: a wallet pays for everything (food, bills…) and the
- * plan only has the things in it, so it would nearly always look overspent. The wallet only knows up to now, so the plan is taken up to
+ * Total earned, total spent and money left on both sides. The wallet only knows up to now, so the plan is taken up to
  * this month too, never its later months. `year`: position of that year's January, to compare that year alone (the
  * months tracked in it). null = nothing to compare.
  */
@@ -168,7 +167,7 @@ export function compareTotals(w: WalletMonths, plan: MonthCalc[], today: number,
     const m = to >= (year ?? 0) ? w.months.get(plan[to].key) : undefined
     if (!m) return null
     const p = plan[to]
-    return { earned: knowsAll(w, plan) ? { wallet: m.earnedTotal, plan: p.cumEarned } : null, left: { wallet: m.balance, plan: p.cash }, from: year ?? 0, to }
+    return { earned: { wallet: m.earnedTotal, plan: p.cumEarned }, spent: { wallet: m.spentTotal, plan: p.cumSpent }, left: { wallet: m.balance, plan: p.cash }, from: year ?? 0, to }
   }
   let from = -1
   let to = -1
@@ -186,6 +185,7 @@ export function compareTotals(w: WalletMonths, plan: MonthCalc[], today: number,
   if (from < 0) return null
   return {
     earned: { wallet: sum.made, plan: sum.earnedPlan },
+    spent: { wallet: sum.spent, plan: sum.spentPlan },
     left: { wallet: sum.made - sum.spent, plan: sum.earnedPlan - sum.spentPlan },
     from,
     to,

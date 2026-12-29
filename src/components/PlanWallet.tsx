@@ -15,7 +15,8 @@ import { ICONS, colorOf } from './Wallet'
 
 /*
  * A Wants mode next to real money. Each mode picks its own wallet (an expense mode and accounts in it); small signs then
- * say whether the wallet is over or under the plan: for the goal to make, total earned and money left. The plan's own numbers never change.
+ * say whether the wallet is over or under the plan: for the goal to make, the month's
+ * budget, total earned, total spent and money left. The plan's own numbers never change.
  */
 
 const openPicker = () => useStore.getState().openModal({ type: 'planWallet' })
@@ -51,11 +52,12 @@ export function useFollowed(): Followed | null {
 
 // ---- The sign ----
 
-type SignKind = 'left' | 'earned'
-const WHAT: Record<SignKind, string> = { left: 'money left', earned: 'earned' }
+/** 'budget': a month's expenses against its budget. */
+type SignKind = 'left' | 'earned' | 'spent' | 'budget'
+const WHAT: Record<SignKind, string> = { left: 'money left', earned: 'earned', spent: 'spent', budget: 'spent this month, all expenses' }
 
 /**
- * "↓ ₱4K under": the wallet against the plan. Green is on the plan or ahead, amber is behind.
+ * "↓ ₱4K under": the wallet against the plan. Green is on the good side, amber is behind, red is overspent.
  * `open`: the month isn't over, so money still missing is "to go". `note`: which months, when the number beside it covers others.
  */
 export function PlanSign({ kind, pair, open, note, wallet, small, className = '' }: { kind: SignKind; pair: Pair; open?: boolean; note?: string; wallet: string; small?: boolean; className?: string }) {
@@ -65,10 +67,11 @@ export function PlanSign({ kind, pair, open, note, wallet, small, className = ''
   if (!round(pair.wallet) && !round(pair.plan)) return null
   const even = Math.abs(diff) < 0.005
   const over = diff > 0
+  const spending = kind === 'spent' || kind === 'budget'
   const Icon = even ? Check : over ? ArrowUp : ArrowDown
-  const tone = even || over ? 'bg-emerald-400/10 text-emerald-300' : 'bg-amber-300/10 text-amber-200'
-  const text = even ? 'On plan' : `${f(Math.abs(diff), true)} ${over ? 'over' : open ? 'to go' : 'under'}`
-  const title = `${wallet}: ${f(pair.wallet)} ${WHAT[kind]}. Plan: ${f(pair.plan)}${note ? ` (${note})` : ''}.`
+  const tone = even || over !== spending ? 'bg-emerald-400/10 text-emerald-300' : spending ? 'bg-rose-400/10 text-rose-300' : 'bg-amber-300/10 text-amber-200'
+  const text = even ? (kind === 'budget' ? 'On budget' : 'On plan') : `${f(Math.abs(diff), true)} ${over ? 'over' : open ? 'to go' : 'under'}`
+  const title = `${wallet}: ${f(pair.wallet)} ${WHAT[kind]}. ${kind === 'budget' ? 'Budget' : 'Plan'}: ${f(pair.plan)}${note ? ` (${note})` : ''}.`
   return (
     <span title={title} className={`flex min-w-0 items-center gap-1.5 ${className}`}>
       <span className={`inline-flex min-w-0 items-center gap-0.5 rounded-md font-semibold tabular-nums ${small ? 'px-1 py-px text-[10px]' : 'px-1.5 py-0.5 text-[11px]'} ${tone}`}>
@@ -99,6 +102,7 @@ export function PlanWalletBar() {
       </button>
     )
   const m = w.months.get(c.key)
+  const expenses = w.expenses.get(c.key) ?? 0
   const month = MONTHS_SHORT[c.month]
   const one = w.accounts.length === 1 ? w.accounts[0] : null
   const Icon = one ? ICONS[one.icon] : WalletIcon
@@ -121,9 +125,12 @@ export function PlanWalletBar() {
       </button>
       <BlurToggle id="w-wallet" name="wallet" className="sm:order-last sm:ml-auto" />
       {m && (
-        <Blurred id="w-wallet" name="Wallet" hint={false} className="min-w-0 basis-full sm:basis-auto">
+        <Blurred id="w-wallet" name="Wallet" hint={false} className="min-w-0 basis-full sm:basis-auto" innerClassName="flex flex-col gap-x-6 gap-y-1.5 sm:flex-row sm:flex-wrap">
           <ThisMonth label={`Made in ${month}`} value={f(m.made, true)} of={c.goal > 0 ? `of ${f(c.goal, true)} goal` : ''}>
             <PlanSign kind="earned" pair={{ wallet: m.made, plan: c.goal }} open wallet={w.name} />
+          </ThisMonth>
+          <ThisMonth label={`Spent in ${month}`} value={f(expenses, true)} of={c.budget > 0 ? `of ${f(c.budget, true)} budget` : ''}>
+            {c.budget > 0 && <PlanSign kind="budget" pair={{ wallet: expenses, plan: c.budget }} wallet={w.name} />}
           </ThisMonth>
         </Blurred>
       )}
@@ -143,7 +150,7 @@ function ThisMonth({ label, value, of, children }: { label: string; value: strin
 }
 
 /** Under a month's totals: what the wallet did that month, in one line. Opens the picker. */
-export function MonthWalletLine({ w, m, current }: { w: Followed; m: WalletMonth; current: boolean }) {
+export function MonthWalletLine({ w, m, month, current }: { w: Followed; m: WalletMonth; /** "2027-03" */ month: string; current: boolean }) {
   const f = useFmt()
   return (
     <button
@@ -155,7 +162,7 @@ export function MonthWalletLine({ w, m, current }: { w: Followed; m: WalletMonth
       <WalletIcon className="h-3 w-3 shrink-0" />
       <span className="min-w-0 truncate">{w.name}</span>
       <span className="ml-auto shrink-0 tabular-nums">
-        {current ? 'has' : 'ended at'} {f(m.balance, true)} · made {f(m.made, true)}
+        {current ? 'has' : 'ended at'} {f(m.balance, true)} · made {f(m.made, true)} · spent {f(w.expenses.get(month) ?? 0, true)}
       </span>
     </button>
   )

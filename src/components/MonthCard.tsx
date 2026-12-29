@@ -5,7 +5,6 @@ import { ageIn, turnsLabel, useBirthday } from './Birthday'
 import { useFmt, usePlan, useStore, useAlt } from '../store'
 import { MONTHS, currentIndex } from '../lib/time'
 import { overLimitIds } from '../lib/calc'
-import { knowsAll } from '../lib/planWallet'
 import { MoneyInput } from './MoneyInput'
 import { ItemRow } from './ItemRow'
 import { useSpentOf } from './Spent'
@@ -40,8 +39,7 @@ function MonthPicker({ ids }: { ids: string[] }) {
 }
 
 export function MonthCard({ index }: { index: number }) {
-  const plan = usePlan()
-  const c = plan[index]
+  const c = usePlan()[index]
   const f = useFmt()
   const u = useAlt()
   const month = useStore((s) => s.months[c.key])
@@ -77,6 +75,9 @@ export function MonthCard({ index }: { index: number }) {
   // The wallet this mode is compared with, in this month (nothing before it was tracked, or in months to come).
   const w = useFollowed()
   const real = w?.months.get(c.key)
+  // All of the month's expenses, held against its budget. Known before the money was tracked too, if any were logged.
+  const expenses = w?.expenses.get(c.key) ?? 0
+  const budgetSign = !!w && index <= today && c.budget > 0 && (!!real || expenses > 0)
   const left = c.budget - c.spent
   const overBudget = c.budget > 0 && c.spent > c.budget
   const nwGoal = c.netWorthGoal
@@ -295,7 +296,7 @@ export function MonthCard({ index }: { index: number }) {
         <Field label="Budget">
           <MoneyInput value={c.budget} onChange={(v) => setMonthField(c.key, 'budget', v)} ariaLabel={`${MONTHS[c.month]} budget`} />
         </Field>
-        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1">
+        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1" sign={budgetSign && <PlanSign kind="budget" pair={{ wallet: expenses, plan: c.budget }} wallet={w.name} small />}>
           <ReadOnly
             title="Total of this month's items"
             ariaLabel={`${MONTHS[c.month]} spent this month`}
@@ -342,11 +343,11 @@ export function MonthCard({ index }: { index: number }) {
         <>
       {/* Running totals (everything from the first month of the plan up to this month) */}
       <div className="mt-3 grid grid-cols-3 divide-x divide-white/[0.06] rounded-xl border border-white/[0.06] bg-black/20">
-        <Total k="Total earned" v={f(c.cumEarned, true)} usd={u(c.cumEarned, true)} cls="text-emerald-300" sign={w && real && knowsAll(w, plan) && <PlanSign kind="earned" pair={{ wallet: real.earnedTotal, plan: c.cumEarned }} wallet={w.name} small />} />
+        <Total k="Total earned" v={f(c.cumEarned, true)} usd={u(c.cumEarned, true)} cls="text-emerald-300" sign={w && real && <PlanSign kind="earned" pair={{ wallet: real.earnedTotal, plan: c.cumEarned }} wallet={w.name} small />} />
         <Total k="Money left" v={f(c.cash, true)} usd={u(c.cash, true)} cls={c.cash < 0 ? 'text-red-300' : 'text-white'} sign={w && real && <PlanSign kind="left" pair={{ wallet: real.balance, plan: c.cash }} wallet={w.name} small />} />
-        <Total k="Total spent" v={f(c.cumSpent, true)} usd={u(c.cumSpent, true)} cls="text-red-300" />
+        <Total k="Total spent" v={f(c.cumSpent, true)} usd={u(c.cumSpent, true)} cls="text-red-300" sign={w && real && <PlanSign kind="spent" pair={{ wallet: real.spentTotal, plan: c.cumSpent }} wallet={w.name} small />} />
       </div>
-      {w && real && <MonthWalletLine w={w} m={real} current={isCurrent} />}
+      {w && real && <MonthWalletLine w={w} m={real} month={c.key} current={isCurrent} />}
 
       {items.length > 0 && <MonthPicker ids={items.map((i) => i.id)} />}
 

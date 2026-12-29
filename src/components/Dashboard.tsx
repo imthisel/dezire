@@ -81,7 +81,7 @@ export function Dashboard() {
     : !yearMode
       ? asOf > now ? `by ${short(now)}` : undefined
       : signs.from === first && signs.to === asOf ? undefined : signs.from === signs.to ? `${short(signs.from)} only` : `${short(signs.from)}–${short(signs.to)}`
-  const sign = (kind: 'earned' | 'left', small = false) => {
+  const sign = (kind: 'earned' | 'spent' | 'left', small = false) => {
     const pair = signs?.[kind]
     return w && pair && <PlanSign kind={kind} pair={pair} note={signNote} wallet={w.name} small={small} />
   }
@@ -182,7 +182,7 @@ export function Dashboard() {
           left={left}
           goalPct={goalPct}
           budgetPct={t.budget > 0 ? t.spent / t.budget : undefined}
-          signs={{ earned: sign('earned', true), left: sign('left', true) }}
+          signs={{ earned: sign('earned', true), spent: sign('spent', true), left: sign('left', true) }}
           signNote={signNote}
         />
       ) : (
@@ -222,6 +222,7 @@ export function Dashboard() {
           sub={t.budget > 0 ? `of ${f(t.budget, true)} budgeted${yr}` : `No budgets set${yr} yet`}
           progress={t.budget > 0 ? t.spent / t.budget : undefined}
           warn
+          sign={sign('spent')}
         />
         <Stat
           i={3}
@@ -420,7 +421,7 @@ function PhoneStats(p: {
   left: number
   goalPct: number | null
   budgetPct?: number
-  signs: Record<'earned' | 'left', ReactNode>
+  signs: Record<'earned' | 'spent' | 'left', ReactNode>
   signNote?: string
 }) {
   const f = useFmt()
@@ -461,7 +462,7 @@ function PhoneStats(p: {
       <div className="grid grid-cols-3 gap-2.5">
         <MiniStat i={1} blurId="w-earned" icon={<ArrowUpRight className="h-3.5 w-3.5" />} iconCls="bg-emerald-500/15 text-emerald-300" label="Earned" value={f(p.earned, true)} usd={u(p.earned, true)} progress={p.goalPct !== null ? p.goalPct / 100 : undefined} sign={p.signs.earned} />
         <MiniStat i={2} blurId="w-left" icon={<Wallet className="h-3.5 w-3.5" />} iconCls="bg-sky-500/15 text-sky-300" label="Left" value={f(p.left, true)} usd={u(p.left, true)} valueCls={p.left < 0 ? 'text-red-300' : undefined} sign={p.signs.left} />
-        <MiniStat i={3} blurId="w-spent" icon={<ArrowDownRight className="h-3.5 w-3.5" />} iconCls="bg-red-500/15 text-red-300" label="Spent" value={f(p.spent, true)} usd={u(p.spent, true)} progress={p.budgetPct} warn />
+        <MiniStat i={3} blurId="w-spent" icon={<ArrowDownRight className="h-3.5 w-3.5" />} iconCls="bg-red-500/15 text-red-300" label="Spent" value={f(p.spent, true)} usd={u(p.spent, true)} progress={p.budgetPct} warn sign={p.signs.spent} />
       </div>
       {p.signNote && <p className="px-1 text-[11px] text-zinc-500">Wallet compared with the plan {p.signNote.startsWith('by') ? p.signNote : `in ${p.signNote}`}</p>}
     </div>

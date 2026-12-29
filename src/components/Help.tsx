@@ -121,21 +121,22 @@ const ARTICLES: Article[] = [
     id: 'wants-wallet',
     topic: 'wants',
     title: 'Compare your plan with your real money',
-    words: 'wallet over under sign compare money left total earned goal real balance account mode',
+    words: 'wallet over under sign compare money left total earned spent budget goal real balance account mode',
     body: (
       <>
         <p>
           On the Overview, choose {b('Compare with a wallet')} and pick the accounts this plan should follow. Each Wants mode has its own choice.
         </p>
         <p>
-          Small signs then show if your wallet is over or under the plan: for {b('Goal to make')}, {b('Money left')} and {b('Total earned')}. Your plan's own
-          numbers don't change.
+          Small signs then show if your wallet is over or under the plan: for {b('Goal to make')}, {b('Spent')} this month, {b('Money left')}, {b('Total earned')} and
+          {' '}{b('Total spent')}. Your plan's own numbers don't change.
         </p>
         <ul>
           <li>{b('Made')}: money added, or moved in from an account you didn't pick.</li>
           <li>Counting an account again and finding more adds the difference to made. What it held when you first set it up doesn't count as made.</li>
-          <li>{b('Total earned')} only has a sign if you've tracked your money since the plan began: what you earned before that isn't known.</li>
-          <li>Spending has no sign, since your wallet also pays for things that aren't in the plan, like food and bills.</li>
+          <li>{b('Spent')} this month: every expense you logged that month, from any account, against the month's budget. No budget, no sign.</li>
+          <li>{b('Total spent')}: everything that left the accounts you picked, food and bills included, against what's in your plan.</li>
+          <li>{b('Total earned')} can look low if you started tracking after your plan began: what you earned and spent before that isn't known.</li>
         </ul>
         <p>Your wallet only knows up to today, so it's always compared with the plan up to this month.</p>
       </>
