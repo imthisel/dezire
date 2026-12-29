@@ -14,8 +14,8 @@ import { Modal } from './Modal'
 import { ICONS, colorOf } from './Wallet'
 
 /*
- * A Wants mode next to real money. Each mode picks its own wallet (an expense mode and accounts in it); its totals and its
- * months then carry small signs saying whether the wallet is over or under the plan. The plan's own numbers never change.
+ * A Wants mode next to real money. Each mode picks its own wallet (an expense mode and accounts in it); small signs then
+ * say whether the wallet is over or under the plan: for the goal to make, total earned and money left. The plan's own numbers never change.
  */
 
 const openPicker = () => useStore.getState().openModal({ type: 'planWallet' })
@@ -51,11 +51,11 @@ export function useFollowed(): Followed | null {
 
 // ---- The sign ----
 
-type SignKind = 'left' | 'earned' | 'spent'
-const WHAT: Record<SignKind, string> = { left: 'money left', earned: 'earned', spent: 'spent' }
+type SignKind = 'left' | 'earned'
+const WHAT: Record<SignKind, string> = { left: 'money left', earned: 'earned' }
 
 /**
- * "↓ ₱4K under": the wallet against the plan. Green is on the good side, amber is behind, red is overspent.
+ * "↓ ₱4K under": the wallet against the plan. Green is on the plan or ahead, amber is behind.
  * `open`: the month isn't over, so money still missing is "to go". `note`: which months, when the number beside it covers others.
  */
 export function PlanSign({ kind, pair, open, note, wallet, small, className = '' }: { kind: SignKind; pair: Pair; open?: boolean; note?: string; wallet: string; small?: boolean; className?: string }) {
@@ -65,9 +65,8 @@ export function PlanSign({ kind, pair, open, note, wallet, small, className = ''
   if (!round(pair.wallet) && !round(pair.plan)) return null
   const even = Math.abs(diff) < 0.005
   const over = diff > 0
-  const good = even || over === (kind !== 'spent')
   const Icon = even ? Check : over ? ArrowUp : ArrowDown
-  const tone = good ? 'bg-emerald-400/10 text-emerald-300' : kind === 'spent' ? 'bg-rose-400/10 text-rose-300' : 'bg-amber-300/10 text-amber-200'
+  const tone = even || over ? 'bg-emerald-400/10 text-emerald-300' : 'bg-amber-300/10 text-amber-200'
   const text = even ? 'On plan' : `${f(Math.abs(diff), true)} ${over ? 'over' : open ? 'to go' : 'under'}`
   const title = `${wallet}: ${f(pair.wallet)} ${WHAT[kind]}. Plan: ${f(pair.plan)}${note ? ` (${note})` : ''}.`
   return (
@@ -122,12 +121,9 @@ export function PlanWalletBar() {
       </button>
       <BlurToggle id="w-wallet" name="wallet" className="sm:order-last sm:ml-auto" />
       {m && (
-        <Blurred id="w-wallet" name="Wallet" hint={false} className="min-w-0 basis-full sm:basis-auto" innerClassName="flex flex-col gap-x-6 gap-y-1.5 sm:flex-row sm:flex-wrap">
+        <Blurred id="w-wallet" name="Wallet" hint={false} className="min-w-0 basis-full sm:basis-auto">
           <ThisMonth label={`Made in ${month}`} value={f(m.made, true)} of={c.goal > 0 ? `of ${f(c.goal, true)} goal` : ''}>
             <PlanSign kind="earned" pair={{ wallet: m.made, plan: c.goal }} open wallet={w.name} />
-          </ThisMonth>
-          <ThisMonth label={`Spent in ${month}`} value={f(m.spent, true)} of={c.spent > 0 ? `of ${f(c.spent, true)} planned` : ''}>
-            <PlanSign kind="spent" pair={{ wallet: m.spent, plan: c.spent }} wallet={w.name} />
           </ThisMonth>
         </Blurred>
       )}
@@ -159,7 +155,7 @@ export function MonthWalletLine({ w, m, current }: { w: Followed; m: WalletMonth
       <WalletIcon className="h-3 w-3 shrink-0" />
       <span className="min-w-0 truncate">{w.name}</span>
       <span className="ml-auto shrink-0 tabular-nums">
-        {current ? 'has' : 'ended at'} {f(m.balance, true)} · made {f(m.made, true)} · spent {f(m.spent, true)}
+        {current ? 'has' : 'ended at'} {f(m.balance, true)} · made {f(m.made, true)}
       </span>
     </button>
   )
@@ -268,7 +264,7 @@ export function PlanWalletModal() {
           )
         })}
         <p className="text-xs leading-relaxed text-zinc-500">
-          Pick one account or several. Money added counts as made; expenses and money taken out count as spent. Moving money between accounts you picked counts as neither.
+          Pick one account or several. Money you add counts as made. Moving it between accounts you picked doesn’t.
         </p>
       </div>
     </Modal>

@@ -5,6 +5,7 @@ import { ageIn, turnsLabel, useBirthday } from './Birthday'
 import { useFmt, usePlan, useStore, useAlt } from '../store'
 import { MONTHS, currentIndex } from '../lib/time'
 import { overLimitIds } from '../lib/calc'
+import { knowsAll } from '../lib/planWallet'
 import { MoneyInput } from './MoneyInput'
 import { ItemRow } from './ItemRow'
 import { useSpentOf } from './Spent'
@@ -39,7 +40,8 @@ function MonthPicker({ ids }: { ids: string[] }) {
 }
 
 export function MonthCard({ index }: { index: number }) {
-  const c = usePlan()[index]
+  const plan = usePlan()
+  const c = plan[index]
   const f = useFmt()
   const u = useAlt()
   const month = useStore((s) => s.months[c.key])
@@ -293,7 +295,7 @@ export function MonthCard({ index }: { index: number }) {
         <Field label="Budget">
           <MoneyInput value={c.budget} onChange={(v) => setMonthField(c.key, 'budget', v)} ariaLabel={`${MONTHS[c.month]} budget`} />
         </Field>
-        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1" sign={w && real && <PlanSign kind="spent" pair={{ wallet: real.spent, plan: c.spent }} wallet={w.name} small />}>
+        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1">
           <ReadOnly
             title="Total of this month's items"
             ariaLabel={`${MONTHS[c.month]} spent this month`}
@@ -340,9 +342,9 @@ export function MonthCard({ index }: { index: number }) {
         <>
       {/* Running totals (everything from the first month of the plan up to this month) */}
       <div className="mt-3 grid grid-cols-3 divide-x divide-white/[0.06] rounded-xl border border-white/[0.06] bg-black/20">
-        <Total k="Total earned" v={f(c.cumEarned, true)} usd={u(c.cumEarned, true)} cls="text-emerald-300" sign={w && real && <PlanSign kind="earned" pair={{ wallet: real.earnedTotal, plan: c.cumEarned }} wallet={w.name} small />} />
-        <Total k="Total spent" v={f(c.cumSpent, true)} usd={u(c.cumSpent, true)} cls="text-red-300" sign={w && real && <PlanSign kind="spent" pair={{ wallet: real.spentTotal, plan: c.cumSpent }} wallet={w.name} small />} />
+        <Total k="Total earned" v={f(c.cumEarned, true)} usd={u(c.cumEarned, true)} cls="text-emerald-300" sign={w && real && knowsAll(w, plan) && <PlanSign kind="earned" pair={{ wallet: real.earnedTotal, plan: c.cumEarned }} wallet={w.name} small />} />
         <Total k="Money left" v={f(c.cash, true)} usd={u(c.cash, true)} cls={c.cash < 0 ? 'text-red-300' : 'text-white'} sign={w && real && <PlanSign kind="left" pair={{ wallet: real.balance, plan: c.cash }} wallet={w.name} small />} />
+        <Total k="Total spent" v={f(c.cumSpent, true)} usd={u(c.cumSpent, true)} cls="text-red-300" />
       </div>
       {w && real && <MonthWalletLine w={w} m={real} current={isCurrent} />}
 

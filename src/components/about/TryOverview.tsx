@@ -308,8 +308,8 @@ export function SimMonth({ name, year, thisMonth = false, m, c, onChange, places
 
       <div className="mt-3 grid grid-cols-3 divide-x divide-white/[0.06] rounded-xl border border-white/[0.06] bg-black/20">
         <Total k="Total earned" v={moneyShort(c.cumEarned)} cls="text-emerald-300" />
-        <Total k="Total spent" v={moneyShort(c.cumSpent)} cls="text-rose-300" />
         <Total k="Money left" v={moneyShort(c.cash)} cls={c.cash < 0 ? 'text-rose-300' : 'text-white'} />
+        <Total k="Total spent" v={moneyShort(c.cumSpent)} cls="text-rose-300" />
       </div>
 
       <ul className="mt-3 flex flex-1 flex-col gap-1.5">
@@ -465,8 +465,8 @@ function Summary({ months, calc }: { months: MonthData[]; calc: Calc[] }) {
   const stats = [
     { k: `Net worth by ${shortLabel(2)}`, v: money(last.netWorth), cls: last.netWorth < 0 ? 'text-rose-300' : 'text-brand-200' },
     { k: 'Total earned', v: money(last.cumEarned), cls: 'text-emerald-300' },
-    { k: 'Total spent', v: money(last.cumSpent), cls: 'text-rose-300' },
     { k: 'Money left', v: money(last.cash), cls: last.cash < 0 ? 'text-rose-300' : 'text-white' },
+    { k: 'Total spent', v: money(last.cumSpent), cls: 'text-rose-300' },
     { k: 'What you own is worth', v: money(last.assets), cls: 'text-white' },
   ]
   return (
