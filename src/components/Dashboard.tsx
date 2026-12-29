@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, Landmark, PiggyBank, Wallet } from 'lucide-react'
 import { useFmt, useKinds, usePlan, useStore, useAlt } from '../store'
 import { lastDataIndex, portfolioAt } from '../lib/calc'
-import { END_YEAR, START_YEAR, currentIndex, indexOf, labelOf } from '../lib/time'
+import { END_YEAR, MONTHS_SHORT, START_YEAR, currentIndex, fromIndex, indexOf, labelOf } from '../lib/time'
+import { compareTotals } from '../lib/planWallet'
 import { TREND, kindColor, kindIcon } from '../lib/meta'
 import type { Trend } from '../lib/types'
 import { NetWorthChart } from './NetWorthChart'
@@ -11,6 +12,7 @@ import { useIsPhone } from '../lib/useMedia'
 import { ModeStrip } from './Modes'
 import { BlurToggle, Blurred } from './Blur'
 import { FitText } from './FitText'
+import { PlanSign, PlanWalletBar, useFollowed } from './PlanWallet'
 
 /** The whole overview (totals, chart, assets) folded away with the eye button; kept with the other hidden cards (remembered). */
 const OVERVIEW = 'overview'
@@ -68,6 +70,18 @@ export function Dashboard() {
   const goalPct = t.goal > 0 ? Math.round((t.earned / t.goal) * 100) : null
   const gain = port.value - port.cost
   const yr = yearMode ? ` in ${year}` : ''
+  // The wallet this mode is compared with. It only knows up to today, so the signs say which months they cover when the
+  // number beside them covers others (a plan that runs years ahead, or a year only partly tracked).
+  const w = useFollowed()
+  const now = currentIndex()
+  const signs = w && compareTotals(w, plan, now, yearMode ? first : null)
+  const short = (i: number) => `${MONTHS_SHORT[fromIndex(i).month]}${yearMode ? '' : ` ${fromIndex(i).year}`}`
+  const signNote = !signs
+    ? undefined
+    : !yearMode
+      ? asOf > now ? `by ${short(now)}` : undefined
+      : signs.from === first && signs.to === asOf ? undefined : signs.from === signs.to ? `${short(signs.from)} only` : `${short(signs.from)}–${short(signs.to)}`
+  const sign = (kind: 'earned' | 'spent' | 'left', small = false) => w && signs && <PlanSign kind={kind} pair={signs[kind]} note={signNote} wallet={w.name} small={small} />
 
   return (
     <section id="overview" className="space-y-4">
@@ -154,6 +168,7 @@ export function Dashboard() {
       )}
 
       <Fold id="overview-body" open={!overviewHidden} className={rising ? 'ov-in' : ''}>
+      <PlanWalletBar />
       {phone ? (
         <PhoneStats
           netWorth={c.netWorth}
@@ -164,6 +179,8 @@ export function Dashboard() {
           left={left}
           goalPct={goalPct}
           budgetPct={t.budget > 0 ? t.spent / t.budget : undefined}
+          signs={{ earned: sign('earned', true), spent: sign('spent', true), left: sign('left', true) }}
+          signNote={signNote}
         />
       ) : (
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -177,6 +194,7 @@ export function Dashboard() {
           usd={u(t.earned)}
           sub={goalPct !== null ? `${goalPct}% of ${f(t.goal, true)} goal${yr}` : 'Set a monthly goal to start'}
           progress={goalPct !== null ? goalPct / 100 : undefined}
+          sign={sign('earned')}
         />
         <Stat
           i={1}
@@ -189,6 +207,7 @@ export function Dashboard() {
           sub={t.budget > 0 ? `of ${f(t.budget, true)} budgeted${yr}` : `No budgets set${yr} yet`}
           progress={t.budget > 0 ? t.spent / t.budget : undefined}
           warn
+          sign={sign('spent')}
         />
         <Stat
           i={2}
@@ -200,6 +219,7 @@ export function Dashboard() {
           usd={u(left)}
           valueCls={left < 0 ? 'text-red-300' : undefined}
           sub={yearMode ? `Earned − spent in ${year}` : 'Total earned − total spent'}
+          sign={sign('left')}
         />
         <Stat
           i={3}
@@ -353,6 +373,8 @@ function Stat(props: {
   progress?: number
   warn?: boolean
   highlight?: boolean
+  /** How the wallet compares */
+  sign?: ReactNode
 }) {
   const p = props.progress
   const barCls = props.warn && p !== undefined && p > 1 ? 'bg-red-400' : props.warn ? 'bg-amber-300/80' : 'bg-emerald-400/80'
@@ -375,6 +397,7 @@ function Stat(props: {
         </FitText>
         <p className="alt mt-1.5 truncate text-sm font-medium tabular-nums text-zinc-400">≈ {props.usd} {altCode}</p>
         <p className="mt-1.5 truncate text-xs text-zinc-500">{props.sub}</p>
+        {props.sign && <div className="mt-2.5 empty:hidden">{props.sign}</div>}
         {p !== undefined && (
           <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/5">
             <div className={`h-full rounded-full transition-all duration-500 ${barCls}`} style={{ width: `${Math.min(100, p * 100)}%` }} />
@@ -395,6 +418,8 @@ function PhoneStats(p: {
   left: number
   goalPct: number | null
   budgetPct?: number
+  signs: Record<'earned' | 'spent' | 'left', ReactNode>
+  signNote?: string
 }) {
   const f = useFmt()
   const u = useAlt()
@@ -432,15 +457,16 @@ function PhoneStats(p: {
         </Blurred>
       </div>
       <div className="grid grid-cols-3 gap-2.5">
-        <MiniStat i={1} blurId="w-earned" icon={<ArrowUpRight className="h-3.5 w-3.5" />} iconCls="bg-emerald-500/15 text-emerald-300" label="Earned" value={f(p.earned, true)} usd={u(p.earned, true)} progress={p.goalPct !== null ? p.goalPct / 100 : undefined} />
-        <MiniStat i={2} blurId="w-spent" icon={<ArrowDownRight className="h-3.5 w-3.5" />} iconCls="bg-red-500/15 text-red-300" label="Spent" value={f(p.spent, true)} usd={u(p.spent, true)} progress={p.budgetPct} warn />
-        <MiniStat i={3} blurId="w-left" icon={<Wallet className="h-3.5 w-3.5" />} iconCls="bg-sky-500/15 text-sky-300" label="Left" value={f(p.left, true)} usd={u(p.left, true)} valueCls={p.left < 0 ? 'text-red-300' : undefined} />
+        <MiniStat i={1} blurId="w-earned" icon={<ArrowUpRight className="h-3.5 w-3.5" />} iconCls="bg-emerald-500/15 text-emerald-300" label="Earned" value={f(p.earned, true)} usd={u(p.earned, true)} progress={p.goalPct !== null ? p.goalPct / 100 : undefined} sign={p.signs.earned} />
+        <MiniStat i={2} blurId="w-spent" icon={<ArrowDownRight className="h-3.5 w-3.5" />} iconCls="bg-red-500/15 text-red-300" label="Spent" value={f(p.spent, true)} usd={u(p.spent, true)} progress={p.budgetPct} warn sign={p.signs.spent} />
+        <MiniStat i={3} blurId="w-left" icon={<Wallet className="h-3.5 w-3.5" />} iconCls="bg-sky-500/15 text-sky-300" label="Left" value={f(p.left, true)} usd={u(p.left, true)} valueCls={p.left < 0 ? 'text-red-300' : undefined} sign={p.signs.left} />
       </div>
+      {p.signNote && <p className="px-1 text-[11px] text-zinc-500">Wallet compared with the plan {p.signNote.startsWith('by') ? p.signNote : `in ${p.signNote}`}</p>}
     </div>
   )
 }
 
-function MiniStat(props: { i: number; blurId: string; icon: ReactNode; iconCls: string; label: string; value: string; usd: string; valueCls?: string; progress?: number; warn?: boolean }) {
+function MiniStat(props: { i: number; blurId: string; icon: ReactNode; iconCls: string; label: string; value: string; usd: string; valueCls?: string; progress?: number; warn?: boolean; sign?: ReactNode }) {
   const p = props.progress
   const barCls = props.warn && p !== undefined && p > 1 ? 'bg-red-400' : props.warn ? 'bg-amber-300/80' : 'bg-emerald-400/80'
   return (
@@ -456,6 +482,7 @@ function MiniStat(props: { i: number; blurId: string; icon: ReactNode; iconCls: 
           {props.value}
         </FitText>
         <p className="alt truncate text-[11px] tabular-nums text-zinc-500">≈ {props.usd}</p>
+        {props.sign && <div className="-mx-1 mt-1.5 empty:hidden">{props.sign}</div>}
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/5">
           {p !== undefined && <div className={`h-full rounded-full transition-all duration-500 ${barCls}`} style={{ width: `${Math.min(100, p * 100)}%` }} />}
         </div>

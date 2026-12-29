@@ -8,6 +8,7 @@ import { overLimitIds } from '../lib/calc'
 import { MoneyInput } from './MoneyInput'
 import { ItemRow } from './ItemRow'
 import { useSpentOf } from './Spent'
+import { MonthWalletLine, PlanSign, useFollowed } from './PlanWallet'
 import { drag } from '../dnd'
 import { selection, usePicking, useSelection } from '../selection'
 import { toast } from '../toast'
@@ -71,6 +72,9 @@ export function MonthCard({ index }: { index: number }) {
   const collapsed = !open
   const blank = c.budget === 0 && c.spent === 0 && items.length === 0
   const isPast = index < today
+  // The wallet this mode is compared with, in this month (nothing before it was tracked, or in months to come).
+  const w = useFollowed()
+  const real = w?.months.get(c.key)
   const left = c.budget - c.spent
   const overBudget = c.budget > 0 && c.spent > c.budget
   const nwGoal = c.netWorthGoal
@@ -274,7 +278,7 @@ export function MonthCard({ index }: { index: number }) {
       {/* Month label: goal / budget / spent. Phones: goal and budget side by side, spent below, so big amounts fit. */}
       {open && (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Field label="Goal to make">
+        <Field label="Goal to make" sign={w && real && <PlanSign kind="earned" pair={{ wallet: real.made, plan: c.goal }} open={isCurrent} wallet={w.name} small />}>
           {c.goalFromNetWorth ? (
             <ReadOnly
               title="Worked out from your net worth goal. Clear the net worth goal to type your own."
@@ -289,7 +293,7 @@ export function MonthCard({ index }: { index: number }) {
         <Field label="Budget">
           <MoneyInput value={c.budget} onChange={(v) => setMonthField(c.key, 'budget', v)} ariaLabel={`${MONTHS[c.month]} budget`} />
         </Field>
-        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1">
+        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1" sign={w && real && <PlanSign kind="spent" pair={{ wallet: real.spent, plan: c.spent }} wallet={w.name} small />}>
           <ReadOnly
             title="Total of this month's items"
             ariaLabel={`${MONTHS[c.month]} spent this month`}
@@ -336,10 +340,11 @@ export function MonthCard({ index }: { index: number }) {
         <>
       {/* Running totals (everything from the first month of the plan up to this month) */}
       <div className="mt-3 grid grid-cols-3 divide-x divide-white/[0.06] rounded-xl border border-white/[0.06] bg-black/20">
-        <Total k="Total earned" v={f(c.cumEarned, true)} usd={u(c.cumEarned, true)} cls="text-emerald-300" />
-        <Total k="Total spent" v={f(c.cumSpent, true)} usd={u(c.cumSpent, true)} cls="text-red-300" />
-        <Total k="Money left" v={f(c.cash, true)} usd={u(c.cash, true)} cls={c.cash < 0 ? 'text-red-300' : 'text-white'} />
+        <Total k="Total earned" v={f(c.cumEarned, true)} usd={u(c.cumEarned, true)} cls="text-emerald-300" sign={w && real && <PlanSign kind="earned" pair={{ wallet: real.earnedTotal, plan: c.cumEarned }} wallet={w.name} small />} />
+        <Total k="Total spent" v={f(c.cumSpent, true)} usd={u(c.cumSpent, true)} cls="text-red-300" sign={w && real && <PlanSign kind="spent" pair={{ wallet: real.spentTotal, plan: c.cumSpent }} wallet={w.name} small />} />
+        <Total k="Money left" v={f(c.cash, true)} usd={u(c.cash, true)} cls={c.cash < 0 ? 'text-red-300' : 'text-white'} sign={w && real && <PlanSign kind="left" pair={{ wallet: real.balance, plan: c.cash }} wallet={w.name} small />} />
       </div>
+      {w && real && <MonthWalletLine w={w} m={real} current={isCurrent} />}
 
       {items.length > 0 && <MonthPicker ids={items.map((i) => i.id)} />}
 
@@ -419,7 +424,8 @@ function ReadOnly({ text, cls, title, ariaLabel }: { text: string; cls: string; 
   )
 }
 
-function Field({ label, hint, className = '', children }: { label: string; hint?: ReactNode; className?: string; children: ReactNode }) {
+/** `sign`: how the wallet compares, right under the box. */
+function Field({ label, hint, className = '', sign, children }: { label: string; hint?: ReactNode; className?: string; sign?: ReactNode; children: ReactNode }) {
   return (
     <label className={`min-w-0 ${className}`}>
       <span className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-500">
@@ -427,16 +433,18 @@ function Field({ label, hint, className = '', children }: { label: string; hint?
         {hint && <span className="normal-case tracking-normal text-zinc-600">{hint}</span>}
       </span>
       {children}
+      {sign && <span className="mt-1 block empty:hidden">{sign}</span>}
     </label>
   )
 }
 
-function Total({ k, v, usd, cls }: { k: string; v: string; usd: string; cls: string }) {
+function Total({ k, v, usd, cls, sign }: { k: string; v: string; usd: string; cls: string; sign?: ReactNode }) {
   return (
     <div className="min-w-0 px-2.5 py-2">
       <p className="truncate text-[10px] font-medium uppercase tracking-wider text-zinc-500">{k}</p>
       <p className={`truncate text-sm font-semibold tabular-nums ${cls}`}>{v}</p>
       <p className="alt truncate text-[10px] tabular-nums text-zinc-500">≈ {usd}</p>
+      {sign && <div className="-ml-0.5 mt-1 empty:hidden">{sign}</div>}
     </div>
   )
 }

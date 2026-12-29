@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Check, Layers, Receipt } from 'lucide-react'
-import { allExpenseIds, useFmt, useItemIndex, useStore, type SpendInput } from '../store'
+import { allExpenseIds, bookOf, useFmt, useItemIndex, useStore, type SpendInput } from '../store'
 import { addDays, dayLabel, longDate, todayKey } from '../lib/expenses'
 import { fmt } from '../lib/money'
 import { spentDay } from '../lib/needs'
@@ -22,10 +22,6 @@ export type PayKind = 'wants' | 'needs'
 
 const needItems = (s: ReturnType<typeof useStore.getState>): NeedItem[] => s.modes.find((m) => m.id === s.modeId)?.needs?.items ?? []
 
-type Store = ReturnType<typeof useStore.getState>
-/** An expense mode's expenses and money (default: the one in use). */
-const bookOf = (s: Pick<Store, 'bookId' | 'expenses' | 'wallet' | 'bookData'>, book?: string) =>
-  !book || book === s.bookId ? { expenses: s.expenses, wallet: s.wallet } : (s.bookData[book] ?? { expenses: [], wallet: { accounts: [], entries: [] } })
 /** The name of an expense mode that isn't the one in use, to say where something went ('' for the one in use). */
 const elsewhere = (book?: string) => {
   const s = useStore.getState()

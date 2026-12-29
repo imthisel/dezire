@@ -101,6 +101,14 @@ export interface ModeInfo {
   kind?: ModeKind
   /** Needs modes: the budgets */
   needs?: NeedsPlan
+  /** Wants modes: the real money this plan is compared with. Missing = none chosen. */
+  wallet?: WalletLink
+}
+
+/** Which money a Wants mode follows: an expense mode (`book`) and accounts in it (empty = all of them, new ones too). */
+export interface WalletLink {
+  book: string
+  accounts: string[]
 }
 
 /** Wants: the long-term plan (months, items, net worth). Needs: weekly and monthly budgets for everyday spending. */

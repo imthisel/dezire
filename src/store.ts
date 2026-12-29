@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { create } from './lib/createStore'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { Category, Expense, ExpenseBook, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale, VehicleType } from './lib/types'
+import type { Category, Expense, ExpenseBook, ExpenseCategory, Goal, GoalArea, GoalAreaDef, IncomeSource, Item, LifeGoal, LifePlan, ItemKind, ItemLink, ModeKind, MonthData, NeedItem, NeedsPlan, PlanStep, ModeData, ModeInfo, Result, RunningCosts, SourceKind, SourceStage, Task, TaskKind, TaskType, Trend, VehicleSale, VehicleType, WalletLink } from './lib/types'
 import {
   DEFAULT_GOAL_AREAS, DEFAULT_KINDS, GOAL_COLORS, GOAL_ICONS, KIND_COLORS, KIND_ICONS, SOURCE_KINDS, SOURCE_STAGES, UNKNOWN_AREA, UNKNOWN_KIND,
   guessAreaIcon, guessIcon,
@@ -20,6 +20,7 @@ import { isSent, modeKind, parseNeeds, spentDay, starterNeeds, unlinkedCopy, unl
 import { DEFAULT_DEVICE, DEFAULT_PREFS, MOVED_TO_ACCOUNT, live, parseDevice, parsePrefs, type DevicePrefs, type Prefs } from './lib/prefs'
 import { DEFAULT_SCHOOL, parseSchool, type School } from './lib/school'
 import { EMPTY_WALLET, parseWallet, type Wallet } from './lib/wallet'
+import { parseWalletLink } from './lib/planWallet'
 import { cleanForward, guessEmoji, parseForward, type Forward, type ForwardPatch } from './lib/forward'
 import { DEFAULT_TASK_KINDS, MAX_TASK_KIND_NAME, TASK_COLORS, UNKNOWN_TASK_KIND, cleanTask, guessTaskIcon, parseTaskKinds, parseTasks, type TaskInput } from './lib/tasks'
 
@@ -48,6 +49,8 @@ export type ModalState =
   | { type: 'wallet'; mode: 'add' | 'out' | 'move' | 'set'; account?: string; editId?: string }
   /** Marking things spent: which money account paid (see PayFrom). `what`: how to name them, like “Rolex”. */
   | { type: 'pay'; kind: 'wants' | 'needs'; ids: string[]; what?: string }
+  /** Which wallet the Wants mode in use is compared with */
+  | { type: 'planWallet' }
   | null
 export type PhoneCols = 1 | 2 | 3
 export type View = 'planner' | 'life' | 'plan' | 'favorites' | 'assets' | 'expenses' | 'calendar' | 'forward' | 'school' | 'grades' | 'journal' | 'help' | 'settings'
@@ -431,6 +434,8 @@ export interface State {
   switchMode: (id: string) => void
   /** Adds a mode, empty or as a copy of the one in use (same kind only), and opens it. Returns its id. */
   addMode: (name: string, copy: boolean, kind?: ModeKind) => string
+  /** Chooses the real money the mode in use is compared with (null: none). */
+  setModeWallet: (link: WalletLink | null) => void
   /** Changes the budgets of the Needs mode in use. */
   setNeeds: (patch: Partial<NeedsPlan>) => void
   /** One month's budget, in place of the usual one (null: back to the usual one). */
@@ -967,6 +972,7 @@ export const useStore = create<State>()(
           name: name.trim().slice(0, MAX_MODE_NAME) || `Mode ${s.modes.length + 1}`,
           createdAt: Date.now(),
           ...(kind === 'needs' ? { kind, needs: sameKind && from?.needs ? unlinkedCopy(from.needs) : starterNeeds(s.expenseCats) } : {}),
+          ...(sameKind && kind === 'wants' && from?.wallet ? { wallet: from.wallet } : {}),
         }
         const data = sameKind && kind === 'wants' ? copyOfPlan(s) : emptyMode()
         set({ modes: [...s.modes, mode], modeData: { ...s.modeData, [mode.id]: data } })
@@ -991,6 +997,14 @@ export const useStore = create<State>()(
             return now.modeId === id ? { ...before, modes } : { modeData: { ...now.modeData, [id]: before }, modes }
           })
       },
+      setModeWallet: (link) =>
+        set((s) => ({
+          modes: s.modes.map((m) => {
+            if (m.id !== s.modeId) return m
+            const { wallet: _before, ...rest } = m
+            return link ? { ...rest, wallet: link } : rest
+          }),
+        })),
       setNeeds: (patch) => set((s) => ({ modes: changeNeeds(s, (n) => ({ ...n, ...patch })) })),
       setNeedMonthBudget: (key, amount) =>
         set((s) => ({
@@ -1859,7 +1873,7 @@ export const useStore = create<State>()(
           life: parseLife(p.life),
           blurred: Array.isArray(p.blurred) ? p.blurred.filter((id): id is string => typeof id === 'string') : [],
           peeking: null,
-          ...(p.modes ? { modes: p.modes.map((m) => (m.needs ? { ...m, needs: parseNeeds(m.needs) } : m)) } : {}),
+          ...(p.modes ? { modes: p.modes.map((m) => ({ ...m, ...(m.needs ? { needs: parseNeeds(m.needs) } : {}), ...(m.wallet ? { wallet: parseWalletLink(m.wallet) } : {}) })) } : {}),
         }
       },
     },
@@ -2029,6 +2043,11 @@ function putBackExpenses(s: Books, taken: Taken[]): Partial<Pick<State, 'expense
   const missing = taken.filter((t) => !findExpense(s, t.expense.id))
   return missing.reduce<Partial<Pick<State, 'expenses' | 'bookData'>>>((patch, t) => ({ ...patch, ...addToBook({ ...s, ...patch }, t.book, [t.expense]) }), {})
 }
+/** An expense mode's expenses and money (default: the one in use; one that's gone: nothing). */
+export const bookOf = (s: Pick<State, 'bookId' | 'expenses' | 'wallet' | 'bookData'>, book?: string): BookData =>
+  !book || book === s.bookId ? { expenses: s.expenses, wallet: s.wallet } : (s.bookData[book] ?? EMPTY_BOOK)
+const EMPTY_BOOK: BookData = { expenses: [], wallet: EMPTY_WALLET }
+
 /** Adds expenses to an expense mode (default: the one in use; one that's gone: the one in use too). */
 function addToBook(s: Books, book: string | undefined, made: Expense[]): Partial<Pick<State, 'expenses' | 'bookData'>> {
   if (!book || book === s.bookId || !s.books.some((b) => b.id === book)) return { expenses: [...s.expenses, ...made] }
@@ -2332,8 +2351,9 @@ function parseModes(raw: unknown, kinds: ItemKind[]): { list: ModeInfo[]; data: 
     for (const x of raw as Record<string, unknown>[]) {
       if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id) continue
       const name = typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, MAX_MODE_NAME) : ''
+      const wallet = parseWalletLink(x.wallet)
       if (x.id === MAIN_MODE) {
-        main = { ...main, name: name || 'Main' }
+        main = { ...main, name: name || 'Main', ...(wallet ? { wallet } : {}) }
         continue
       }
       if (list.some((m) => m.id === x.id)) continue
@@ -2341,7 +2361,7 @@ function parseModes(raw: unknown, kinds: ItemKind[]): { list: ModeInfo[]; data: 
         id: x.id,
         name: name || `Mode ${list.length + 2}`,
         createdAt: Number(x.createdAt) || Date.now(),
-        ...(x.kind === 'needs' ? { kind: 'needs' as const, needs: parseNeeds(x.needs) } : {}),
+        ...(x.kind === 'needs' ? { kind: 'needs' as const, needs: parseNeeds(x.needs) } : wallet ? { wallet } : {}),
       })
       data[x.id] = {
         months: parseMonths(x.months, kinds),

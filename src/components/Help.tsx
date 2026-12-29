@@ -118,6 +118,30 @@ const ARTICLES: Article[] = [
     ),
   },
   {
+    id: 'wants-wallet',
+    topic: 'wants',
+    title: 'Compare your plan with your real money',
+    words: 'wallet over under sign compare money left total earned spent goal real balance account mode',
+    body: (
+      <>
+        <p>
+          On the Overview, choose {b('Compare with a wallet')} and pick the accounts this plan should follow. Each Wants mode has its own choice.
+        </p>
+        <p>
+          Small signs then show if your wallet is over or under the plan: for {b('Money left')}, {b('Total earned')} and {b('Total spent')}, and in each month for what
+          you made and spent. Your plan's own numbers don't change.
+        </p>
+        <ul>
+          <li>{b('Made')}: money added, or moved in from an account you didn't pick.</li>
+          <li>{b('Spent')}: expenses, money taken out, or moved to an account you didn't pick.</li>
+          <li>Counting an account again adds the difference to made or spent. What it held when you first set it up only counts in {b('Total earned')}.</li>
+        </ul>
+        <p>Your wallet only knows up to today, so it's always compared with the plan up to this month.</p>
+      </>
+    ),
+    action: { label: 'Open the Overview', run: () => goTo('overview') },
+  },
+  {
     id: 'wants-spent',
     topic: 'wants',
     title: 'Mark something as bought',

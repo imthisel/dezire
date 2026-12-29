@@ -20,6 +20,7 @@ import { TaskModal } from './components/TaskModal'
 import { SchoolTaskModal } from './components/SchoolTaskModal'
 import { WalletModal } from './components/Wallet'
 import { PayModal } from './components/PayFrom'
+import { PlanWalletModal } from './components/PlanWallet'
 import { ItemModal } from './components/ItemModal'
 import { MoveDialog } from './components/MoveDialog'
 import { GoalModal } from './components/GoalModal'
@@ -220,6 +221,7 @@ function Modals() {
       {modal.type === 'school' && <SchoolTaskModal key={modal.editId ?? `new-${modal.column ?? ''}-${modal.due ?? ''}`} {...modal} />}
       {modal.type === 'pay' && <PayModal key={modal.ids.join()} kind={modal.kind} ids={modal.ids} what={modal.what} />}
       {modal.type === 'wallet' && <WalletModal key={`${modal.mode}-${modal.account ?? ''}-${modal.editId ?? ''}`} mode={modal.mode} account={modal.account} editId={modal.editId} />}
+      {modal.type === 'planWallet' && <PlanWalletModal />}
       {modal.type === 'life' && <LifeGoalModal key={modal.editId ?? 'new'} editId={modal.editId} text={modal.text} area={modal.area} />}
       {modal.type === 'kinds' && <KindsModal onClose={close} />}
       {modal.type === 'goalAreas' && <GoalAreasModal onClose={close} openId={modal.openId} add={modal.add} />}
