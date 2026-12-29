@@ -153,7 +153,7 @@ export function Sidebar() {
 
             {!hiddenNav.includes('setups') && <SetupLinks on={inWants && active === 'assets' && inSetups} />}
 
-            {!hiddenNav.includes('assets') && <SubGroup label="What you own">
+            {!hiddenNav.includes('assets') && <SubGroup label="What you own" onHide={hideAssets}>
             <Link
               icon={Gem}
               label="Assets"
@@ -636,10 +636,35 @@ function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: 
   )
 }
 
-function SubGroup({ label, children }: { label: string; children: ReactNode }) {
+/** Takes "What you own" out of the menu, the same as its eye in "Customize menu" (and in Settings). */
+function hideAssets() {
+  const { prefs, setPrefs } = useStore.getState()
+  if (prefs.hiddenNav.includes('assets')) return
+  setPrefs({ hiddenNav: [...prefs.hiddenNav, 'assets'] })
+  toast.undo('“What you own” is hidden. Bring it back in Customize menu.', () => {
+    const s = useStore.getState()
+    s.setPrefs({ hiddenNav: s.prefs.hiddenNav.filter((id) => id !== 'assets') })
+  })
+}
+
+/** `onHide`: an eye beside the title takes the group out of the menu (shown when pointed at; always on touch screens). */
+function SubGroup({ label, onHide, children }: { label: string; onHide?: () => void; children: ReactNode }) {
   return (
-    <div className="pt-3">
-      <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-600">{label}</p>
+    <div className="group/sub pt-3">
+      <div className="mb-1 flex items-center justify-between gap-2 pl-3 pr-1.5">
+        <p className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-600">{label}</p>
+        {onHide && (
+          <button
+            type="button"
+            onClick={onHide}
+            aria-label={`Hide “${label}” from the menu`}
+            title={`Hide “${label}” from the menu (your data stays)`}
+            className="-my-1.5 grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 opacity-0 transition hover:bg-white/10 hover:text-white focus-visible:opacity-100 group-hover/sub:opacity-100 [@media(hover:none)]:opacity-100"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
       <div className="space-y-0.5">{children}</div>
     </div>
   )
@@ -832,7 +857,7 @@ const WANTS_PARTS: { id: NavId; label: string; icon: typeof Flag; tint: string }
   { id: 'life', label: 'Life goals', icon: Mountain, tint: 'bg-violet-400/15 text-violet-200' },
   { id: 'favorites', label: 'Favorites', icon: Star, tint: 'bg-amber-400/15 text-amber-200' },
   { id: 'setups', label: 'Setups', icon: Car, tint: 'bg-teal-400/15 text-teal-200' },
-  { id: 'assets', label: 'Assets', icon: Gem, tint: 'bg-cyan-400/15 text-cyan-200' },
+  { id: 'assets', label: 'What you own (Assets)', icon: Gem, tint: 'bg-cyan-400/15 text-cyan-200' },
 ]
 
 /**
