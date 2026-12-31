@@ -37,6 +37,7 @@ const CHARTS = [
   { id: 'networth', label: 'Net worth chart', hint: 'On the Overview' },
   { id: 'assets', label: 'Assets card', hint: 'On the Overview' },
   { id: 'spend', label: 'Spending chart', hint: 'On Expenses' },
+  { id: 'expense-modes', label: 'Expense modes', hint: 'The row of modes on Expenses, when you have more than one' },
 ]
 
 export function AppearanceSection() {

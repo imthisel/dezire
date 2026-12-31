@@ -7,10 +7,10 @@ import { stampSchool, stampsPaused } from './lib/school'
  * The store never changes its data in place, so a step is just the references from before the change: cheap to keep.
  */
 
-/** The account's data: what an undo puts back. `modeId` goes with it, so a mode's plan always returns to its own mode. */
+/** The account's data: what an undo puts back. `modeId` and `bookId` go with it, so a mode's plan or expenses always return to their own mode. */
 const KEYS = [
   'months', 'kinds', 'goals', 'goalNotes', 'life', 'goalAreas', 'sources', 'birthday', 'yearNotes', 'currency', 'expenses', 'expenseCats', 'places',
-  'layouts', 'setupNotes', 'setupFavorites', 'modes', 'modeId', 'modeData', 'tasks', 'forward', 'taskKinds', 'school', 'wallet', 'prefs',
+  'layouts', 'setupNotes', 'setupFavorites', 'modes', 'modeId', 'modeData', 'tasks', 'forward', 'taskKinds', 'school', 'wallet', 'books', 'bookId', 'bookData', 'prefs',
 ] as const
 
 type State = ReturnType<typeof useStore.getState>
@@ -114,6 +114,7 @@ export function startHistory() {
     // Opening another mode isn't a change to undo. Steps keep the mode they were made in, so they still undo correctly.
     if (keys.length === 1 && keys[0] === 'modeId') return
     if (s.modeId !== prev.modeId && s.modes === prev.modes) return
+    if (s.bookId !== prev.bookId && s.books === prev.books) return
 
     const now = Date.now()
     const sig = keys.join()

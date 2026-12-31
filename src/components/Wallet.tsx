@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowRight, Banknote, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, History, CreditCard, Landmark, Minus, Pencil, PiggyBank, Plus,
+  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowRight, Banknote, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, History, CreditCard, Landmark, Layers, Minus, Pencil, PiggyBank, Plus,
   Receipt, Scale, Settings2, Smartphone, Tags, Trash2, Wallet as WalletIcon, X,
 } from 'lucide-react'
 import { useAlt, useFmt, useStore } from '../store'
@@ -19,7 +19,8 @@ import { toast } from '../toast'
 import { BlurToggle, Blurred } from './Blur'
 import { useLinkSources } from './Spent'
 import { MONTHS_SHORT } from '../lib/time'
-import { ExpenseModesModal } from './ExpenseModes'
+import { ExpenseModesModal, pickBook } from './ExpenseModes'
+import { useChartHidden } from './ChartToggle'
 import { moveIn, useDragId, useSortable } from '../sortable'
 import { DropLine, Grip } from './DropLine'
 
@@ -84,6 +85,7 @@ export function WalletCard() {
 function Start() {
   const f = useFmt()
   const modes = useStore((s) => s.books.length)
+  const modesHidden = useChartHidden(MODES_ID)
   const [rows, setRows] = useState(() => STARTER_ACCOUNTS.map((a, i) => ({ key: i, name: a.name, amount: null as number | null })))
   const nextKey = useRef(rows.length)
   const suggestions = SUGGESTED_ACCOUNTS.filter((n) => !rows.some((r) => r.name.trim().toLowerCase() === n.toLowerCase()))
@@ -116,9 +118,9 @@ function Start() {
           <h3 className="text-base font-semibold text-white">Your money</h3>
           <p className="text-sm text-zinc-400">How much is in each? Expenses come off it automatically.</p>
         </div>
-        {modes < 2 && <ModeSwitch compact />}
+        {modes < 2 ? <ModeSwitch compact /> : <ModesToggle />}
       </div>
-      {modes > 1 && (
+      {modes > 1 && !modesHidden && (
         <div className="relative mt-3">
           <ModeSwitch />
         </div>
@@ -220,6 +222,27 @@ function renameSource(from: string, to: string) {
 
 // ---- Expense modes: each has its own money ----
 
+const MODES_ID = 'expense-modes'
+
+/** Hides the row of modes, or brings it back. Always in the same spot; remembered. */
+function ModesToggle() {
+  const hidden = useChartHidden(MODES_ID)
+  const label = hidden ? 'Show expense modes' : 'Hide expense modes'
+  return (
+    <button
+      type="button"
+      onClick={() => useStore.getState().toggleChart(MODES_ID)}
+      aria-expanded={!hidden}
+      aria-label={label}
+      title={label}
+      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white"
+    >
+      <Layers className="h-3.5 w-3.5" /> Modes
+      <ChevronDown className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-200 ${hidden ? '' : 'rotate-180'}`} />
+    </button>
+  )
+}
+
 /** Switch expense modes with one tap, or start a new one. */
 function ModeSwitch({ compact }: { compact?: boolean }) {
   const books = useStore((s) => s.books)
@@ -245,7 +268,7 @@ function ModeSwitch({ compact }: { compact?: boolean }) {
               key={b.id}
               role="tab"
               aria-selected={on}
-              onClick={() => !on && useStore.getState().switchBook(b.id)}
+              onClick={() => pickBook(b.id)}
               className={`inline-flex h-8 shrink-0 items-center rounded-full border px-3 text-[13px] font-medium transition active:scale-95 ${
                 on ? 'border-emerald-400/40 bg-emerald-500/[0.12] text-white' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-white'
               }`}
@@ -273,6 +296,7 @@ function Tracker({ state, today }: { state: WalletState; today: string }) {
   const u = useAlt()
   const shown = useGlide(state.total)
   const modes = useStore((s) => s.books.length)
+  const modesHidden = useChartHidden(MODES_ID)
   const [managing, setManaging] = useState(false)
   const [panel, setPanel] = useState<null | 'in' | 'activity'>(null)
   const negative = state.total < 0
@@ -304,14 +328,14 @@ function Tracker({ state, today }: { state: WalletState; today: string }) {
           </span>
           <h3 className="text-sm font-semibold text-zinc-100">Your money</h3>
           <span className="flex-1" />
-          {modes < 2 && <ModeSwitch compact />}
+          {modes < 2 ? <ModeSwitch compact /> : <ModesToggle />}
           <BlurToggle id="x-wallet" name="your money" />
           <button onClick={() => setManaging(true)} title="Accounts: add, rename, fix a balance" aria-label="Accounts" className="grid h-8 w-8 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/5 hover:text-white">
             <Settings2 className="h-4 w-4" />
           </button>
         </div>
-        {modes > 1 && (
-          <div className="mt-3">
+        {modes > 1 && !modesHidden && (
+          <div className="animate-fade mt-3">
             <ModeSwitch />
           </div>
         )}

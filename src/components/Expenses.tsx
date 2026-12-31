@@ -16,6 +16,7 @@ import { ExpenseSettings, type SettingsTab } from './ExpenseSettings'
 import { toast } from '../toast'
 import { useLinkSources, type LinkSource } from './Spent'
 import { WalletCard } from './Wallet'
+import { useLastBook } from './ExpenseModes'
 import { FitText } from './FitText'
 import { SpendDonut, barColor, type Slice } from './SpendDonut'
 import { oneOf, readView, setView } from '../views'
@@ -37,6 +38,7 @@ const NO_FILTERS: Filters = { cat: null, place: null, q: '' }
 export const openAddExpense = (date?: string) => useStore.getState().openModal({ type: 'expense', date })
 
 export function Expenses() {
+  useLastBook()
   const expenses = useStore((s) => s.expenses)
   const f = useFmt()
   const today = todayKey()

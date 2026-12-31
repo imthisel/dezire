@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Crown, Eraser, Pencil, Plus, Trash2, Wallet as WalletIcon } from 'lucide-react'
 import { MAIN_BOOK, MAX_MODE_NAME, useFmt, useStore } from '../store'
 import { walletState } from '../lib/wallet'
 import type { Expense, ExpenseBook } from '../lib/types'
 import { Modal } from './Modal'
 import { toast } from '../toast'
+import { setView } from '../views'
 
 /*
  * Expense modes: separate sets of expenses, each with its own money (wallets). Switching modes switches both, so a
@@ -29,10 +30,33 @@ function useBooks() {
   })
 }
 
+/** The expense mode last picked, kept with the account. */
+const LAST_BOOK = 'expense-mode'
+
+/** Opens an expense mode and remembers it: it's the one Expenses opens on next time. */
+export function pickBook(id: string) {
+  setView(LAST_BOOK, id)
+  useStore.getState().switchBook(id)
+}
+
+/**
+ * Opens Expenses on the mode last picked, even if something else opened another one since (editing an expense from a
+ * Wants item) or this is a new device. Once per visit, as soon as that mode is here, so it never switches mid-use.
+ */
+export function useLastBook() {
+  const last = useStore((s) => s.prefs.views[LAST_BOOK])
+  const here = useStore((s) => s.books.some((b) => b.id === last))
+  const done = useRef(false)
+  useEffect(() => {
+    if (done.current || !here || typeof last !== 'string') return
+    done.current = true
+    useStore.getState().switchBook(last)
+  }, [last, here])
+}
+
 function switchTo(b: ExpenseBook) {
-  const s = useStore.getState()
-  if (b.id === s.bookId) return
-  s.switchBook(b.id)
+  if (b.id === useStore.getState().bookId) return
+  pickBook(b.id)
   toast.info(`Expenses: ${b.name}.`)
 }
 
@@ -171,7 +195,7 @@ function NewBookForm({ onCancel, onDone }: { onCancel: () => void; onDone: () =>
   function create() {
     const s = useStore.getState()
     const label = name.trim() || `Mode ${count + 1}`
-    s.addBook(label, keep)
+    pickBook(s.addBook(label, keep))
     toast.success(keep ? `Made “${label}” with ${plural(has, 'expense')} kept from ${current}. Set up its wallets to start.` : `Made “${label}”. Set up its wallets to start.`)
     onDone()
   }
