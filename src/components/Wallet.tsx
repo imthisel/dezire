@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowRight, Banknote, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, History, CreditCard, Landmark, Layers, Minus, Pencil, PiggyBank, Plus,
+  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowRight, Banknote, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Copy, History, CreditCard, Landmark, Layers, Minus, Pencil, PiggyBank, Plus,
   Receipt, Scale, Settings2, Smartphone, Tags, Trash2, Wallet as WalletIcon, X,
 } from 'lucide-react'
 import { useAlt, useFmt, useStore } from '../store'
@@ -21,6 +21,7 @@ import { useLinkSources } from './Spent'
 import { MONTHS_SHORT } from '../lib/time'
 import { ExpenseModesModal, pickBook } from './ExpenseModes'
 import { useChartHidden } from './ChartToggle'
+import { openCopy } from './CopyExpenses'
 import { moveIn, useDragId, useSortable } from '../sortable'
 import { DropLine, Grip } from './DropLine'
 
@@ -281,6 +282,9 @@ function ModeSwitch({ compact }: { compact?: boolean }) {
           <Plus className="h-3.5 w-3.5" /> New
         </button>
       </div>
+      <button onClick={() => openCopy()} aria-label="Copy expenses from another mode" title="Copy expenses from another mode" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/5 hover:text-white">
+        <Copy className="h-3.5 w-3.5" />
+      </button>
       <button onClick={() => setOpen('manage')} aria-label="Rename or delete modes" title="Rename or delete modes" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-white/5 hover:text-white">
         <Pencil className="h-3.5 w-3.5" />
       </button>
@@ -306,7 +310,7 @@ function Tracker({ state, today }: { state: WalletState; today: string }) {
     let inn = 0
     let spent = 0
     for (const m of state.moves) {
-      if (m.date < monthStart) continue
+      if ((m.spentOn ?? m.date) < monthStart) continue
       if (m.kind === 'add') inn += m.amount
       else if (m.kind === 'expense') spent += m.amount
     }
@@ -781,6 +785,7 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
                               <>
                                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${colorOf(acc).bar}`} />
                                 {acc.name}
+                                {m.spentOn && m.spentOn !== m.date && ` · copied, spent ${dayLabel(m.spentOn, today)}`}
                               </>
                             )}
                             {m.kind === 'move' && 'Between accounts'}

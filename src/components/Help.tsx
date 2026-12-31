@@ -230,6 +230,26 @@ const ARTICLES: Article[] = [
     action: { label: 'Open Expenses', run: () => goTo('expenses') },
   },
   {
+    id: 'expenses-copy',
+    topic: 'money',
+    title: 'Copy expenses to another expense mode',
+    words: 'copy duplicate month all transfer add merge mode expenses negative below zero',
+    body: (
+      <>
+        <p>
+          On the Expenses page, open {b('Modes')} and tap the copy button next to them. Pick the mode to copy from and the one to copy to, tick a month, a few, or {b('All months')}, then
+          tap {b('Copy')}. The originals stay where they are.
+        </p>
+        <p>
+          The copies come off the money in the mode they go to, even if they're from an older month. If there isn't enough, it shows below zero until you use {b('Add money')}. Which
+          account paid isn't copied. To only list them, switch off {b('Take them off the money')}.
+        </p>
+        <p>Expenses that were already copied are skipped, so you can copy the same month again later to bring only the new ones.</p>
+      </>
+    ),
+    action: { label: 'Open Expenses', run: () => goTo('expenses') },
+  },
+  {
     id: 'money-why',
     topic: 'money',
     title: 'Why didn’t my balance change?',

@@ -1,5 +1,5 @@
 import type { Expense, WalletLink } from './types'
-import { round, type Wallet, type WalletAccount, type WalletEntry } from './wallet'
+import { moneyDay, round, type Wallet, type WalletAccount, type WalletEntry } from './wallet'
 import type { MonthCalc } from './calc'
 
 /*
@@ -85,7 +85,7 @@ export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], t
   const logged = new Map<string, number>()
   for (const e of expenses) logged.set(e.date.slice(0, 7), round((logged.get(e.date.slice(0, 7)) ?? 0) + e.amount))
   // Kept from another expense mode: never paid from this one's money.
-  for (const e of expenses) if (!e.kept) push(e.account || main, { date: e.date, at: e.createdAt, by: -e.amount, flow: true })
+  for (const e of expenses) if (!e.kept) push(e.account || main, { date: moneyDay(e), at: e.createdAt, by: -e.amount, flow: true })
 
   const made = new Map<string, number>()
   const spent = new Map<string, number>()

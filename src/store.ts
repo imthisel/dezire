@@ -20,6 +20,7 @@ import { isSent, modeKind, parseNeeds, spentDay, starterNeeds, unlinkedCopy, unl
 import { DEFAULT_DEVICE, DEFAULT_PREFS, MOVED_TO_ACCOUNT, live, parseDevice, parsePrefs, type DevicePrefs, type Prefs } from './lib/prefs'
 import { DEFAULT_SCHOOL, parseSchool, type School } from './lib/school'
 import { EMPTY_WALLET, parseWallet, type Wallet } from './lib/wallet'
+import { copyInto } from './lib/copyExpenses'
 import { parseWalletLink } from './lib/planWallet'
 import { cleanForward, guessEmoji, parseForward, type Forward, type ForwardPatch } from './lib/forward'
 import { DEFAULT_TASK_KINDS, MAX_TASK_KIND_NAME, TASK_COLORS, UNKNOWN_TASK_KIND, cleanTask, guessTaskIcon, parseTaskKinds, parseTasks, type TaskInput } from './lib/tasks'
@@ -51,6 +52,8 @@ export type ModalState =
   | { type: 'pay'; kind: 'wants' | 'needs'; ids: string[]; what?: string }
   /** Which wallet the Wants mode in use is compared with */
   | { type: 'planWallet' }
+  /** Copying expenses into another expense mode. `from`: the mode to copy from. `month` ("2027-03"): already picked. */
+  | { type: 'copyExpenses'; from?: string; month?: string }
   | null
 export type PhoneCols = 1 | 2 | 3
 export type View = 'planner' | 'life' | 'plan' | 'favorites' | 'assets' | 'expenses' | 'calendar' | 'forward' | 'school' | 'grades' | 'journal' | 'help' | 'settings'
@@ -594,6 +597,8 @@ export interface State {
   removeBook: (id: string) => void
   /** Takes the kept (not counted) expenses out of an expense mode. Returns how many. */
   clearKept: (id: string) => number
+  /** Copies one mode's expenses in these months ("2027-03") into another, skipping what's already there. `count`: they come off its money. */
+  copyExpenses: (from: string, to: string, months: ReadonlySet<string>, count: boolean) => { count: number; undo: () => void }
 
   importData: (data: unknown) => Result
   resetAll: () => void
@@ -1645,7 +1650,7 @@ export const useStore = create<State>()(
         const s = get()
         const book: ExpenseBook = { id: shortId(), name: name.trim().slice(0, MAX_MODE_NAME) || `Mode ${s.books.length + 1}`, createdAt: Date.now() }
         // Kept: the same expenses, as copies that never touch the new mode's money (and aren't linked to any item).
-        const expenses: Expense[] = keep ? s.expenses.map(({ account: _a, ...e }) => ({ ...e, id: shortId(), kept: true })) : []
+        const expenses: Expense[] = keep ? s.expenses.map(({ account: _a, offOn: _o, ...e }) => ({ ...e, id: shortId(), kept: true, copyOf: e.copyOf ?? e.id })) : []
         set({ books: [...s.books, book], bookData: { ...s.bookData, [book.id]: { expenses, wallet: EMPTY_WALLET } } })
         get().switchBook(book.id)
         return book.id
@@ -1671,6 +1676,27 @@ export const useStore = create<State>()(
         if (id === s.bookId) set({ expenses: left })
         else set({ bookData: { ...s.bookData, [id]: { ...s.bookData[id], expenses: left } } })
         return n
+      },
+      copyExpenses: (from, to, months, count) => {
+        const s = get()
+        const has = (id: string) => s.books.some((b) => b.id === id)
+        if (from === to || !has(from) || !has(to)) return { count: 0, undo: () => {} }
+        const old = bookOf(s, to)
+        const { added, expenses, wallet } = copyInto(bookOf(s, from).expenses, old, months, count)
+        if (!added.length) return { count: 0, undo: () => {} }
+        set(to === s.bookId ? { expenses, wallet } : { bookData: { ...s.bookData, [to]: { expenses, wallet } } })
+        const ids = new Set<string | undefined>(added.map((e) => e.id))
+        const undo = () =>
+          set((now) => {
+            const next = { ...now, ...dropExpenses(now, ids) }
+            // Money tracking that only started for these stops again, unless it's been changed since.
+            if (wallet !== old.wallet && bookOf(now, to).wallet === wallet) {
+              if (to === now.bookId) next.wallet = old.wallet
+              else next.bookData = { ...next.bookData, [to]: { ...next.bookData[to], wallet: old.wallet } }
+            }
+            return { expenses: next.expenses, wallet: next.wallet, bookData: next.bookData }
+          })
+        return { count: added.length, undo }
       },
 
       school: DEFAULT_SCHOOL,
@@ -2305,6 +2331,8 @@ function compactExpense(e: Expense) {
   if (e.notes) out.notes = e.notes
   if (e.account) out.account = e.account
   if (e.kept) out.kept = true
+  if (e.copyOf) out.copyOf = e.copyOf
+  if (e.offOn) out.offOn = e.offOn
   return out
 }
 

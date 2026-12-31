@@ -114,6 +114,8 @@ export function parseExpenses(list: unknown): Expense[] {
       notes: typeof x.notes === 'string' ? x.notes.slice(0, 2000) : '',
       ...(typeof x.account === 'string' && x.account ? { account: x.account.slice(0, 64) } : {}),
       ...(x.kept === true ? { kept: true } : {}),
+      ...(typeof x.copyOf === 'string' && x.copyOf ? { copyOf: x.copyOf.slice(0, 64) } : {}),
+      ...(typeof x.offOn === 'string' && isDate(x.offOn) ? { offOn: x.offOn } : {}),
       createdAt: Number(x.createdAt) || Date.now(),
     })
   }

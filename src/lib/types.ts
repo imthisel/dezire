@@ -256,6 +256,10 @@ export interface Expense {
   account?: string
   /** Kept from another expense mode when this one was made: listed and counted as spending, but never taken off this mode's money. */
   kept?: boolean
+  /** Copied from another expense mode: the id of the expense it first came from, so it's never copied twice. */
+  copyOf?: string
+  /** Copied: the day it was, "YYYY-MM-DD". It comes off this mode's money then, even if it's dated before the last count (see moneyDay). */
+  offOn?: string
   createdAt: number
 }
 

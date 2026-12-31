@@ -73,6 +73,9 @@ const ACCOUNT_COLORS = ['lime', 'blue', 'cyan', 'violet', 'pink', 'orange', 'tea
 /** Did this happen after the account was set? Later days do; the same day only if entered after; future days don't yet. */
 const counts = (date: string, at: number, set: WalletEntry, today: string) => date <= today && (date > set.date || (date === set.date && at > set.at))
 
+/** The day an expense comes off the money: its own, or for one copied from another mode, the day it was copied if that's later. */
+export const moneyDay = (e: Expense) => (e.offOn && e.offOn > e.date ? e.offOn : e.date)
+
 /** One line of activity: a wallet entry or an expense. */
 export type Move = {
   id: string
@@ -85,6 +88,8 @@ export type Move = {
   date: string
   at: number
   expenseId?: string
+  /** Expenses: the day it was spent (`date` is the day it came off the money, see moneyDay) */
+  spentOn?: string
 }
 
 export type AccountState = { account: WalletAccount; set: WalletEntry; balance: number }
@@ -117,8 +122,9 @@ export function walletState(w: Wallet, expenses: Expense[], today = todayKey()) 
     // Kept from another expense mode: it was paid from that mode's money, not this one's.
     if (e.kept) continue
     const a = e.account || main
-    if (!known.has(a) || !counts(e.date, e.createdAt, sets.get(a)!, today)) continue
-    moves.push({ id: e.id, kind: 'expense', account: a, amount: e.amount, label: e.name, date: e.date, at: e.createdAt, expenseId: e.id })
+    const date = moneyDay(e)
+    if (!known.has(a) || !counts(date, e.createdAt, sets.get(a)!, today)) continue
+    moves.push({ id: e.id, kind: 'expense', account: a, amount: e.amount, label: e.name, date, at: e.createdAt, expenseId: e.id, spentOn: e.date })
   }
   moves.sort((x, y) => x.date.localeCompare(y.date) || x.at - y.at)
 
@@ -179,7 +185,7 @@ export function totalByDay(state: WalletState, today = todayKey(), days = 30) {
 export function dailySpend(state: WalletState, today = todayKey()) {
   const from = state.since > addDays(today, -13) ? state.since : addDays(today, -13)
   const days = Math.max(1, Math.round((fromKey(today).getTime() - fromKey(from).getTime()) / 86400000) + 1)
-  return state.moves.reduce((n, m) => (m.kind === 'expense' && m.date >= from ? n + m.amount : n), 0) / days
+  return state.moves.reduce((n, m) => (m.kind === 'expense' && (m.spentOn ?? m.date) >= from ? n + m.amount : n), 0) / days
 }
 
 // ---- Changes ----

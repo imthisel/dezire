@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, Crown, Eraser, Pencil, Plus, Trash2, Wallet as WalletIcon } from 'lucide-react'
+import { Check, Copy, Crown, Eraser, Pencil, Plus, Trash2, Wallet as WalletIcon } from 'lucide-react'
 import { MAIN_BOOK, MAX_MODE_NAME, useFmt, useStore } from '../store'
 import { walletState } from '../lib/wallet'
 import type { Expense, ExpenseBook } from '../lib/types'
 import { Modal } from './Modal'
 import { toast } from '../toast'
 import { setView } from '../views'
+import { openCopy } from './CopyExpenses'
 
 /*
  * Expense modes: separate sets of expenses, each with its own money (wallets). Switching modes switches both, so a
@@ -87,9 +88,16 @@ export function ExpenseModesModal({ onClose, startAdding }: { onClose: () => voi
         {adding ? (
           <NewBookForm onCancel={books.length > 1 ? () => setAdding(false) : onClose} onDone={onClose} />
         ) : (
-          <button onClick={() => setAdding(true)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 py-2.5 text-sm font-medium text-zinc-300 transition hover:border-white/30 hover:text-white">
-            <Plus className="h-4 w-4" /> New expense mode
-          </button>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button onClick={() => setAdding(true)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 py-2.5 text-sm font-medium text-zinc-300 transition hover:border-white/30 hover:text-white">
+              <Plus className="h-4 w-4" /> New expense mode
+            </button>
+            {books.length > 1 && (
+              <button onClick={() => (onClose(), openCopy())} className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 py-2.5 text-sm font-medium text-zinc-300 transition hover:border-white/25 hover:text-white">
+                <Copy className="h-4 w-4" /> Copy expenses
+              </button>
+            )}
+          </div>
         )}
       </div>
     </Modal>

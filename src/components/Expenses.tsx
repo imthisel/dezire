@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Download, Lightbulb, MapPin, NotebookPen, Plus, Receipt, Search, Settings2,
+  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Lightbulb, MapPin, NotebookPen, Plus, Receipt, Search, Settings2,
   ShoppingBasket, Sparkles, Target, Trash2, X,
 } from 'lucide-react'
 import { useFmt, useStore } from '../store'
@@ -17,6 +17,7 @@ import { toast } from '../toast'
 import { useLinkSources, type LinkSource } from './Spent'
 import { WalletCard } from './Wallet'
 import { useLastBook } from './ExpenseModes'
+import { openCopy } from './CopyExpenses'
 import { FitText } from './FitText'
 import { SpendDonut, barColor, type Slice } from './SpendDonut'
 import { oneOf, readView, setView } from '../views'
@@ -200,6 +201,7 @@ function NavBtn({ label, disabled, onClick, children }: { label: string; disable
 }
 
 function Empty() {
+  const canCopy = useStore((s) => Object.values(s.bookData).some((d) => d.expenses.length > 0))
   const steps = [
     { icon: Plus, title: 'Add what you spend', text: 'Just the amount and the day. The rest is optional.' },
     { icon: CalendarRange, title: 'See your week & month', text: 'Totals, budget, and how it compares.' },
@@ -218,6 +220,11 @@ function Empty() {
       >
         <Plus className="h-4 w-4" strokeWidth={2.5} /> Add your first expense
       </button>
+      {canCopy && (
+        <button onClick={() => openCopy()} className="mx-auto mt-3 flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white">
+          <Copy className="h-4 w-4" /> Copy from another mode
+        </button>
+      )}
       <ol className="mx-auto mt-8 grid max-w-2xl gap-2.5 text-left sm:grid-cols-3">
         {steps.map((s, i) => (
           <li key={s.title} className="flex gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
@@ -529,6 +536,7 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
     .sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1))
   const days = [...new Set(shown.map((e) => e.date))]
   const active = filters.cat !== null || filters.place !== null || q
+  const manyModes = useStore((s) => s.books.length > 1)
 
   function exportCsv() {
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
@@ -576,6 +584,15 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
         >
           <Download className="h-3.5 w-3.5" /> CSV
         </button>
+        {manyModes && (
+          <button
+            onClick={() => openCopy({ from: useStore.getState().bookId, month: period.kind === 'month' && list.length ? monthKeyOf(period.start) : undefined })}
+            title="Copy expenses to another mode"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-xs font-medium text-zinc-300 transition hover:bg-white/5"
+          >
+            <Copy className="h-3.5 w-3.5" /> Copy to
+          </button>
+        )}
       </div>
 
       {active && (
@@ -655,6 +672,11 @@ function Row({ e, from, onRemove }: { e: Expense; from?: LinkSource; onRemove: (
             {e.kept && (
               <span title="Kept from another expense mode. It isn't taken off this mode's money." className="shrink-0 rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-semibold text-zinc-400 ring-1 ring-inset ring-white/10">
                 Kept
+              </span>
+            )}
+            {e.copyOf && !e.kept && (
+              <span title="Copied from another expense mode. It came off this mode's money the day it was copied." className="shrink-0 rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-semibold text-zinc-400 ring-1 ring-inset ring-white/10">
+                Copied
               </span>
             )}
           </span>
