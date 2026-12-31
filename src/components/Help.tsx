@@ -237,11 +237,11 @@ const ARTICLES: Article[] = [
     body: (
       <>
         <p>
-          On the Expenses page, open {b('All activity')} and tap the {b('×')} next to anything to delete it. Your balance, and any Wants mode compared with this wallet, change right away.
+          On the Expenses page, open {b('All activity')} and tap the {b('×')} next to anything to delete it, even the first balance you set. Your balance, and any Wants mode compared with this wallet, change right away.
           Deleting an expense that came from Wants keeps the item, no longer marked spent.
         </p>
         <p>
-          {b('Delete past activity or reset')}, at the bottom of the list, does it in one go: delete everything before a month and keep what you have now, or reset every account to zero.
+          {b('Delete past activity or reset')}, at the bottom of the list, does it in one go: delete everything before a month and keep what you have now, or reset everything and enter your balances again like the first time.
           Your expenses stay unless you choose to delete them too.
         </p>
       </>

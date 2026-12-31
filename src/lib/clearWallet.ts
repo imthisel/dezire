@@ -9,7 +9,6 @@ import { round, walletState, type Wallet, type WalletEntry } from './wallet'
 
 type Money = { wallet: Wallet; expenses: Expense[] }
 
-const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 /** After everything entered so far, so a balance set now already has all of it in. */
 const after = ({ wallet, expenses }: Money) => Math.max(Date.now(), ...wallet.entries.map((e) => e.at + 1), ...expenses.map((e) => e.createdAt + 1))
 
@@ -30,11 +29,27 @@ export function clearBefore(money: Money, day: string, withExpenses: boolean, to
   return { wallet: { ...money.wallet, entries: kept.map((e) => (fix.get(e.id) ? { ...e, amount: round(e.amount + fix.get(e.id)!) } : e)) }, expenses }
 }
 
-/** The same accounts, all at nothing and with no history. Expenses that stay no longer come off them. */
-export function startOver(money: Money, withExpenses: boolean, today = todayKey()): Money {
-  const at = after(money)
-  return {
-    wallet: { ...money.wallet, entries: money.wallet.accounts.map((a) => ({ id: newId(), kind: 'set', account: a.id, amount: 0, note: '', date: today, at })) },
-    expenses: withExpenses ? [] : money.expenses,
-  }
+/**
+ * Back to before anything was set: no history at all, not even the first balances. The accounts keep their names, and how
+ * much is in each is asked again. Expenses that stay won't come off what's entered then.
+ */
+export function startOver(money: Money, withExpenses: boolean): Money {
+  return { wallet: { ...money.wallet, entries: [] }, expenses: withExpenses ? [] : money.expenses }
+}
+
+/** Whether this is an account's only balance, at nothing: there's no need to show it. */
+export const isBlankStart = (w: Wallet, e: { id: string; kind: string; account: string; amount: number }) =>
+  e.kind === 'set' && !e.amount && !w.entries.some((x) => x.kind === 'set' && x.account === e.account && x.id !== e.id)
+
+/**
+ * Deletes a balance that was set. The one before it counts again; an account's first one leaves it starting from nothing.
+ * When that was the last thing there was, it's back to before anything was set.
+ */
+export function removeBalance({ wallet, expenses }: Money, id: string, today = todayKey()): Wallet {
+  const entry = wallet.entries.find((e) => e.id === id)
+  if (!entry) return wallet
+  if (wallet.entries.some((e) => e.kind === 'set' && e.account === entry.account && e.id !== id)) return { ...wallet, entries: wallet.entries.filter((e) => e.id !== id) }
+  const next = { ...wallet, entries: wallet.entries.map((e) => (e.id === id ? { ...e, amount: 0, note: '' } : e)) }
+  const empty = next.entries.every((e) => isBlankStart(next, e)) && !walletState(next, expenses, today)?.moves.some((m) => m.kind === 'expense')
+  return empty ? { ...next, entries: [] } : next
 }

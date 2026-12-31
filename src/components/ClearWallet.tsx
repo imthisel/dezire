@@ -52,14 +52,14 @@ export function ClearWalletModal({ onClose }: { onClose: () => void }) {
   function run() {
     const s = useStore.getState()
     const before = { wallet: s.wallet, expenses: s.expenses }
-    s.setMoney(bookId, past ? clearBefore(before, day, withExpenses, today) : startOver(before, withExpenses, today))
+    s.setMoney(bookId, past ? clearBefore(before, day, withExpenses, today) : startOver(before, withExpenses))
     onClose()
-    toast.undo(past ? `Deleted everything before ${monthName(month)}. You still have ${f(total)}.` : `Your money is reset to ${f(0)}. Add what you have now.`, () => useStore.getState().setMoney(bookId, before))
+    toast.undo(past ? `Deleted everything before ${monthName(month)}. You still have ${f(total)}.` : 'Your money is reset. Enter what you have now to start again.', () => useStore.getState().setMoney(bookId, before))
   }
 
   const options = [
     { id: 'past' as const, icon: History, title: 'Delete past activity', line: 'Older months go. What you have now stays the same.' },
-    { id: 'all' as const, icon: RotateCcw, title: 'Reset everything', line: `All activity goes and every account starts again at ${f(0)}.` },
+    { id: 'all' as const, icon: RotateCcw, title: 'Reset everything', line: 'All activity goes, even the first balances. You enter what you have again, like the first time.' },
   ]
 
   return (
