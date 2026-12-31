@@ -4,6 +4,7 @@ import { modeKind } from '../lib/needs'
 import { netCost } from '../lib/calc'
 import type { ModeKind, VehicleSale } from '../lib/types'
 import { markWantsSpent } from './PayFrom'
+import { toast } from '../toast'
 
 export type LinkSource = { kind: ModeKind; mode: string }
 
@@ -29,6 +30,13 @@ export function useLinkSources() {
     }
     return out
   }, [modes, modeId, months, modeData])
+}
+
+/** Deletes an expense, with a way to undo it. One from a mode: the item itself stays there, just no longer ticked / marked spent. */
+export function deleteExpense(id: string, from: LinkSource | undefined, f: (n: number) => string) {
+  const gone = useStore.getState().removeExpense(id)
+  const kept = !from ? '' : from.kind === 'needs' ? ` Still in ${from.mode}, unticked.` : ` Still planned in ${from.mode}, no longer marked spent.`
+  if (gone) toast.undo(`Deleted ${f(gone.amount)}${gone.name ? ` · ${gone.name}` : ''}.${kept}`, () => useStore.getState().restoreExpense(gone))
 }
 
 /*

@@ -134,7 +134,7 @@ const ARTICLES: Article[] = [
         <ul>
           <li>{b('Made')}: money added, or moved in from an account you didn't pick.</li>
           <li>Counting an account again and finding more adds the difference to made. What it held when you first set it up doesn't count as made.</li>
-          <li>{b('Spent')} this month: every expense you logged that month, from any account, against the month's budget. No budget, no sign.</li>
+          <li>{b('Spent')} this month shows only that month's Wants items. Its sign adds the wallet's other expenses that month and compares the two together with the budget. An item marked spent counts once. No budget, no sign.</li>
           <li>{b('Total spent')}: everything that left the accounts you picked, food and bills included, against what's in your plan.</li>
           <li>{b('Total earned')} can look low if you started tracking after your plan began: what you earned and spent before that isn't known.</li>
         </ul>
@@ -224,6 +224,25 @@ const ARTICLES: Article[] = [
           {b('Money in')}, at the bottom of the card, shows each month's money in by source, like Allowance or Salary. Tap one to edit it, and use {b('Sources')}
           to add, rename or reorder the sources offered when you add money. Each {b('expense mode')} has its own money: switch or start one from the top of the card.
           Tap {b('Modes')} there to hide or show them. Expenses opens on the mode you picked last.
+        </p>
+      </>
+    ),
+    action: { label: 'Open Expenses', run: () => goTo('expenses') },
+  },
+  {
+    id: 'money-clear',
+    topic: 'money',
+    title: 'Delete wallet activity or start over',
+    words: 'delete remove clear reset wallet activity history taken out past start over zero',
+    body: (
+      <>
+        <p>
+          On the Expenses page, open {b('All activity')} and tap the {b('×')} next to anything to delete it. Your balance, and any Wants mode compared with this wallet, change right away.
+          Deleting an expense that came from Wants keeps the item, no longer marked spent.
+        </p>
+        <p>
+          {b('Delete past activity or reset')}, at the bottom of the list, does it in one go: delete everything before a month and keep what you have now, or reset every account to zero.
+          Your expenses stay unless you choose to delete them too.
         </p>
       </>
     ),

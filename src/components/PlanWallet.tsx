@@ -4,7 +4,7 @@ import { bookOf, useFmt, usePlan, useStore } from '../store'
 import { todayKey } from '../lib/expenses'
 import { currentIndex, MONTHS_SHORT } from '../lib/time'
 import { round, walletState, type Wallet } from '../lib/wallet'
-import { walletMonths, type Pair, type WalletMonth, type WalletMonths } from '../lib/planWallet'
+import { otherExpenses, walletMonths, type Pair, type WalletMonth, type WalletMonths } from '../lib/planWallet'
 import type { Expense, WalletLink } from '../lib/types'
 import { goTo } from '../nav'
 import { toast } from '../toast'
@@ -21,7 +21,7 @@ import { ICONS, colorOf } from './Wallet'
 
 const openPicker = () => useStore.getState().openModal({ type: 'planWallet' })
 
-export type Followed = WalletMonths & { name: string }
+export type Followed = WalletMonths & { name: string; /** Every expense in its expense mode */ list: Expense[] }
 
 // Every month card asks for the same thing, so it's worked out once per change.
 let cacheKey: unknown[] = []
@@ -47,14 +47,22 @@ export function useFollowed(): Followed | null {
   const names = data.accounts.map((a) => a.name)
   const picked = data.all && names.length > 1 ? 'All money' : names.length > 2 ? `${names.length} accounts` : names.join(' + ')
   const book = books.length > 1 ? books.find((b) => b.id === link.book)?.name : undefined
-  return { ...data, name: book ? `${book} · ${picked}` : picked }
+  return { ...data, list: expenses, name: book ? `${book} · ${picked}` : picked }
+}
+
+const NO_ITEMS: { expenseId?: string }[] = []
+/** What a month's budget has to cover besides its Wants items: the wallet's other expenses that month. 0 without a wallet. */
+export function useOtherExpenses(w: Followed | null, month: string) {
+  const items = useStore((s) => s.months[month]?.items ?? NO_ITEMS)
+  const list = w?.list
+  return useMemo(() => (list ? otherExpenses(list, month, items) : 0), [list, month, items])
 }
 
 // ---- The sign ----
 
-/** 'budget': a month's expenses against its budget. */
+/** 'budget': a month's Wants items and other expenses together, against its budget. */
 type SignKind = 'left' | 'earned' | 'spent' | 'budget'
-const WHAT: Record<SignKind, string> = { left: 'money left', earned: 'earned', spent: 'spent', budget: 'spent this month, all expenses' }
+const WHAT: Record<SignKind, string> = { left: 'money left', earned: 'earned', spent: 'spent', budget: 'in this month’s Wants and other expenses' }
 
 /**
  * "↓ ₱4K under": the wallet against the plan. Green is on the good side, amber is behind, red is overspent.
@@ -90,6 +98,7 @@ export function PlanWalletBar() {
   const f = useFmt()
   const plan = usePlan()
   const c = plan[currentIndex()]
+  const other = useOtherExpenses(w, c.key)
   if (!w)
     return (
       <button
@@ -102,7 +111,6 @@ export function PlanWalletBar() {
       </button>
     )
   const m = w.months.get(c.key)
-  const expenses = w.expenses.get(c.key) ?? 0
   const month = MONTHS_SHORT[c.month]
   const one = w.accounts.length === 1 ? w.accounts[0] : null
   const Icon = one ? ICONS[one.icon] : WalletIcon
@@ -129,8 +137,8 @@ export function PlanWalletBar() {
           <ThisMonth label={`Made in ${month}`} value={f(m.made, true)} of={c.goal > 0 ? `of ${f(c.goal, true)} goal` : ''}>
             <PlanSign kind="earned" pair={{ wallet: m.made, plan: c.goal }} open wallet={w.name} />
           </ThisMonth>
-          <ThisMonth label={`Spent in ${month}`} value={f(expenses, true)} of={c.budget > 0 ? `of ${f(c.budget, true)} budget` : ''}>
-            {c.budget > 0 && <PlanSign kind="budget" pair={{ wallet: expenses, plan: c.budget }} wallet={w.name} />}
+          <ThisMonth label={`Spent in ${month}`} value={f(c.spent, true)} of={c.budget > 0 ? `of ${f(c.budget, true)} budget` : ''}>
+            {c.budget > 0 && <PlanSign kind="budget" pair={{ wallet: c.spent + other, plan: c.budget }} wallet={w.name} />}
           </ThisMonth>
         </Blurred>
       )}
@@ -162,7 +170,7 @@ export function MonthWalletLine({ w, m, month, current }: { w: Followed; m: Wall
       <WalletIcon className="h-3 w-3 shrink-0" />
       <span className="min-w-0 truncate">{w.name}</span>
       <span className="ml-auto shrink-0 tabular-nums">
-        {current ? 'has' : 'ended at'} {f(m.balance, true)} · made {f(m.made, true)} · spent {f(w.expenses.get(month) ?? 0, true)}
+        {current ? 'has' : 'ended at'} {f(m.balance, true)} · made {f(m.made, true)} · expenses {f(w.expenses.get(month) ?? 0, true)}
       </span>
     </button>
   )

@@ -8,7 +8,7 @@ import { overLimitIds } from '../lib/calc'
 import { MoneyInput } from './MoneyInput'
 import { ItemRow } from './ItemRow'
 import { useSpentOf } from './Spent'
-import { MonthWalletLine, PlanSign, useFollowed } from './PlanWallet'
+import { MonthWalletLine, PlanSign, useFollowed, useOtherExpenses } from './PlanWallet'
 import { drag } from '../dnd'
 import { selection, usePicking, useSelection } from '../selection'
 import { toast } from '../toast'
@@ -68,22 +68,23 @@ export function MonthCard({ index }: { index: number }) {
   const [expanded, setExpanded] = useState(openAll || isCurrent || openOnZoom === c.key)
   useEffect(() => setExpanded(openAll || isCurrent || openOnZoom === c.key), [openAll, isCurrent, c.key])
   const open = !phone || expanded
-  // Phones, folded: a slim summary row. A month with nothing in it skips the empty budget bar.
+  // Phones, folded: a slim summary row. A month with nothing in it (`blank`) skips the empty budget bar.
   const collapsed = !open
-  const blank = c.budget === 0 && c.spent === 0 && items.length === 0
   const isPast = index < today
   // The wallet this mode is compared with, in this month (nothing before it was tracked, or in months to come).
   const w = useFollowed()
   const real = w?.months.get(c.key)
-  // All of the month's expenses, held against its budget. Known before the money was tracked too, if any were logged.
-  const expenses = w?.expenses.get(c.key) ?? 0
-  const budgetSign = !!w && index <= today && c.budget > 0 && (!!real || expenses > 0)
-  const left = c.budget - c.spent
-  const overBudget = c.budget > 0 && c.spent > c.budget
+  // The budget covers this month's items and the wallet's other expenses. Known before the money was tracked too, if any were logged.
+  const other = useOtherExpenses(w, c.key)
+  const used = c.spent + other
+  const budgetSign = !!w && index <= today && c.budget > 0 && (!!real || other > 0)
+  const blank = c.budget === 0 && used === 0 && items.length === 0
+  const left = c.budget - used
+  const overBudget = c.budget > 0 && used > c.budget
   const nwGoal = c.netWorthGoal
   // Only possible when an "earned" amount was saved for this month that doesn't match the worked-out goal.
   const nwShort = nwGoal !== null ? nwGoal - c.netWorth : 0
-  const pct = c.budget > 0 ? c.spent / c.budget : 0
+  const pct = c.budget > 0 ? used / c.budget : 0
   const barCls = pct > 1 ? 'bg-red-400' : pct >= 0.85 ? 'bg-amber-300' : 'bg-emerald-400'
 
   const isCopy = (e: DragEvent) => e.ctrlKey || e.altKey || e.metaKey
@@ -296,7 +297,7 @@ export function MonthCard({ index }: { index: number }) {
         <Field label="Budget">
           <MoneyInput value={c.budget} onChange={(v) => setMonthField(c.key, 'budget', v)} ariaLabel={`${MONTHS[c.month]} budget`} />
         </Field>
-        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1" sign={budgetSign && <PlanSign kind="budget" pair={{ wallet: expenses, plan: c.budget }} wallet={w.name} small />}>
+        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1" sign={budgetSign && <PlanSign kind="budget" pair={{ wallet: used, plan: c.budget }} wallet={w.name} small />}>
           <ReadOnly
             title="Total of this month's items"
             ariaLabel={`${MONTHS[c.month]} spent this month`}
@@ -313,6 +314,7 @@ export function MonthCard({ index }: { index: number }) {
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs">
           <span className="text-zinc-400">
             Spent <span className="font-medium tabular-nums text-zinc-200">{f(c.spent)}</span>
+            {other > 0 && <span title="The wallet’s expenses this month that aren’t one of these items"> + {f(other)} other expenses</span>}
             {c.budget > 0 && <span className="text-zinc-500"> of {f(c.budget)}</span>}
           </span>
           {c.budget > 0 ? (

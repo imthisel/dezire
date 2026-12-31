@@ -188,6 +188,12 @@ export function dailySpend(state: WalletState, today = todayKey()) {
   return state.moves.reduce((n, m) => (m.kind === 'expense' && (m.spentOn ?? m.date) >= from ? n + m.amount : n), 0) / days
 }
 
+/** Entries that don't change any balance: from before the account was last counted (or after today). Newest first. */
+export function uncounted(w: Wallet, state: WalletState) {
+  const counted = new Set(state.moves.map((m) => m.id))
+  return w.entries.filter((e) => !counted.has(e.id)).sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at)
+}
+
 // ---- Changes ----
 
 const nextAt = (w: Wallet) => Math.max(Date.now(), ...w.entries.map((e) => e.at + 1))
@@ -319,7 +325,8 @@ export function parseWallet(raw: unknown): Wallet {
     const kind = x.kind === 'set' || x.kind === 'add' || x.kind === 'out' || x.kind === 'move' ? x.kind : null
     const amount = Number(x.amount)
     const account = typeof x.account === 'string' ? x.account : 'cash'
-    if (!kind || !Number.isFinite(amount) || amount < 0 || !ids.has(account)) continue
+    // Only a balance can be below nothing (kept that way when the history before it is deleted, see clearWallet.ts).
+    if (!kind || !Number.isFinite(amount) || (amount < 0 && kind !== 'set') || !ids.has(account)) continue
     if (kind === 'move' && !(typeof x.to === 'string' && ids.has(x.to))) continue
     const id = typeof x.id === 'string' && x.id && !seen.has(x.id) ? x.id : uid()
     seen.add(id)

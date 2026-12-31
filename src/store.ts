@@ -597,6 +597,8 @@ export interface State {
   removeBook: (id: string) => void
   /** Takes the kept (not counted) expenses out of an expense mode. Returns how many. */
   clearKept: (id: string) => number
+  /** Replaces the expenses and money of an expense mode (nothing happens if it's gone). */
+  setMoney: (book: string, data: BookData) => void
   /** Copies one mode's expenses in these months ("2027-03") into another, skipping what's already there. `count`: they come off its money. */
   copyExpenses: (from: string, to: string, months: ReadonlySet<string>, count: boolean) => { count: number; undo: () => void }
 
@@ -1677,6 +1679,8 @@ export const useStore = create<State>()(
         else set({ bookData: { ...s.bookData, [id]: { ...s.bookData[id], expenses: left } } })
         return n
       },
+      setMoney: (book, { expenses, wallet }) =>
+        set((s) => (book === s.bookId ? { expenses, wallet } : s.books.some((b) => b.id === book) ? { bookData: { ...s.bookData, [book]: { expenses, wallet } } } : {})),
       copyExpenses: (from, to, months, count) => {
         const s = get()
         const has = (id: string) => s.books.some((b) => b.id === id)

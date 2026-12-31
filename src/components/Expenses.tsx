@@ -14,7 +14,7 @@ import { card } from './Dashboard'
 import { ChartToggle, useChartHidden } from './ChartToggle'
 import { ExpenseSettings, type SettingsTab } from './ExpenseSettings'
 import { toast } from '../toast'
-import { useLinkSources, type LinkSource } from './Spent'
+import { deleteExpense, useLinkSources, type LinkSource } from './Spent'
 import { WalletCard } from './Wallet'
 import { useLastBook } from './ExpenseModes'
 import { openCopy } from './CopyExpenses'
@@ -552,13 +552,7 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
 
   const sources = useLinkSources()
 
-  function remove(e: Expense) {
-    const from = sources.get(e.id)
-    const gone = useStore.getState().removeExpense(e.id)
-    // From a mode: the item itself stays there, just no longer ticked / marked spent.
-    const kept = !from ? '' : from.kind === 'needs' ? ` Still in ${from.mode}, unticked.` : ` Still planned in ${from.mode}, no longer marked spent.`
-    if (gone) toast.undo(`Deleted ${f(gone.amount)}${gone.name ? ` · ${gone.name}` : ''}.${kept}`, () => useStore.getState().restoreExpense(gone))
-  }
+  const remove = (e: Expense) => deleteExpense(e.id, sources.get(e.id), f)
 
   return (
     <section className={`${card} p-4 sm:p-5`}>

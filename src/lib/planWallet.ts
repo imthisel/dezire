@@ -148,6 +148,15 @@ export function parseWalletLink(raw: unknown): WalletLink | undefined {
   return { book: r.book, accounts }
 }
 
+/**
+ * A month's expenses that aren't one of its own Wants items: together with those items, everything the month's budget has
+ * to cover. An item marked spent is an expense too, so it's left out here to count once.
+ */
+export function otherExpenses(expenses: Expense[], month: string, items: { expenseId?: string }[]): number {
+  const own = new Set(items.map((i) => i.expenseId))
+  return round(expenses.reduce((n, e) => (e.date.startsWith(month) && !own.has(e.id) ? n + e.amount : n), 0))
+}
+
 // ---- Against the plan ----
 
 /** A figure on both sides: what the wallet says, and what the plan says. */
