@@ -38,6 +38,7 @@ const CHARTS = [
   { id: 'assets', label: 'Assets card', hint: 'On the Overview' },
   { id: 'spend', label: 'Spending chart', hint: 'On Expenses' },
   { id: 'expense-modes', label: 'Expense modes', hint: 'The row of modes on Expenses, when you have more than one' },
+  { id: 'places', label: 'Places on expenses', hint: 'Where you spent, on Expenses and when you look up a day' },
 ]
 
 export function AppearanceSection() {

@@ -4,6 +4,9 @@ import { useStore } from '../store'
 /** Whether chart (or card) `id` is folded away (remembered). */
 export const useChartHidden = (id: string) => useStore((s) => s.hiddenCharts.includes(id))
 
+/** Places on expenses, hidden or shown the same way. Only how they look: every expense keeps its place. */
+export const PLACES_ID = 'places'
+
 /** The Hide / Show button in a card's header. `name`: what it hides, e.g. "net worth chart". `show`: the button's text while hidden. */
 export function ChartToggle({ id, name, show = 'Show chart' }: { id: string; name: string; show?: string }) {
   const hidden = useChartHidden(id)

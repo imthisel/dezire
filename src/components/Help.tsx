@@ -289,10 +289,11 @@ const ARTICLES: Article[] = [
     id: 'expenses-log',
     topic: 'money',
     title: 'Log and organise expenses',
-    words: 'add expense category place spreadsheet export csv',
+    words: 'add expense category place location hide spreadsheet export csv',
     body: (
       <>
         <p>Only the amount and the day are needed. Add a name, category and place to see where your money goes. Places you visit often become one-tap choices.</p>
+        <p>Don't want places on screen? Tap the pin button above your list of expenses. Tap it again to bring them back. Nothing is deleted.</p>
         <p>To use your expenses in Excel or Google Sheets, export them from Data & backup in Settings.</p>
       </>
     ),

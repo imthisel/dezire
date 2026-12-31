@@ -12,6 +12,7 @@ import { goToDay } from '../nav'
 import { toast } from '../toast'
 import { Modal } from './Modal'
 import { Calendar } from './Calendar'
+import { PLACES_ID, useChartHidden } from './ChartToggle'
 import { dueColor, openSchoolTask, schoolDues, tickSchool } from './CalendarLink'
 
 /*
@@ -337,7 +338,8 @@ function ExpenseRow({ id, name, category, place, amount, when, onClick }: { id: 
   const c = useCatOf()(category)
   const col = catColor(c)
   const Icon = catIcon(c)
-  const sub = [when, name && category ? c.label : '', place].filter(Boolean).join(' · ')
+  const placesHidden = useChartHidden(PLACES_ID)
+  const sub = [when, name && category ? c.label : '', placesHidden ? '' : place].filter(Boolean).join(' · ')
   return (
     <li>
       <button

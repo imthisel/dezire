@@ -32,7 +32,7 @@ export const SEARCH: { id: string; section: SettingsSection; title: string; word
   { id: 'start-page', section: 'layout', title: 'Open the app on', words: 'start home landing first page default' },
   { id: 'dash-mode', section: 'layout', title: 'Overview shows', words: 'whole plan selected year dashboard' },
   { id: 'asset-favorite', section: 'layout', title: 'Assets opens on', words: 'kind favorite default' },
-  { id: 'charts', section: 'layout', title: 'Charts & cards', words: 'net worth chart spending graph hide overview' },
+  { id: 'charts', section: 'layout', title: 'Charts & cards', words: 'net worth chart spending graph hide overview places location' },
   { id: 'phone-cols', section: 'layout', title: 'Columns on phones', words: 'grid mobile pinch' },
   { id: 'open-months', section: 'layout', title: 'Unfold all months on phones', words: 'mobile collapse expand cards' },
 

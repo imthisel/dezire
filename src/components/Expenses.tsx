@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Lightbulb, MapPin, NotebookPen, Plus, Receipt, Search, Settings2,
+  ArrowDownRight, ArrowUpRight, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Lightbulb, MapPin, MapPinOff, NotebookPen, Plus, Receipt, Search, Settings2,
   ShoppingBasket, Sparkles, Target, Trash2, X,
 } from 'lucide-react'
 import { useFmt, useStore } from '../store'
@@ -11,7 +11,7 @@ import {
 } from '../lib/expenses'
 import type { Expense } from '../lib/types'
 import { card } from './Dashboard'
-import { ChartToggle, useChartHidden } from './ChartToggle'
+import { ChartToggle, PLACES_ID, useChartHidden } from './ChartToggle'
 import { ExpenseSettings, type SettingsTab } from './ExpenseSettings'
 import { toast } from '../toast'
 import { deleteExpense, useLinkSources, type LinkSource } from './Spent'
@@ -44,7 +44,10 @@ export function Expenses() {
   const f = useFmt()
   const today = todayKey()
   const [period, setPeriod] = useState<Period>(() => periodOf(readKind(), today))
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
+  const [picked, setFilters] = useState<Filters>(NO_FILTERS)
+  // With places hidden, the list can't stay narrowed to one.
+  const placesHidden = useChartHidden(PLACES_ID)
+  const filters = placesHidden && picked.place !== null ? { ...picked, place: null } : picked
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const bookName = useStore((s) => (s.books.length > 1 ? (s.books.find((b) => b.id === s.bookId)?.name ?? '') : ''))
 
@@ -394,7 +397,8 @@ function Breakdown({ period, list, before, filters, setFilters }: { period: Peri
   const hidden = useChartHidden('spend')
   const [tab, setTab] = useState<'cats' | 'places'>('cats')
   const [all, setAll] = useState(false)
-  const isCat = tab === 'cats'
+  const placesHidden = useChartHidden(PLACES_ID)
+  const isCat = placesHidden || tab === 'cats'
   const total = sum(list)
   const key = (e: Expense) => (isCat ? catOf(e.category).id : e.place)
   const prev = totalsBy(before, key)
@@ -428,21 +432,23 @@ function Breakdown({ period, list, before, filters, setFilters }: { period: Peri
           <h3 className="font-semibold text-white">Where your money went</h3>
           <p className="text-xs text-zinc-500">Tap one to see its expenses</p>
         </div>
-        <div className="order-last grid w-full grid-cols-2 rounded-xl border border-white/10 p-1 text-sm sm:order-none sm:w-auto sm:rounded-lg sm:p-0.5 sm:text-xs">
-          {(['cats', 'places'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => {
-                setTab(t)
-                setAll(false)
-              }}
-              aria-pressed={tab === t}
-              className={`h-8 rounded-lg px-2.5 font-medium transition sm:h-7 sm:rounded-md ${tab === t ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              {t === 'cats' ? 'Categories' : 'Places'}
-            </button>
-          ))}
-        </div>
+        {!placesHidden && (
+          <div className="order-last grid w-full grid-cols-2 rounded-xl border border-white/10 p-1 text-sm sm:order-none sm:w-auto sm:rounded-lg sm:p-0.5 sm:text-xs">
+            {(['cats', 'places'] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => {
+                  setTab(t)
+                  setAll(false)
+                }}
+                aria-pressed={tab === t}
+                className={`h-8 rounded-lg px-2.5 font-medium transition sm:h-7 sm:rounded-md ${tab === t ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
+              >
+                {t === 'cats' ? 'Categories' : 'Places'}
+              </button>
+            ))}
+          </div>
+        )}
         <ChartToggle id="spend" name="spending chart" />
       </div>
 
@@ -570,21 +576,24 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
             className="h-10 w-full rounded-xl border border-white/10 bg-black/30 pl-9 pr-3 text-base text-zinc-100 outline-none transition placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:h-9 sm:text-sm"
           />
         </label>
+        <PlacesToggle onToggle={() => setFilters((x) => ({ ...x, place: null }))} />
         <button
           onClick={exportCsv}
           disabled={!shown.length}
           title="Download these as a spreadsheet (CSV)"
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-xs font-medium text-zinc-300 transition hover:bg-white/5 disabled:opacity-30"
+          aria-label="Download these as a spreadsheet (CSV)"
+          className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-xl border border-white/10 px-2.5 sm:px-3 text-xs font-medium text-zinc-300 transition hover:bg-white/5 disabled:opacity-30"
         >
-          <Download className="h-3.5 w-3.5" /> CSV
+          <Download className="h-3.5 w-3.5" /> <span className="hidden sm:inline">CSV</span>
         </button>
         {manyModes && (
           <button
             onClick={() => openCopy({ from: useStore.getState().bookId, month: period.kind === 'month' && list.length ? monthKeyOf(period.start) : undefined })}
             title="Copy expenses to another mode"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-xs font-medium text-zinc-300 transition hover:bg-white/5"
+            aria-label="Copy expenses to another mode"
+            className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-xl border border-white/10 px-2.5 sm:px-3 text-xs font-medium text-zinc-300 transition hover:bg-white/5"
           >
-            <Copy className="h-3.5 w-3.5" /> Copy to
+            <Copy className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Copy to</span>
           </button>
         )}
       </div>
@@ -641,13 +650,38 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
   )
 }
 
+/** Hides the place on every expense, or brings them back. Remembered; not there until an expense has a place. */
+function PlacesToggle({ onToggle }: { onToggle: () => void }) {
+  const hidden = useChartHidden(PLACES_ID)
+  const any = useStore((s) => s.expenses.some((e) => e.place))
+  if (!any) return null
+  const label = hidden ? 'Show places' : 'Hide places'
+  const Icon = hidden ? MapPinOff : MapPin
+  return (
+    <button
+      onClick={() => {
+        useStore.getState().toggleChart(PLACES_ID)
+        onToggle()
+      }}
+      aria-label={label}
+      title={label}
+      className={`inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
+        hidden ? 'border-indigo-400/30 bg-indigo-500/10 text-indigo-100 hover:bg-indigo-500/20' : 'border-white/10 text-zinc-300 hover:bg-white/5'
+      }`}
+    >
+      <Icon className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{label}</span>
+    </button>
+  )
+}
+
 function Row({ e, from, onRemove }: { e: Expense; from?: LinkSource; onRemove: () => void }) {
   const f = useFmt()
   const c = useCatOf()(e.category)
   const col = catColor(c)
   const Icon = catIcon(c)
   const title = e.name || (e.category ? c.label : 'Expense')
-  const meta = [e.category && e.name ? c.label : '', e.place].filter(Boolean)
+  const place = useChartHidden(PLACES_ID) ? '' : e.place
+  const meta = [e.category && e.name ? c.label : '', place].filter(Boolean)
 
   return (
     <li className="group relative">
@@ -679,7 +713,7 @@ function Row({ e, from, onRemove }: { e: Expense; from?: LinkSource; onRemove: (
               {meta.map((m, i) => (
                 <span key={i} className="inline-flex min-w-0 items-center gap-1 truncate">
                   {i > 0 && <span className="text-zinc-700">·</span>}
-                  {m === e.place && <MapPin className="h-3 w-3 shrink-0" />}
+                  {m === place && <MapPin className="h-3 w-3 shrink-0" />}
                   <span className="truncate">{m}</span>
                 </span>
               ))}
