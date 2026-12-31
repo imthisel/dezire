@@ -12,10 +12,12 @@ import { ICONS, colorOf } from './Wallet'
 import { Chip, PAID_KEY, lastPaid } from './ExpenseModal'
 import { Calendar } from './Calendar'
 import { toast } from '../toast'
+import { useIsPhone } from '../lib/useMedia'
 
 /*
  * Marking something as spent (a Wants item, or a Needs item sent to Expenses) takes it off your money.
  * When you track more than one account, this asks which one paid, and shows what's left before you confirm.
+ * On phones, a Wants item is paid from the wallet its mode is compared with (see PlanWallet), without asking.
  */
 
 export type PayKind = 'wants' | 'needs'
@@ -114,7 +116,10 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
   const modes = useStore((s) => s.modes)
   const modeId = useStore((s) => s.modeId)
   // Which expense mode it goes to (asked when there's more than one), and that mode's money.
-  const [book, setBook] = useState(bookId)
+  const phone = useIsPhone()
+  const link = modes.find((m) => m.id === modeId)?.wallet
+  const linked = phone && kind === 'wants' && link && books.some((b) => b.id === link.book) ? link : undefined
+  const [book, setBook] = useState(linked?.book ?? bookId)
   const { wallet, expenses } = bookOf({ bookId, expenses: activeExpenses, wallet: activeWallet, bookData }, book)
   const accounts = useMemo(() => walletState(wallet, expenses, today)?.accounts ?? [], [wallet, expenses, today])
 
@@ -138,8 +143,12 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
   // Needs items that already say which account paid keep it; only the rest are asked about.
   const asked = kind === 'needs' ? lines.filter((l) => !l.account) : lines
   const total = round(asked.reduce((n, l) => n + l.amount, 0))
+  // The mode's own wallet (no accounts listed = all of them), while it's still tracked. Then there's nothing to choose.
+  const inLink = (a: AccountState) => !!linked && (!linked.accounts.length || linked.accounts.includes(a.account.id))
+  const auto = !!linked && book === linked.book && accounts.some(inLink)
+  // With several accounts in that wallet: the one last paid from, or the first.
   const pickAccount = (list: AccountState[]) => {
-    const ids = list.map((a) => a.account.id)
+    const ids = (auto ? list.filter(inLink) : list).map((a) => a.account.id)
     const last = lastPaid()
     return ids.includes(last) ? last : (ids[0] ?? '')
   }
@@ -168,7 +177,7 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
   function confirm() {
     close()
     const paidFrom = accounts.some((a) => a.account.id === account) ? account : ''
-    if (paidFrom) remember(paidFrom)
+    if (paidFrom && !auto) remember(paidFrom)
     const picked = lines.map((l) => l.id)
     if (kind === 'wants') doWants(picked, { ...(paidFrom ? { account: paidFrom } : {}), date: day, book }, what)
     else doNeeds(picked, true, paidFrom || undefined, what, book)
@@ -221,7 +230,7 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
           )}
         </div>
 
-        {books.length > 1 && (
+        {!auto && books.length > 1 && (
           <div>
             <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-zinc-400">
               <Layers className="h-3.5 w-3.5" /> Which expense mode?
@@ -237,7 +246,7 @@ export function PayModal({ kind, ids, what }: { kind: PayKind; ids: string[]; wh
           </div>
         )}
 
-        {asked.length > 0 && accounts.length > 0 && (
+        {!auto && asked.length > 0 && accounts.length > 0 && (
           <div>
             <p className="mb-2 text-xs font-medium text-zinc-400">{asked.length < lines.length ? `Paid from (for the ${plural(asked.length)} that don’t say)` : 'Paid from'}</p>
             <div role="radiogroup" aria-label="Paid from" className="grid grid-cols-2 gap-2">

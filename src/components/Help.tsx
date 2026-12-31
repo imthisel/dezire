@@ -158,6 +158,7 @@ const ARTICLES: Article[] = [
           If you track your money in more than one account, Dizayr asks which one paid and shows what will be left. For items in past months, choose whether you
           paid today or back then.
         </p>
+        <p>On a phone, if this Wants mode is compared with a wallet, that wallet pays and you aren't asked which one.</p>
       </>
     ),
   },
