@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Check as CheckIcon, CornerDownRight, GripVertical, Plus, X } from 'lucide-react'
-import { newId, type Check } from '../../lib/journal'
+import { Check as CheckIcon, CheckCheck, CornerDownRight, GripVertical, Plus, X } from 'lucide-react'
+import { newId, tick, type Check } from '../../lib/journal'
 import { useSortable } from '../../sortable'
 
 /**
@@ -11,7 +11,7 @@ import { useSortable } from '../../sortable'
  * A task is ticked on its own, whatever its sub-tasks are (some can stay open). Ticking the last open sub-task ticks the
  * task too, as a shortcut; unticking a sub-task leaves the task as it is.
  */
-export function Checklist({ items, onChange, placeholder = 'Add a task', label, addFirst, lateNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The box to add a task goes above the list, and what's added there goes first */ addFirst?: boolean; /** The small note under a task that wasn't done in time: from when that was, and `old` if it's well past due */ lateNote?: (late: string) => { text: string; old: boolean } }) {
+export function Checklist({ items, onChange, placeholder = 'Add a task', label, addFirst, lateNote, didNote }: { items: Check[]; onChange: (next: Check[]) => void; placeholder?: string; label: string; /** The box to add a task goes above the list, and what's added there goes first */ addFirst?: boolean; /** The small note under a task that wasn't done in time: from when that was, and `old` if it's well past due */ lateNote?: (late: string) => { text: string; old: boolean }; /** The mark under a task done in the day, week or month before */ didNote?: { text: string; title: string } }) {
   const [focus, setFocus] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -43,7 +43,13 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
     onChange(out)
   }
 
-  const toggle = (c: Check) => update(c.id, (x) => ({ ...x, done: !x.done }))
+  const noteOf = (c: Check): Note | undefined => {
+    if (c.done) return c.did && didNote ? { ...didNote, tone: 'did' } : undefined
+    const late = c.late && lateNote?.(c.late)
+    return late ? { text: late.text, title: late.old ? 'Overdue' : 'Not done yet', tone: late.old ? 'old' : 'late' } : undefined
+  }
+
+  const toggle = (c: Check) => update(c.id, (x) => tick(x, !x.done, !items.some((i) => i.id === x.id)))
 
   /** Where an id is: its task's index, and its index among the sub-tasks (-1 for a task). */
   const find = (id: string): [number, number] => {
@@ -70,7 +76,7 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
     const fresh: Check = { id: newId(), text: '', done: false, sub: [] }
     const next = structuredClone(items)
     next[i].sub.push(fresh)
-    next[i].done = false
+    next[i] = tick(next[i], false)
     onChange(next)
     setFocus(fresh.id)
   }
@@ -175,12 +181,12 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
             <TopRow key={c.id} c={c} index={i} ids={() => items.map((x) => x.id)} dragId={dragId} setDragId={setDragId} onMove={moveTop}>
               {(drag) => (
                 <>
-              <Row c={c} drag={drag} note={c.late && !c.done ? lateNote?.(c.late) : undefined} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onEnter={() => addAfter(c.id)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
+              <Row c={c} drag={drag} note={noteOf(c)} focus={focus} setFocus={setFocus} onToggle={() => toggle(c)} onText={(text) => update(c.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, c)} onEnter={() => addAfter(c.id)} onRemove={() => remove(c.id, false)} onSub={() => addSub(c.id)} />
               {c.sub.length > 0 && (
                 <ul className="ml-4 space-y-0.5 border-l border-white/[0.07] pl-2 sm:ml-7">
                   {c.sub.map((s) => (
                     <li key={s.id}>
-                      <Row c={s} sub focus={focus} setFocus={setFocus} onToggle={() => toggle(s)} onText={(text) => update(s.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, s)} onEnter={() => addAfter(s.id)} onRemove={() => remove(s.id, false)} />
+                      <Row c={s} sub note={s.done && !c.did ? noteOf(s) : undefined} focus={focus} setFocus={setFocus} onToggle={() => toggle(s)} onText={(text) => update(s.id, (x) => ({ ...x, text }))} onKey={(e) => onKey(e, s)} onEnter={() => addAfter(s.id)} onRemove={() => remove(s.id, false)} />
                     </li>
                   ))}
                 </ul>
@@ -196,6 +202,8 @@ export function Checklist({ items, onChange, placeholder = 'Add a task', label, 
   )
 }
 
+type Note = { text: string; title: string; tone: 'late' | 'old' | 'did' }
+const NOTE_CLS: Record<Note['tone'], string> = { late: 'text-amber-200/60', old: 'text-rose-300/70', did: 'text-emerald-300/75' }
 type Drag = { draggable: boolean; onDragStart: (e: DragEvent<HTMLElement>) => void; onDragEnd: () => void }
 
 function TopRow({ c, index, ids, dragId, setDragId, onMove, children }: { c: Check; index: number; ids: () => string[]; dragId: string | null; setDragId: (id: string | null) => void; onMove: (id: string, to: number) => void; children: (drag: Drag) => ReactNode }) {
@@ -231,7 +239,7 @@ function Row({
   c: Check
   /** A task (not a sub-task): the whole row can be held and dragged */
   drag?: Drag
-  note?: { text: string; old: boolean }
+  note?: Note
   sub?: boolean
   focus: string | null
   setFocus: (id: string | null) => void
@@ -267,7 +275,7 @@ function Row({
       >
         <span
           className={`grid h-[22px] w-[22px] place-items-center rounded-md border transition sm:h-[18px] sm:w-[18px] ${
-            c.done ? 'border-emerald-400 bg-emerald-500 text-white' : partial ? 'border-emerald-400/60 bg-emerald-500/20' : 'border-zinc-500 group-hover/box:border-zinc-300'
+            note?.tone === 'did' ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' : c.done ? 'border-emerald-400 bg-emerald-500 text-white' : partial ? 'border-emerald-400/60 bg-emerald-500/20' : 'border-zinc-500 group-hover/box:border-zinc-300'
           }`}
         >
           {c.done && <CheckIcon className="h-3 w-3" strokeWidth={3.5} />}
@@ -296,12 +304,12 @@ function Row({
           placeholder={sub ? 'Sub-task' : 'Task'}
           aria-label={sub ? 'Sub-task' : 'Task'}
           maxLength={2000}
-          aria-description={note && `${note.old ? 'Overdue' : 'Not done yet'}, ${note.text}`}
+          aria-description={note && `${note.title}, ${note.text}`}
           className={`col-start-1 row-start-1 w-full resize-none max-sm:scroll-mb-24 max-sm:scroll-mt-24 overflow-hidden break-words bg-transparent py-1 outline-none placeholder:text-zinc-600 ${c.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}
         />
         {note && (
-          <span title={note.old ? 'Overdue' : 'Not done yet'} aria-hidden className={`flex items-center gap-1.5 pb-1 text-[11px] leading-none ${note.old ? 'text-rose-300/70' : 'text-amber-200/60'}`}>
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.old ? 'bg-rose-400/80' : 'bg-amber-300/70'}`} />
+          <span title={note.title} aria-hidden className={`flex items-center gap-1.5 pb-1 text-[11px] leading-none ${NOTE_CLS[note.tone]}`}>
+            {note.tone === 'did' ? <CheckCheck className="h-3 w-3 shrink-0" strokeWidth={2.5} /> : <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.tone === 'old' ? 'bg-rose-400/80' : 'bg-amber-300/70'}`} />}
             {note.text}
           </span>
         )}

@@ -851,7 +851,8 @@ export async function copyFromBefore(key: string, parts: readonly CopyPart[]): P
       if (next === e.day.extra) continue
       patch.extra = next
     } else {
-      const next = addMissing(e.day[f], old[f])
+      // What was done in the day, week or month before isn't missing: it only shows once more by itself.
+      const next = addMissing(e.day[f], old[f].filter((c) => !c.did))
       if (next === e.day[f]) continue
       patch[f] = next
     }

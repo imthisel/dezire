@@ -1,4 +1,4 @@
-import { startOfWeek } from './expenses'
+import { addDays, startOfWeek } from './expenses'
 import { sameData } from './merge'
 
 /**
@@ -9,9 +9,9 @@ import { sameData } from './merge'
  * What a new day starts with:
  * - cleared: sleep, the journal, grateful for, and the daily habits' ticks
  * - Extras, as they were on the last day written
- * - things to do, weekly goals and monthly goals that aren't done. Ticked ones are cleared the next day, once the week is
- *   over (it ends on Saturday, unless the week starts on another day in Settings), and once the month is over. What wasn't
- *   done by then stays, with a small note of when it's from (`late`), until it is. Clearing a day keeps its unfinished
+ * - things to do, weekly goals and monthly goals. A day ends each day, a week on Saturday (unless it starts on another day
+ *   in Settings), and a month with the month. What was ticked by then shows for one more day, week or month, marked as done
+ *   in the one before (`did`), then it's cleared. What wasn't stays, with a small note of when it's from (`late`), until it is. Clearing a day keeps its unfinished
  *   things to do, unfinished goals and its Extras too, so they always reach the next day.
  * - your own sections: a checklist's unfinished items stay (as to-dos do); bullet points and notes start empty, unless
  *   the section is set to carry over
@@ -22,8 +22,11 @@ import { sameData } from './merge'
 /** The last year the journal goes to. */
 export const JOURNAL_LAST_YEAR = 2070
 
-/** `late`: the last day written before its day, week or month ended without it being done (missing: not late). */
-export type Check = { id: string; text: string; done: boolean; sub: Check[]; late?: string }
+/**
+ * `late`: the last day written before its day, week or month ended without it being done (missing: not late).
+ * `did`: it was done in the day, week or month before this one; the last day written in that one. Gone when this one ends.
+ */
+export type Check = { id: string; text: string; done: boolean; sub: Check[]; late?: string; did?: string }
 export type Habit = { id: string; text: string; sub: { id: string; text: string }[] }
 export type Nap = { id: string; start: string; end: string }
 /** Times are "HH:MM" (24-hour), '' when not set. */
@@ -111,8 +114,30 @@ export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().
 export const openItems = (list: Check[]): Check[] =>
   list.filter((c) => !c.done && (c.text.trim() || c.sub.length)).map((c) => ({ ...c, sub: c.sub.filter((s) => !s.done && s.text.trim()).map((s) => ({ ...s })) }))
 
-/** A list once its day, week or month is over: what isn't done stays, marked late. */
-const closeList = (list: Check[], lastDay: string): Check[] => openItems(list).map((c) => ({ ...c, late: c.late ?? lastDay }))
+/** Ticked or not. Unticking something done before means it wasn't: it's open again, late since then. */
+export function tick(c: Check, done: boolean, sub = false): Check {
+  const { did, ...rest } = c
+  if (done) return { ...c, done }
+  return { ...rest, done, ...(did && !sub ? { late: c.late ?? did } : {}) }
+}
+
+/** A list without what was done in its own day, week or month (what was done in the one before isn't its progress). */
+export const clearTicked = (list: Check[]): Check[] =>
+  list.filter((c) => (!c.done || c.did) && (c.text.trim() || c.sub.length)).map((c) => (c.done ? c : { ...c, sub: c.sub.filter((s) => s.text.trim() && (!s.done || s.did)) }))
+
+/**
+ * A list once its day, week or month is over: what isn't done stays, marked late. `next`: the one starting comes right
+ * after it, so what was done in it shows once more, under the rest. What already did is gone.
+ */
+function closeList(list: Check[], lastDay: string, next = false): Check[] {
+  const did = (c: Check) => (c.done ? { ...c, did: lastDay } : { ...c })
+  const again = (c: Check) => !c.done || (next && !c.did)
+  const kept = list.filter((c) => (c.text.trim() || c.sub.length) && again(c))
+  const subs = (c: Check) => c.sub.filter((s) => s.text.trim() && again(s)).map(did)
+  return [...kept.filter((c) => !c.done).map((c) => ({ ...c, sub: subs(c), late: c.late ?? lastDay })), ...kept.filter((c) => c.done).map((c) => ({ ...did(c), sub: subs(c) }))]
+}
+
+const monthAfter = (k: string) => addDays(`${k.slice(0, 7)}-28`, 4).slice(0, 7)
 
 /** The new day `key`, carrying over what stays from `prev`, the last day written before it (`prevKey`). */
 export function carryFrom(prev: Day | null, prevKey: string, key: string, sections: Section[] = []): Day {
@@ -130,9 +155,9 @@ export function carryFrom(prev: Day | null, prevKey: string, key: string, sectio
   return {
     ...d,
     custom,
-    todo: closeList(prev.todo, prevKey),
-    weekly: sameWeek ? structuredClone(prev.weekly) : closeList(prev.weekly, prevKey),
-    monthly: sameMonth ? structuredClone(prev.monthly) : closeList(prev.monthly, prevKey),
+    todo: closeList(prev.todo, prevKey, addDays(prevKey, 1) === key),
+    weekly: sameWeek ? structuredClone(prev.weekly) : closeList(prev.weekly, prevKey, addDays(startOfWeek(prevKey), 7) === startOfWeek(key)),
+    monthly: sameMonth ? structuredClone(prev.monthly) : closeList(prev.monthly, prevKey, monthAfter(prevKey) === key.slice(0, 7)),
     extra: prev.extra,
   }
 }
@@ -216,8 +241,10 @@ function parseChecks(v: unknown, depth = 0): Check[] {
     .slice(0, 500)
     .map((c) => {
       const r = c as Record<string, unknown>
-      const late = typeof r.late === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.late) ? { late: r.late } : {}
-      return { id: str(r.id, 40) || newId(), text: str(r.text), done: r.done === true, sub: depth === 0 ? parseChecks(r.sub, 1) : [], ...late }
+      const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)
+      const late = isDay(r.late) ? { late: r.late } : {}
+      const did = r.done === true && isDay(r.did) ? { did: r.did } : {}
+      return { id: str(r.id, 40) || newId(), text: str(r.text), done: r.done === true, sub: depth === 0 ? parseChecks(r.sub, 1) : [], ...late, ...did }
     })
 }
 

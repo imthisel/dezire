@@ -48,7 +48,7 @@ import { useCloud } from '../../cloud'
 import { useStore } from '../../store'
 import { MONTHS, MONTHS_SHORT } from '../../lib/time'
 import { WEEKDAYS, addDays, daysInMonth, fromKey, longDate, dayLabel, startOfWeek, todayKey, weekOrder } from '../../lib/expenses'
-import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, openItems, streaks, napMinutes, newId, nightMinutes, totalSleep, SECTIONS_MAX, type Check as CheckItem, type Day, type Section, type SectionKind, type Sleep, type Template, type Titles } from '../../lib/journal'
+import { DEFAULT_TITLES, GOOD_SLEEP, dayIsBlank, emptyDay, JOURNAL_LAST_YEAR, sleepWeek, habitProgress, hoursLabel, isActive, levelOf, clearTicked, streaks, napMinutes, newId, nightMinutes, totalSleep, SECTIONS_MAX, type Check as CheckItem, type Day, type Section, type SectionKind, type Sleep, type Template, type Titles } from '../../lib/journal'
 import { downloadJournal, editDay, editTemplate, copyFromBefore, restoreJournal, templateFor, useJournal, watchDay, watchYear, type CopyPart } from '../../journalCloud'
 import { RichText, focusEnd, titleHtml, cleanHtml } from './RichText'
 import { FormatBubble } from './FormatBubble'
@@ -976,8 +976,8 @@ const shortDay = (k: string) => `${MONTHS_SHORT[Number(k.slice(5, 7)) - 1]} ${Nu
 
 const monthNo = (k: string) => Number(k.slice(0, 4)) * 12 + Number(k.slice(5, 7))
 
-/** The goal lists beside Grateful for. `from` says where something not done yet came from, as seen on `day`; `old`: it's more than one day, week or month behind. */
-const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cls: string; from: (late: string, day: string) => string; old: (late: string, day: string) => boolean }[] = [
+/** The goal lists beside Grateful for. `from` says where something not done yet came from, as seen on `day`; `old`: it's more than one day, week or month behind. `did`: the mark on what was done in the one before, and how long it still shows. */
+const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cls: string; from: (late: string, day: string) => string; old: (late: string, day: string) => boolean; did: { text: string; title: string } }[] = [
   {
     id: 'todo',
     label: 'Things to do for today',
@@ -985,6 +985,7 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
     cls: 'lg:border-l lg:pl-8 xl:pl-5',
     from: (late, day) => (addDays(late, 1) === day ? 'from yesterday' : `from ${shortDay(late)}`),
     old: (late, day) => addDays(late, 1) < day,
+    did: { text: 'Done yesterday', title: 'Shows for this day only' },
   },
   {
     id: 'weekly',
@@ -993,6 +994,7 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
     cls: 'xl:border-l xl:pl-5',
     from: (late, day) => (addDays(startOfWeek(late), 7) === startOfWeek(day) ? 'from last week' : `from the week of ${shortDay(startOfWeek(late))}`),
     old: (late, day) => addDays(startOfWeek(late), 7) < startOfWeek(day),
+    did: { text: 'Done last week', title: 'Shows until this week ends' },
   },
   {
     id: 'monthly',
@@ -1001,6 +1003,7 @@ const GOALS: { id: 'todo' | 'weekly' | 'monthly'; label: string; add: string; cl
     cls: 'lg:border-l lg:pl-8 xl:pl-5',
     from: (late, day) => `from ${MONTHS[Number(late.slice(5, 7)) - 1]}${late.slice(0, 4) === day.slice(0, 4) ? '' : ` ${late.slice(0, 4)}`}`,
     old: (late, day) => monthNo(late) + 1 < monthNo(day),
+    did: { text: 'Done last month', title: 'Shows until this month ends' },
   },
 ]
 
@@ -1095,7 +1098,7 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
               <Title {...title(g.id)} size="h3" />
               <Progress items={d[g.id]} />
               <div className="mt-1">
-                <Checklist addFirst label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => ({ text: g.from(late, day), old: g.old(late, day) }) : undefined} />
+                <Checklist addFirst label={g.label} items={d[g.id]} onChange={(next) => edit({ [g.id]: next })} placeholder={g.add} lateNote={day <= today ? (late) => ({ text: g.from(late, day), old: g.old(late, day) }) : undefined} didNote={g.did} />
               </div>
             </div>
           ))}
@@ -1122,13 +1125,13 @@ function DayPages({ day, today, calendar, go, phone, tab, setTab }: { day: strin
       {phone && past && <p className="px-2 text-center text-[12px] text-zinc-500">Changing a past day’s headings or habits only changes that day.</p>}
       {phone && !past && onePage && <p className="px-2 text-center text-[12px] text-zinc-500">Extras and goals that aren’t done carry over to the next day.</p>}
       {phone && !past && !onePage && (tab === 'goals' || tab === 'extra') && (
-        <p className="px-2 text-center text-[12px] text-zinc-500">{tab === 'goals' ? 'What isn’t done carries over. What’s done clears the next day, or when the week or month ends.' : 'Extras carry over to the next day.'}</p>
+        <p className="px-2 text-center text-[12px] text-zinc-500">{tab === 'goals' ? 'What isn’t done carries over. What’s done shows once more the next day, week or month, then clears.' : 'Extras carry over to the next day.'}</p>
       )}
 
       <p className="pb-2 text-center text-[12px] text-zinc-600 max-sm:hidden">
         Each new day starts with sleep, the journal, grateful for and habit ticks cleared. Extras carry over, and so do goals until they’re done.
         <br />
-        Things done clear the next day, weekly goals when the week ends, and monthly goals when the month ends.
+        Things done yesterday, last week or last month show once more, marked as done, then clear.
         <br className="max-sm:hidden" />{' '}
         Changes to headings and daily habits apply from today on; earlier days keep the ones they had.
       </p>
@@ -1210,7 +1213,7 @@ function ClearDay({ day, d, today }: { day: string; d: Day; today: string }) {
     const patch = Object.fromEntries(PROGRESS.map((k) => [k, e[k]])) as Partial<Day>
     let same = true
     for (const { id } of GOALS) {
-      patch[id] = openItems(d[id])
+      patch[id] = clearTicked(d[id])
       // Nothing taken out of the list: left alone, so what was only carried over doesn't count as worked on.
       if (JSON.stringify(patch[id]) === JSON.stringify(d[id])) delete patch[id]
       else same = false
@@ -1637,7 +1640,9 @@ function Title({ value, onChange, fallback, size }: { value: string; onChange: (
   )
 }
 
-function Progress({ items }: { items: CheckItem[] }) {
+/** How much of a list is done. What was done in the day, week or month before doesn't count towards this one. */
+function Progress({ items: all }: { items: CheckItem[] }) {
+  const items = all.filter((c) => !c.did)
   if (!items.length) return null
   const done = items.filter((c) => c.done).length
   return (
