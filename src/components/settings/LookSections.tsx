@@ -24,6 +24,7 @@ const START_PAGES: { id: StartPage; label: string }[] = [
   { id: 'planner', label: 'Overview' },
   { id: 'life', label: 'Life goals' },
   { id: 'calendar', label: 'Calendar' },
+  { id: 'quotes', label: 'Motivation' },
   { id: 'journal', label: 'Journal' },
   { id: 'school', label: 'School' },
   { id: 'grades', label: 'Grades' },

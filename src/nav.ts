@@ -4,7 +4,7 @@ import { YEARS, currentIndex, fromIndex, indexOf, indexOfKey } from './lib/time'
 import { useSchoolView } from './lib/schoolView'
 
 /** Places the sidebar and the phone tab bar can jump to. Also `wallet` (Your money, on the Expenses page), `month-<key>`, `assets-<category>`, and on the Income plan page `plan-add` and `source-<id>`. */
-export type Section = 'overview' | 'years' | 'goals' | 'life' | 'favorites' | 'assets' | 'plan' | 'expenses' | 'calendar' | 'forward' | 'school' | 'school-calendar' | 'grades' | 'journal' | 'help' | 'settings'
+export type Section = 'overview' | 'years' | 'goals' | 'life' | 'favorites' | 'assets' | 'plan' | 'expenses' | 'calendar' | 'forward' | 'quotes' | 'school' | 'school-calendar' | 'grades' | 'journal' | 'help' | 'settings'
 
 export const PLANNER_SECTIONS = ['overview', 'years', 'goals'] as const
 
@@ -18,6 +18,8 @@ const viewOf = (id: string): View =>
     ? 'calendar'
     : id === 'forward'
     ? 'forward'
+    : id === 'quotes'
+    ? 'quotes'
     : id === 'school' || id === 'school-calendar'
     ? 'school'
     : id === 'grades'
@@ -77,7 +79,7 @@ export function goTo(id: string) {
 /** Sent on `window` with the section id, so a folded part of the page can open itself before it's scrolled to. */
 export const OPEN_EVENT = 'dz-open-section'
 
-const atTop = (id: string) => id === 'overview' || id === 'life' || id === 'plan' || id === 'favorites' || id === 'expenses' || id === 'calendar' || id === 'forward' || id === 'school' || id === 'school-calendar' || id === 'grades' || id === 'journal' || id === 'help' || id === 'setups' || id.startsWith('assets')
+const atTop = (id: string) => id === 'overview' || id === 'life' || id === 'plan' || id === 'favorites' || id === 'expenses' || id === 'calendar' || id === 'forward' || id === 'quotes' || id === 'school' || id === 'school-calendar' || id === 'grades' || id === 'journal' || id === 'help' || id === 'setups' || id.startsWith('assets')
 
 /**
  * Runs `then` once page `view` is on screen (pages are built in the background, see `Pages` in App) and the section

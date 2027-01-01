@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Award, CalendarCheck, Car, Flag, Monitor, NotebookPen, Gem, GraduationCap, Menu, Minus, Mountain, Plus, Receipt, RotateCcw, Rocket, ShoppingBasket, Sparkles, Star, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, Award, CalendarCheck, Car, Flag, Monitor, NotebookPen, Gem, GraduationCap, Menu, Minus, Mountain, Plus, Quote, Receipt, RotateCcw, Rocket, ShoppingBasket, Sparkles, Star, type LucideIcon } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 import { DEFAULT_PREFS, TAB_IDS, TAB_MAX, type NavId, type TabId } from '../lib/prefs'
 import { useStore } from '../store'
@@ -17,6 +17,7 @@ export const TAB_LOOK: Record<TabId, { label: string; name?: string; icon: Lucid
   grades: { label: 'Grades', icon: Award, hint: 'Your grade tracker' },
   expenses: { label: 'Expenses', icon: Receipt, hint: 'Money spent, day by day' },
   calendar: { label: 'Calendar', icon: CalendarCheck, hint: 'Events and tasks' },
+  quotes: { label: 'Motivation', icon: Quote, hint: 'Words to shuffle through, and your favorites' },
   journal: { label: 'Journal', icon: NotebookPen, hint: 'Your daily journal' },
   assets: { label: 'Assets', icon: Gem, hint: 'What you own' },
   favorites: { label: 'Favorites', icon: Star, hint: 'The items you starred' },
@@ -25,7 +26,7 @@ export const TAB_LOOK: Record<TabId, { label: string; name?: string; icon: Lucid
 
 /** The setting that takes a tab's page out of the menus (a hidden page doesn't get a tab either). */
 export const HIDDEN_BY: Partial<Record<TabId, NavId>> = {
-  setups: 'setups', life: 'life', school: 'school', grades: 'school', expenses: 'expenses', calendar: 'calendar', journal: 'journal', assets: 'assets', favorites: 'favorites', plan: 'plan',
+  setups: 'setups', life: 'life', school: 'school', grades: 'school', expenses: 'expenses', calendar: 'calendar', quotes: 'calendar', journal: 'journal', assets: 'assets', favorites: 'favorites', plan: 'plan',
 }
 
 /** Opens the tab bar editor from anywhere (the More menu, Settings). */

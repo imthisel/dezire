@@ -22,8 +22,8 @@ function download(name: string, text: string, type: string) {
 /** Downloads everything in the account as one file that Restore can read back. */
 export function downloadBackup() {
   const s = useStore.getState()
-  const { kinds, currency, goals, goalNotes, life, goalAreas, sources, birthday, expenseCats, places, tasks, forward, taskKinds, school, prefs } = s
-  const data = { app: 'dizayr', version: 5, exportedAt: new Date().toISOString(), currency, kinds, goals, goalNotes, life, goalAreas, sources, birthday, expenseCats, places, tasks, forward, taskKinds, school, prefs, ...savedBooks(s), ...savedModes(s) }
+  const { kinds, currency, goals, goalNotes, life, goalAreas, sources, birthday, expenseCats, places, tasks, forward, quotes, taskKinds, school, prefs } = s
+  const data = { app: 'dizayr', version: 5, exportedAt: new Date().toISOString(), currency, kinds, goals, goalNotes, life, goalAreas, sources, birthday, expenseCats, places, tasks, forward, quotes, taskKinds, school, prefs, ...savedBooks(s), ...savedModes(s) }
   download(`dizayr-backup-${today()}.json`, JSON.stringify(data, null, 2), 'application/json')
   s.setDevice({ lastBackup: Date.now() })
   toast.success('Backup downloaded.')
@@ -65,7 +65,7 @@ function keepForUndo() {
   const kept = {
     months: s.months, kinds: s.kinds, goals: s.goals, goalNotes: s.goalNotes, life: s.life, goalAreas: s.goalAreas, sources: s.sources, birthday: s.birthday, yearNotes: s.yearNotes, currency: s.currency,
     expenses: s.expenses, expenseCats: s.expenseCats, places: s.places, layouts: s.layouts, setupNotes: s.setupNotes, setupFavorites: s.setupFavorites,
-    modes: s.modes, modeId: s.modeId, modeData: s.modeData, tasks: s.tasks, forward: s.forward, taskKinds: s.taskKinds, school: s.school, wallet: s.wallet, books: s.books, bookId: s.bookId, bookData: s.bookData, prefs: s.prefs,
+    modes: s.modes, modeId: s.modeId, modeData: s.modeData, tasks: s.tasks, forward: s.forward, quotes: s.quotes, taskKinds: s.taskKinds, school: s.school, wallet: s.wallet, books: s.books, bookId: s.bookId, bookData: s.bookData, prefs: s.prefs,
   }
   return () => useStore.setState(kept)
 }

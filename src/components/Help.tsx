@@ -56,7 +56,7 @@ const ARTICLES: Article[] = [
     id: 'what',
     topic: 'start',
     title: 'What you can do with Dizayr',
-    words: 'overview features wants needs expenses money income plan earning life goals vision school calendar',
+    words: 'overview features wants needs expenses money income plan earning life goals vision school calendar motivation quotes words favorites',
     body: (
       <>
         <p>Dizayr keeps your plans and your real money in one place:</p>
@@ -67,6 +67,7 @@ const ARTICLES: Article[] = [
           <li>{b('Expenses')}: what you actually spent. Each one comes off {b('Your money')}, split into accounts like Cash and Bank.</li>
           <li>{b('Income plan')}: the ways you earn, their goals and next steps.</li>
           <li>{b('Calendar')} and {b('School')}: events, to-dos, subjects and deadlines.</li>
+          <li>{b('Motivation')}, under Time: shuffle through ready-made words, your own, or both, and keep your favorites.</li>
         </ul>
         <p>Everything syncs to your account, so it's the same on your phone and your computer.</p>
       </>

@@ -23,6 +23,7 @@ import { EMPTY_WALLET, parseWallet, type Wallet } from './lib/wallet'
 import { copyInto } from './lib/copyExpenses'
 import { parseWalletLink } from './lib/planWallet'
 import { cleanForward, guessEmoji, parseForward, type Forward, type ForwardPatch } from './lib/forward'
+import { EMPTY_QUOTES, parseQuotes, type Quotes } from './lib/quotes'
 import { DEFAULT_TASK_KINDS, MAX_TASK_KIND_NAME, TASK_COLORS, UNKNOWN_TASK_KIND, cleanTask, guessTaskIcon, parseTaskKinds, parseTasks, type TaskInput } from './lib/tasks'
 
 export type Clip = { mode: 'copy' | 'cut'; fromKey: string; item: Item }
@@ -56,7 +57,7 @@ export type ModalState =
   | { type: 'copyExpenses'; from?: string; month?: string }
   | null
 export type PhoneCols = 1 | 2 | 3
-export type View = 'planner' | 'life' | 'plan' | 'favorites' | 'assets' | 'expenses' | 'calendar' | 'forward' | 'school' | 'grades' | 'journal' | 'help' | 'settings'
+export type View = 'planner' | 'life' | 'plan' | 'favorites' | 'assets' | 'expenses' | 'calendar' | 'forward' | 'quotes' | 'school' | 'grades' | 'journal' | 'help' | 'settings'
 /** Assets page: which kind of item, and which years */
 export type AssetCat = 'all' | Category
 /** `month` (0–11) is used by the 'month' mode: one of the year's setups (see `setupMonths`). */
@@ -571,6 +572,11 @@ export interface State {
   restoreForward: (f: Forward) => void
   /** Puts these ones in this order (the rest keep their places). */
   reorderForward: (ids: string[]) => void
+
+  /** Motivation: the words you wrote and your favorites (see lib/quotes) */
+  quotes: Quotes
+  /** Changes them with one of the helpers in lib/quotes (they return a new Quotes). */
+  changeQuotes: (change: (q: Quotes) => Quotes) => void
 
   /** School: subjects, deadlines and a board of what's to do and done */
   school: School
@@ -1710,6 +1716,9 @@ export const useStore = create<State>()(
           return school === s.school ? {} : { school }
         }),
 
+      quotes: EMPTY_QUOTES,
+      changeQuotes: (change) => set((s) => ({ quotes: change(s.quotes) })),
+
       forward: [],
       addForward: (title, more = {}) => {
         const clean = cleanForward({ title, ...more })
@@ -1836,6 +1845,7 @@ export const useStore = create<State>()(
         modeData: s.modeData,
         tasks: s.tasks,
         forward: s.forward,
+        quotes: s.quotes,
         taskKinds: s.taskKinds,
         school: s.school,
         wallet: s.wallet,
@@ -1898,6 +1908,7 @@ export const useStore = create<State>()(
           device: parseDevice(p.device),
           school: parseSchool(p.school),
           forward: parseForward(p.forward),
+          quotes: parseQuotes(p.quotes),
           wallet: parseWallet(p.wallet),
           ...parseBooksHere(p),
           life: parseLife(p.life),
@@ -2130,6 +2141,7 @@ export const emptyData = () => ({
   modeData: {},
   tasks: [],
   forward: [],
+  quotes: EMPTY_QUOTES,
   taskKinds: DEFAULT_TASK_KINDS,
   school: DEFAULT_SCHOOL,
   wallet: EMPTY_WALLET,
@@ -2222,6 +2234,7 @@ export function readSaved(data: unknown, cur: State): Partial<State> | null {
     setupFavorites?: unknown
     tasks?: unknown
     forward?: unknown
+    quotes?: unknown
     taskKinds?: unknown
     school?: unknown
     wallet?: unknown
@@ -2260,6 +2273,7 @@ export function readSaved(data: unknown, cur: State): Partial<State> | null {
     places: d.places === undefined ? cur.places : parsePlaces(d.places),
     tasks: d.tasks === undefined ? cur.tasks : parseTasks(d.tasks),
     forward: d.forward === undefined ? cur.forward : parseForward(d.forward),
+    quotes: d.quotes === undefined ? cur.quotes : parseQuotes(d.quotes),
     taskKinds: d.taskKinds === undefined ? cur.taskKinds : (parseTaskKinds(d.taskKinds) ?? DEFAULT_TASK_KINDS),
     school: d.school === undefined ? cur.school : parseSchool(d.school),
     wallet: d.wallet === undefined ? cur.wallet : parseWallet(d.wallet),
@@ -2319,11 +2333,11 @@ function withLocalPrefs(raw: unknown, cur: Prefs): Prefs {
 
 /** The part of the app's state that belongs to the account, exactly as it's saved to the cloud. */
 export function savedData(s: State) {
-  const { kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenseCats, places, tasks, forward, taskKinds, school, prefs } = s
+  const { kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenseCats, places, tasks, forward, quotes, taskKinds, school, prefs } = s
   const saved = savedModes(s)
   const modes = saved.modes.map((m) => (m.needs ? { ...m, needs: { ...m.needs, items: m.needs.items.map((i) => ({ ...compactExpense(i), ...(i.expenseId ? { expenseId: i.expenseId } : {}) })) } } : m))
   const { expenses, wallet, books } = savedBooks(s)
-  return { ...saved, modes, kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses: expenses.map(compactExpense), expenseCats, places, tasks, forward, taskKinds, school, wallet, books: books.map((b) => ('expenses' in b ? { ...b, expenses: (b.expenses as Expense[]).map(compactExpense) } : b)), prefs }
+  return { ...saved, modes, kinds, goals, goalNotes, life, goalAreas, sources, birthday, currency, expenses: expenses.map(compactExpense), expenseCats, places, tasks, forward, quotes, taskKinds, school, wallet, books: books.map((b) => ('expenses' in b ? { ...b, expenses: (b.expenses as Expense[]).map(compactExpense) } : b)), prefs }
 }
 
 /** An expense without its empty fields, to keep the saved document small (they come back as '' when loaded). */

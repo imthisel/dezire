@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Award, BedDouble, Cake, CalendarCheck, Car, Heart, NotebookPen, PenLine, Repeat, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Award, BedDouble, Cake, CalendarCheck, Car, Heart, NotebookPen, PenLine, Repeat, CalendarDays, CalendarSearch, ChevronDown, PartyPopper, Download, Eye, EyeOff, Flag, Gem, GraduationCap, GripVertical, LifeBuoy, Wallet, LayoutDashboard, Mountain, PanelBottom, PanelLeftClose, Plus, Quote, Receipt, Rocket, Settings, Settings2, ShoppingBasket, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react'
 import { modeKind } from '../lib/needs'
 import { CopyModeModal, ModesModal, enterKind, lastMode, modeFor } from './Modes'
 import type { ModeKind } from '../lib/types'
@@ -249,7 +249,7 @@ export function Sidebar() {
           </KindSection>
         ),
     calendar: !hiddenNav.includes('calendar') && (
-          <KindSection kind="time" on={active === 'calendar' || active === 'forward'} mode={dueToday > 0 ? `${dueToday} ${dueToday === 1 ? 'task' : 'tasks'} left today` : 'Events and tasks'}>
+          <KindSection kind="time" on={active === 'calendar' || active === 'forward' || active === 'quotes'} mode={dueToday > 0 ? `${dueToday} ${dueToday === 1 ? 'task' : 'tasks'} left today` : 'Events and tasks'}>
             <Link
               icon={CalendarCheck}
               label="Calendar"
@@ -266,6 +266,7 @@ export function Sidebar() {
               note={nextForward?.short}
               noteTitle={nextForward ? `Next: ${nextForward.title}` : undefined}
             />
+            <Link icon={Quote} label="Motivation" on={active === 'quotes'} onClick={() => goTo('quotes')} />
             <Link icon={CalendarSearch} label="Look up a day" on={false} onClick={() => openLookup()} />
             <button
               onClick={() => {

@@ -10,7 +10,7 @@ import { stampSchool, stampsPaused } from './lib/school'
 /** The account's data: what an undo puts back. `modeId` and `bookId` go with it, so a mode's plan or expenses always return to their own mode. */
 const KEYS = [
   'months', 'kinds', 'goals', 'goalNotes', 'life', 'goalAreas', 'sources', 'birthday', 'yearNotes', 'currency', 'expenses', 'expenseCats', 'places',
-  'layouts', 'setupNotes', 'setupFavorites', 'modes', 'modeId', 'modeData', 'tasks', 'forward', 'taskKinds', 'school', 'wallet', 'books', 'bookId', 'bookData', 'prefs',
+  'layouts', 'setupNotes', 'setupFavorites', 'modes', 'modeId', 'modeData', 'tasks', 'forward', 'quotes', 'taskKinds', 'school', 'wallet', 'books', 'bookId', 'bookData', 'prefs',
 ] as const
 
 type State = ReturnType<typeof useStore.getState>

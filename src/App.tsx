@@ -45,6 +45,7 @@ import { useBackgroundJobs } from './reminders'
 import { startSettingsNav } from './settingsNav'
 import { Settings } from './components/settings/Settings'
 import { Help } from './components/Help'
+import { Motivation } from './components/Motivation'
 import { Journal } from './components/journal/Journal'
 import { CloseOnFail, ErrorBoundary, PageBoundary } from './components/ErrorBoundary'
 import { toast } from './toast'
@@ -159,6 +160,7 @@ function page(view: View, needs: boolean) {
   if (view === 'assets') return <Assets />
   if (view === 'calendar') return <Schedule />
   if (view === 'forward') return <LookingForward />
+  if (view === 'quotes') return <Motivation />
   if (view === 'school') return <School />
   if (view === 'grades') return <Grades />
   if (view === 'journal') return <Journal />

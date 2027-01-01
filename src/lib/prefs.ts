@@ -14,7 +14,7 @@ export type WeekStart = 0 | 1 | 6
 export type Clock = '12' | '24'
 export type TextSize = 'small' | 'default' | 'large'
 /** The page the app opens on. `last`: wherever you left off. */
-export type StartPage = 'last' | 'planner' | 'life' | 'calendar' | 'journal' | 'school' | 'grades' | 'expenses' | 'assets' | 'favorites' | 'plan'
+export type StartPage = 'last' | 'planner' | 'life' | 'calendar' | 'quotes' | 'journal' | 'school' | 'grades' | 'expenses' | 'assets' | 'favorites' | 'plan'
 /** Days between backup reminders. 0 = never. */
 export type BackupEvery = 0 | 7 | 30
 /** Places that can be taken out of the side menu and the phone's tab bar. */
@@ -24,7 +24,7 @@ export type SetupPart = 'vehicles' | 'totals' | 'homes' | 'others' | 'note' | 'f
 /** The side menu's blocks, which can be put in any order. */
 export type SideBlock = 'wants' | 'needs' | 'plan' | 'calendar' | 'journal' | 'school' | 'expenses'
 /** What a tab of the tab bar can open. More is always added after them on phones. */
-export type TabId = 'wants' | 'needs' | 'goals' | 'setups' | 'life' | 'school' | 'grades' | 'expenses' | 'calendar' | 'journal' | 'assets' | 'favorites' | 'plan'
+export type TabId = 'wants' | 'needs' | 'goals' | 'setups' | 'life' | 'school' | 'grades' | 'expenses' | 'calendar' | 'quotes' | 'journal' | 'assets' | 'favorites' | 'plan'
 
 export type Prefs = {
   accent: Accent
@@ -150,12 +150,12 @@ export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
 ]
 export const EVENT_LENGTHS = [15, 30, 45, 60, 90, 120]
 export const REMINDER_LEADS = [5, 10, 15, 30, 60]
-export const TAB_IDS: TabId[] = ['wants', 'needs', 'goals', 'setups', 'school', 'grades', 'expenses', 'calendar', 'journal', 'assets', 'favorites', 'plan']
+export const TAB_IDS: TabId[] = ['wants', 'needs', 'goals', 'setups', 'school', 'grades', 'expenses', 'calendar', 'quotes', 'journal', 'assets', 'favorites', 'plan']
 /** Tabs a phone shows besides More: any more and the labels get too cramped. The dock on computers shows every tab. */
 export const TAB_MAX = 4
 export const NAV_IDS: NavId[] = ['life', 'favorites', 'calendar', 'journal', 'school', 'expenses', 'setups', 'assets', 'plan']
 export const SETUP_PARTS: SetupPart[] = ['vehicles', 'totals', 'homes', 'others', 'note', 'favorites', 'summary', 'running', 'years', 'filters']
-const START_PAGES: StartPage[] = ['last', 'planner', 'life', 'calendar', 'journal', 'school', 'grades', 'expenses', 'assets', 'favorites', 'plan']
+const START_PAGES: StartPage[] = ['last', 'planner', 'life', 'calendar', 'quotes', 'journal', 'school', 'grades', 'expenses', 'assets', 'favorites', 'plan']
 
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
 const oneOf = <T,>(v: unknown, list: readonly T[], fallback: T) => (list.includes(v as T) ? (v as T) : fallback)
