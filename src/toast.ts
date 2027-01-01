@@ -28,15 +28,16 @@ const confirm = (show: () => void) => {
   if (live.confirmations) show()
 }
 
-function confirmUndo(m: string, run: () => void, ms: number, first?: Action) {
+function pushUndo(m: string, run: () => void, ms: number, first?: Action) {
   const step = latestStep()
   const undo = { label: 'Undo', run: () => void (undoStep(step) || run()) }
-  confirm(() => push('info', m, ms, first ?? undo, first && undo))
+  push('info', m, ms, first ?? undo, first && undo)
 }
 
 /**
- * success, info, undo, added and done only confirm what you just did, so they're the ones the setting turns off.
- * error, warning, notice and action always show: something went wrong, needs a choice, or is news (like a reminder).
+ * success, info, undo and done only confirm what you just did, so they're the ones the setting turns off.
+ * error, warning, notice, action and added always show: something went wrong, needs a choice, is news (like a reminder), or
+ * is the way to what was just added somewhere else.
  */
 export const toast = {
   error: (m: string) => push('error', m),
@@ -49,9 +50,9 @@ export const toast = {
    * Info with an Undo button, shown a little longer. While the change is still the latest, the button undoes it the
    * same way Ctrl+Z does (so Ctrl+Shift+Z can bring it back); after other changes, `run` puts back just this one.
    */
-  undo: (m: string, run: () => void) => confirmUndo(m, run, 6000),
+  undo: (m: string, run: () => void) => confirm(() => pushUndo(m, run, 6000)),
   /** The same, with a button that goes to what was added, in front of Undo. Gone within 7 seconds, its way out included. */
-  added: (m: string, show: Action, undo: () => void) => confirmUndo(m, undo, 6700, show),
+  added: (m: string, show: Action, undo: () => void) => pushUndo(m, undo, 6700, show),
   /** Info with a button of its own, shown long enough to read and press. */
   action: (m: string, label: string, run: () => void) => push('info', m, 10000, { label, run }),
   /** A confirmation with a button (Undone · Redo), skipped like the others when confirmation messages are off. */

@@ -239,7 +239,7 @@ export function NotificationsSection() {
       </Group>
 
       <Group title="Messages in the app">
-        <ToggleRow id="confirmations" title="Confirmation messages" hint="The short messages in the corner after you do something, like “Added to expenses”. Errors, warnings and reminders still show. Ctrl+Z still undoes." on={confirmations} onChange={(on) => setPrefs({ confirmations: on })} />
+        <ToggleRow id="confirmations" title="Confirmation messages" hint="The short messages in the corner after you do something, like “Added to expenses”. Errors, warnings, reminders and “Show in expenses” still show. Ctrl+Z still undoes." on={confirmations} onChange={(on) => setPrefs({ confirmations: on })} />
         <ToggleRow id="budget-warnings" title="Budget warnings" hint="Say so when an item goes over its month’s budget or money left. It’s still marked red on the month." on={budgetWarnings} onChange={(on) => setPrefs({ budgetWarnings: on })} />
         <Row id="backup-reminder" title="Backup reminder" hint="A nudge to download a copy of your plan.">
           <Select<BackupEvery>

@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type MouseEvent } from 'react'
-import { AlertTriangle, ArrowDown, ArrowRightLeft, ArrowUp, BadgeDollarSign, Car, Check, CopyPlus, Eye, EyeClosed, GripVertical, Home, Pencil, Plus, Star, StickyNote, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowRight, ArrowRightLeft, ArrowUp, BadgeDollarSign, Car, Check, CopyPlus, Eye, EyeClosed, GripVertical, Home, Pencil, Plus, Receipt, Star, StickyNote, Trash2 } from 'lucide-react'
 import type { Item } from '../lib/types'
 import { TREND, kindIcon } from '../lib/meta'
 import { VEHICLE_TYPES, VehicleIcon, vehicleTypeOf } from '../lib/vehicleTypes'
@@ -14,6 +14,7 @@ import { NotYet } from './Kept'
 import { RunningCostsSummary } from './RunningCosts'
 import { NOT_BOUGHT_TEXT, STRIKE, SendTick } from './NeedsBridge'
 import { flipSpent, useSpentExpense } from './Spent'
+import { showExpenses } from '../showExpenses'
 import { fromKey } from '../lib/expenses'
 import { MONTHS_SHORT } from '../lib/time'
 import { toast } from '../toast'
@@ -246,13 +247,18 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
           )}
         </p>
         <p className={`flex items-center gap-1 truncate text-[11px] ${t.text}`}>
-          {spent && (
-            <span
-              title={`Spent ${spentOn} · it's in Expenses`}
-              className="mr-0.5 inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-400/15 px-1.5 py-px text-[10px] font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-400/30"
+          {spentAs && (
+            <button
+              type="button"
+              // While picking, a tap anywhere on the row picks it.
+              onClick={picking ? undefined : act(() => showExpenses([spentAs.id]))}
+              title={`Spent ${spentOn} · show in Expenses`}
+              aria-label={`Spent ${spentOn}. Show “${item.name}” in Expenses`}
+              className="mr-0.5 inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-400/15 px-1.5 py-px text-[10px] font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-400/30 transition hover:bg-emerald-400/30 hover:text-white"
             >
               <Check className="h-2.5 w-2.5" strokeWidth={3.5} /> Spent · {spentOn}
-            </span>
+              <ArrowRight className="h-2.5 w-2.5" strokeWidth={3} />
+            </button>
           )}
           {soldCar && sale && (
             <span
@@ -316,6 +322,20 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
         ))}
       </div>
 
+      {/* Spent: straight to its expense */}
+      {open && spentAs && (
+        <div className="animate-fade basis-full" onClick={(e) => e.stopPropagation()}>
+          <button
+            onClick={() => showExpenses([spentAs.id])}
+            className="flex min-h-10 w-full items-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-500/10 px-2.5 py-2 text-left text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+          >
+            <Receipt className="h-3.5 w-3.5 shrink-0" />
+            <span className="flex-1">Show in expenses</span>
+            <span className={`font-medium tabular-nums text-emerald-200/70 ${blurCls}`}>{f(spentAs.amount)}</span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+          </button>
+        </div>
+      )}
       {/* Links first: the quickest thing to want from an opened item */}
       {open && hasLinks && (
         <div className="animate-fade basis-full" onClick={(e) => e.stopPropagation()}>

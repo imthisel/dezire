@@ -157,7 +157,7 @@ const ARTICLES: Article[] = [
           still adds up.
         </p>
         <p>
-          Press {b('Show in expenses')} on the message that follows to go straight to it, even when it's dated months ago. If the price or name you type is different,
+          Press {b('Show in expenses')} on the message that follows to go straight to it, even when it's dated months ago. Later, tap the {b('Spent')} mark on the item to do the same. If the price or name you type is different,
           the item changes too.
         </p>
         <p>
