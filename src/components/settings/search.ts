@@ -82,6 +82,7 @@ export const SEARCH: { id: string; section: SettingsSection; title: string; word
   { id: 'feedback', section: 'help', title: 'Suggest an idea or share feedback', words: 'feedback idea feature request suggestion review' },
   { id: 'requests', section: 'help', title: 'Your requests', words: 'tickets replies messages support' },
   { id: 'version', section: 'help', title: 'Version & updates', words: 'check update latest' },
+  { id: 'auto-update', section: 'help', title: 'Update automatically', words: 'new version ready hide notification banner message popup refresh reload auto' },
   { id: 'install', section: 'help', title: 'Install the app', words: 'download pwa home screen offline' },
   { id: 'about-page', section: 'help', title: 'About Dizayr', words: 'website features pricing' },
   { id: 'shortcuts', section: 'help', title: 'Keyboard shortcuts', words: 'keys hotkeys' },

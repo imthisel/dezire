@@ -7,7 +7,7 @@ import { toast } from '../../toast'
 import { ExpenseSettings, type SettingsTab } from '../ExpenseSettings'
 import { CopyModeModal, ModesModal } from '../Modes'
 import { TaskKinds } from '../TaskKinds'
-import { ActionRow, Button, Group, Row } from './ui'
+import { ActionRow, Button, Group, Row, ToggleRow } from './ui'
 import { openHelp } from '../Help'
 import { useMine } from '../../lib/feedback'
 
@@ -76,6 +76,7 @@ function Key({ children }: { children: ReactNode }) {
 
 export function HelpSection() {
   const { version, builtAt, update, checking, installed } = useApp()
+  const autoUpdate = useStore((s) => s.prefs.autoUpdate)
   const requests = useMine((s) => s.tickets?.length ?? 0)
 
   function resetSettings() {
@@ -127,6 +128,13 @@ export function HelpSection() {
             </Button>
           )}
         </Row>
+        <ToggleRow
+          id="auto-update"
+          title="Update automatically"
+          hint="Skips the “A new version of Dizayr is ready” message. Dizayr refreshes by itself when you’re not using it, and never while you’re typing."
+          on={autoUpdate}
+          onChange={(on) => useStore.getState().setPrefs({ autoUpdate: on })}
+        />
         {installed ? (
           <Row id="install" title="Installed" hint="You’re using the Dizayr app.">
             <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-emerald-300">

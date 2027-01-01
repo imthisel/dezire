@@ -1,5 +1,6 @@
 import { create } from './lib/createStore'
 import { toast } from './toast'
+import { live } from './lib/prefs'
 
 /**
  * Installing Dizayr as an app, and keeping it up to date.
@@ -9,7 +10,8 @@ import { toast } from './toast'
  *   newer version than the one running (e.g. the app was left open, or opened offline):
  *   - just opened and not touched yet, or back on screen after a while: it updates by itself (unsaved changes are saved
  *     first), so an installed app never keeps running an old version;
- *   - in the middle of something: it offers "Update now" instead of interrupting.
+ *   - in the middle of something: it offers "Update now" instead of interrupting. With Settings → Help & support → Update
+ *     automatically on, there's no offer: it waits for a quiet moment (see `watchForQuiet`) and updates then.
  * - A file of an old version that's no longer on the site (after a deploy) reloads into the new version.
  * - After an update, a short "Dizayr was updated" note confirms it (inside the app only, not on the About page).
  * - Install: browsers that can install (Chrome, Edge, Android…) hand over an install prompt, kept here for the
@@ -127,6 +129,7 @@ export function startApp() {
   })
   window.addEventListener('online', () => void checkForUpdate())
   setInterval(() => document.visibilityState === 'visible' && void checkForUpdate(), EVERY)
+  watchForQuiet()
 }
 
 /**
@@ -155,6 +158,11 @@ const quiet = () => !document.querySelector('[role="dialog"], [aria-modal="true"
 function mayUpdateBySelf(to: string, away: boolean) {
   if (!quiet()) return false
   if (!away && (touched || Date.now() - openedAt > FRESH)) return false
+  return firstTry(to)
+}
+
+/** Whether `to` hasn't been updated to by itself yet in this tab (and from now on it has). */
+function firstTry(to: string) {
   try {
     if (sessionStorage.getItem(TRIED) === to) return false
     sessionStorage.setItem(TRIED, to)
@@ -162,6 +170,46 @@ function mayUpdateBySelf(to: string, away: boolean) {
   } catch {
     return false
   }
+}
+
+// ---- Update automatically (the setting) ----
+
+/** Nobody has touched anything for this long: a quiet moment. Longer with the cursor in the journal, where you may be thinking. */
+const IDLE = 30_000
+const IDLE_WRITING = 5 * 60_000
+
+/** With the setting on, updates to a waiting version once nothing is going on, or while the app is out of sight. */
+function watchForQuiet() {
+  let lastUsed = Date.now()
+  /** Boxes typed in since the app was opened: what's in them may not be saved yet, so they have to be empty or gone. */
+  const typed = new Set<HTMLInputElement | HTMLTextAreaElement>()
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove', 'scroll'] as const)
+    addEventListener(type, () => (lastUsed = Date.now()), { capture: true, passive: true })
+  addEventListener(
+    'input',
+    (e) => {
+      const el = e.target
+      if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !/^(checkbox|radio|range|color|file)$/.test(el.type))) typed.add(el)
+    },
+    true,
+  )
+
+  const safe = () => {
+    // Only in the planner itself: not while signing in, on the About page, or with a window or the checkout open.
+    if (!document.querySelector('main[data-view]') || document.querySelector('[role="dialog"], [aria-modal="true"], iframe[class*="paddle"]')) return false
+    for (const el of typed) {
+      if (!el.isConnected) typed.delete(el)
+      else if (el.value.trim()) return false
+    }
+    if (document.visibilityState === 'hidden') return true
+    const writing = document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable
+    return Date.now() - lastUsed > (writing ? IDLE_WRITING : IDLE)
+  }
+
+  setInterval(() => {
+    const { update } = useApp.getState()
+    if (live.autoUpdate && update && navigator.onLine && safe() && firstTry(update.version)) void applyUpdate()
+  }, 5000)
 }
 
 /**

@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import { Check, CloudOff, Download, Loader2, Monitor, MoreVertical, RefreshCw, RefreshCcw, Share, Smartphone, SquarePlus, Sparkles, X } from 'lucide-react'
 import { applyUpdate, closeGuide, installApp, platform, snoozeUpdate, useApp, type Platform } from '../appUpdate'
+import { useStore } from '../store'
 import { Modal } from './Modal'
 
-/** "A new version is ready": shown whenever the site has a newer version than the one running. */
+/** "A new version is ready": shown whenever the site has a newer version than the one running (unless it updates automatically). */
 export function UpdateBanner() {
   const update = useApp((s) => s.update)
   const snoozed = useApp((s) => s.snoozed)
   const [busy, setBusy] = useState(false)
-  if (!update || snoozed) return null
+  const auto = useStore((s) => s.prefs.autoUpdate)
+  if (!update || snoozed || auto) return null
   return (
     <div
       role="status"

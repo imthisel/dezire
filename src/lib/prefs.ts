@@ -36,6 +36,8 @@ export type Prefs = {
   budgetWarnings: boolean
   /** Short messages confirming what you just did, like “Added to expenses” (errors, warnings and reminders always show) */
   confirmations: boolean
+  /** New versions of Dizayr open by themselves at a quiet moment, instead of the “A new version is ready” banner */
+  autoUpdate: boolean
   /** Buttons taken out of the header */
   hideBackup: boolean
   hideReset: boolean
@@ -105,6 +107,7 @@ export const DEFAULT_PREFS: Prefs = {
   eventLength: 60,
   budgetWarnings: true,
   confirmations: true,
+  autoUpdate: false,
   hideBackup: false,
   hideReset: false,
   hideCurrency: false,
@@ -173,6 +176,7 @@ export function parsePrefs(raw: unknown): Prefs {
     eventLength: oneOf(r.eventLength, EVENT_LENGTHS, d.eventLength),
     budgetWarnings: bool(r.budgetWarnings, d.budgetWarnings),
     confirmations: bool(r.confirmations, d.confirmations),
+    autoUpdate: bool(r.autoUpdate, d.autoUpdate),
     hideBackup: bool(r.hideBackup, d.hideBackup),
     hideReset: bool(r.hideReset, d.hideReset),
     hideCurrency: bool(r.hideCurrency, d.hideCurrency),
@@ -246,7 +250,7 @@ export function parseDevice(raw: unknown): DevicePrefs {
  * The few settings plain helpers need (formatting an amount, working out a week), kept here so those helpers don't have to
  * know about the store. The store keeps them up to date before anything redraws.
  */
-export const live = { weekStart: 0 as WeekStart, clock: '12' as Clock, masked: false, budgetWarnings: true, confirmations: true, eventLength: 60 }
+export const live = { weekStart: 0 as WeekStart, clock: '12' as Clock, masked: false, budgetWarnings: true, confirmations: true, autoUpdate: false, eventLength: 60 }
 
 /** A saved side menu order, cleaned up: unknown or repeated blocks dropped, any missing ones added where they'd be by default. */
 export function parseSideOrder(raw: unknown): SideBlock[] {
