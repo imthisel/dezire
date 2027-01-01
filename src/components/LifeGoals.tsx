@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Cake, Check, ChevronDown, Flag, GripVertical, Hourglass, LayoutGrid, Layers, Mountain, Pencil, Plus, Quote, SlidersHorizontal, StickyNote, Trash2, Trophy, X } from 'lucide-react'
 import { MAX_AGE, useAreaOf, useGoalAreas, useStore } from '../store'
 import { UNKNOWN_AREA, areaColor, areaIcon } from '../lib/meta'
@@ -8,7 +9,7 @@ import { card } from './Dashboard'
 import { Modal } from './Modal'
 import { BirthdayInput, useBirthday } from './Birthday'
 import { toast } from '../toast'
-import { useSortable } from '../sortable'
+import { useDragId, useSortable } from '../sortable'
 import { OPEN_EVENT } from '../nav'
 import { oneOf, useView } from '../views'
 
@@ -132,7 +133,16 @@ export function LifeGoals() {
   const shown = open.filter((g) => area === 'all' || g.area === area)
   const usedAreas = areas.filter((a) => open.some((g) => g.area === a.id))
   const linkedCount = goals.reduce((n, g) => n + (linked.get(g.id)?.length ?? 0), 0)
-  const look: Look = { cols, compact, linked, me }
+  const drag = useDragId()
+  const { dragId, setDragId } = drag
+  // However a drag ends (its card may have moved to another place on the page meanwhile), it's over.
+  useEffect(() => {
+    if (!dragId) return
+    const end = () => setDragId(null)
+    document.addEventListener('dragend', end)
+    return () => document.removeEventListener('dragend', end)
+  }, [dragId, setDragId])
+  const look: Look = { cols, compact, linked, me, drag }
 
   return (
     <div ref={box} className="space-y-4 sm:space-y-5">
@@ -222,6 +232,7 @@ export function LifeGoals() {
       )}
 
       {reached.length > 0 && <Reached goals={reached} look={look} />}
+      {dragId && areas.length > 1 && <AreaBar areas={areas} drag={drag} />}
     </div>
   )
 }
@@ -523,16 +534,98 @@ function Ideas() {
 // ---- The cards, all together or in groups ----
 
 /** What every card needs to know about the page. */
-type Look = { cols: number; compact: boolean; linked: Map<string, Linked[]>; me: Age }
+type Look = { cols: number; compact: boolean; linked: Map<string, Linked[]>; me: Age; drag: Drag }
+/** The goal being dragged, shared by the whole page so it can go from any group to any other. */
+type Drag = ReturnType<typeof useDragId>
+
+/** Puts a goal in `area` (when given), at position `to` among `ids`; last when they're left out. */
+function placeGoal(id: string, area?: GoalArea, to?: number, ids?: string[]) {
+  const { life, goalAreas, updateLifeGoal, moveLifeGoal } = useStore.getState()
+  const goal = life.goals.find((g) => g.id === id)
+  if (!goal) return
+  const was = goal.area
+  const moved = area !== undefined && area !== was
+  if (moved) updateLifeGoal(id, { area })
+  if (ids && to !== undefined) moveLifeGoal(id, to, ids)
+  else if (moved) {
+    const there = life.goals.filter((g) => g.area === area && g.done === goal.done).map((g) => g.id)
+    if (there.length) moveLifeGoal(id, there.length, there)
+  }
+  if (moved) toast.undo(`Moved to ${goalAreas.find((a) => a.id === area)?.label ?? 'another area'}.`, () => useStore.getState().updateLifeGoal(id, { area: was }))
+}
+
+/** Makes something a place to drop a goal to put it in `area` (`on`: one is held over it). */
+function useAreaDrop(area: GoalArea, { dragId, setDragId }: Drag, off = false) {
+  const [over, setOver] = useState(false)
+  const active = !!dragId && !off
+  return {
+    on: active && over,
+    zone: {
+      // Also while over a card inside, which decides the exact place itself.
+      onDragOverCapture: () => active && setOver(true),
+      onDragOver: (e: DragEvent<HTMLElement>) => {
+        if (!active) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+      },
+      onDragLeave: (e: DragEvent<HTMLElement>) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false),
+      onDropCapture: () => setOver(false),
+      onDrop: (e: DragEvent<HTMLElement>) => {
+        if (!active || !dragId) return
+        e.preventDefault()
+        placeGoal(dragId, area)
+        setDragId(null)
+      },
+    },
+  }
+}
+
+/** While a goal is dragged: every area in a bar at the bottom, so any of them is in reach without scrolling to it. */
+function AreaBar({ areas, drag }: { areas: GoalAreaDef[]; drag: Drag }) {
+  const from = useStore((s) => s.life.goals.find((g) => g.id === drag.dragId)?.area)
+  // A moment after the drag begins: browsers drop a drag when something appears under the pointer right as it starts.
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 60)
+    return () => clearTimeout(t)
+  }, [])
+  if (!ready) return null
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-3 sm:bottom-5">
+      <div data-drop-bar className="animate-rise pointer-events-auto flex max-h-[45dvh] max-w-3xl flex-wrap items-center justify-center gap-2 overflow-y-auto rounded-2xl border border-white/15 bg-[#10121a] p-2.5 shadow-2xl shadow-black/70">
+        {areas.map((a) => (
+          <AreaTarget key={a.id} area={a} here={a.id === from} drag={drag} />
+        ))}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function AreaTarget({ area, here, drag }: { area: GoalAreaDef; here: boolean; drag: Drag }) {
+  const drop = useAreaDrop(area.id, drag)
+  const c = areaColor(area)
+  const Icon = areaIcon(area)
+  return (
+    <div
+      {...drop.zone}
+      className={`flex h-12 max-w-full items-center gap-2 rounded-xl border px-4 text-sm font-medium transition ${
+        here ? 'border-white/[0.06] text-zinc-500' : drop.on ? `${c.border} ${c.iconBg} scale-105 text-white ring-2 ${c.ring}` : 'border-white/15 bg-white/[0.05] text-zinc-100'
+      }`}
+    >
+      <Icon className={`pointer-events-none h-4 w-4 shrink-0 ${here ? '' : c.text}`} />
+      <span className="pointer-events-none truncate">{area.label}</span>
+    </div>
+  )
+}
 
 /**
  * Cards dealt out left to right into columns, each only as tall as what's written on it: a long one never leaves gaps
- * beside it. `sortable`: they can be dragged into order.
+ * beside it. Any can be dragged to another area; with `sortable`, also into order here (and, with `area`, into that area).
  */
-function CardGrid({ goals, look, cols = look.cols, sortable = false, showArea, hideAge, children }: {
-  goals: LifeGoal[]; look: Look; cols?: number; sortable?: boolean; showArea?: boolean; hideAge?: boolean; children?: ReactNode
+function CardGrid({ goals, look, cols = look.cols, sortable = false, area, showArea, hideAge, children }: {
+  goals: LifeGoal[]; look: Look; cols?: number; sortable?: boolean; area?: GoalArea; showArea?: boolean; hideAge?: boolean; children?: ReactNode
 }) {
-  const [dragId, setDragId] = useState<string | null>(null)
   const ids = goals.map((g) => g.id)
   return (
     <div className="grid items-start" style={gridOf(cols)}>
@@ -541,11 +634,7 @@ function CardGrid({ goals, look, cols = look.cols, sortable = false, showArea, h
           {goals.map((g, i) => {
             if (i % cols !== col) return null
             const props = { goal: g, linked: look.linked.get(g.id) ?? EMPTY, me: look.me, compact: look.compact, showArea, hideAge }
-            return sortable && goals.length > 1 ? (
-              <SortableCard key={g.id} {...props} index={i} ids={ids} dragId={dragId} setDragId={setDragId} />
-            ) : (
-              <LifeCard key={g.id} {...props} />
-            )
+            return <DragCard key={g.id} {...props} index={i} ids={ids} drag={look.drag} sortable={sortable} area={area} across={cols > 1} />
           })}
           {/* Whatever comes after the last card */}
           {goals.length % cols === col && children}
@@ -555,33 +644,35 @@ function CardGrid({ goals, look, cols = look.cols, sortable = false, showArea, h
   )
 }
 
-function SortableCard({ index, ids, dragId, setDragId, ...props }: CardProps & {
-  index: number; ids: string[]; dragId: string | null; setDragId: (id: string | null) => void
+/** A card that's picked up by any part of it (on touch screens: press and hold). */
+function DragCard({ index, ids, drag, sortable, area, across, ...props }: CardProps & {
+  index: number; ids: string[]; drag: Drag; sortable: boolean; area?: GoalArea; across: boolean
 }) {
   const { goal, compact } = props
   const sort = useSortable({
     id: goal.id,
     index,
     ids: () => ids,
-    dragId,
-    setDragId,
-    onMove: (id, to) => useStore.getState().moveLifeGoal(id, to, ids),
-    axis: 'x',
+    ...drag,
+    onMove: (id, to) => placeGoal(id, area, to, ids),
+    axis: across ? 'x' : 'y',
   })
   return (
-    // A narrow card is dragged by any part of it; a roomy one by its grip.
-    <div {...sort.zone} {...(compact ? sort.handle('div') : {})} className={`relative min-w-0 ${sort.dragging ? 'opacity-40' : ''}`}>
+    <div {...(sortable ? sort.zone : {})} {...sort.handle('div')} className={`relative min-w-0 ${sort.dragging ? 'opacity-40' : ''}`}>
       {sort.dropAt && (
-        <span className={`pointer-events-none absolute inset-y-2 z-20 w-1 rounded-full bg-violet-400 shadow-[0_0_12px] shadow-violet-400/60 ${sort.dropAt === 'above' ? '-left-[7px]' : '-right-[7px]'}`} />
+        <span 
+          className={`pointer-events-none absolute z-20 rounded-full bg-violet-400 shadow-[0_0_12px] shadow-violet-400/60 ${
+            across ? `inset-y-2 w-1 ${sort.dropAt === 'above' ? '-left-[7px]' : '-right-[7px]'}` : `inset-x-2 h-1 ${sort.dropAt === 'above' ? '-top-[7px]' : '-bottom-[7px]'}`
+          }`}
+        />
       )}
       <LifeCard
         {...props}
         grip={
           !compact && (
             <span
-              {...sort.handle('article')}
-              title="Drag to reorder"
-              className="grid h-8 w-5 shrink-0 cursor-grab touch-none place-items-center text-zinc-600 transition hover:text-zinc-300 active:cursor-grabbing"
+              title="Drag to move"
+              className="grid h-8 w-5 shrink-0 cursor-grab place-items-center text-zinc-600 transition hover:text-zinc-300 active:cursor-grabbing"
             >
               <GripVertical className="h-4 w-4" />
             </span>
@@ -598,7 +689,7 @@ function SortableCard({ index, ids, dragId, setDragId, ...props }: CardProps & {
  */
 function Groups({ cols, children }: { cols: number; children: ReactNode }) {
   return (
-    <div className="grid items-start gap-y-7" style={gridOf(cols)}>
+    <div className="grid gap-y-7" style={gridOf(cols)}>
       {children}
     </div>
   )
@@ -625,10 +716,16 @@ function ByArea({ goals, look }: { goals: LifeGoal[]; look: Look }) {
 function AreaGroup({ area, goals, look, canAdd }: { area: GoalAreaDef; goals: LifeGoal[]; look: Look; canAdd?: boolean }) {
   const [writing, setWriting] = useState(false)
   const span = spanOf(goals.length + (writing ? 1 : 0), look.cols)
+  const drop = useAreaDrop(area.id, look.drag, !canAdd)
   const c = areaColor(area)
   const Icon = areaIcon(area)
   return (
-    <section aria-label={area.label} className="min-w-0" style={{ gridColumn: `span ${span}` }}>
+    <section
+      {...drop.zone}
+      aria-label={area.label}
+      className={`min-w-0 rounded-lg ${drop.on ? 'bg-white/[0.03] outline-2 outline-offset-4' : ''}`}
+      style={{ gridColumn: `span ${span}`, outlineColor: c.stroke }}
+    >
       <header className="mb-2.5 flex h-9 items-center gap-2 border-b border-white/[0.07] pb-2">
         <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg ${c.iconBg} ${c.text}`}>
           <Icon className="h-3.5 w-3.5" />
@@ -645,7 +742,7 @@ function AreaGroup({ area, goals, look, canAdd }: { area: GoalAreaDef; goals: Li
           </span>
         )}
       </header>
-      <CardGrid goals={goals} look={look} cols={span} sortable>
+      <CardGrid goals={goals} look={look} cols={span} sortable={canAdd} area={area.id}>
         {writing && <WriteCard area={area.id} onClose={() => setWriting(false)} />}
       </CardGrid>
     </section>
@@ -729,9 +826,19 @@ function LifeCard({ goal: g, linked, me, compact, showArea, hideAge, grip }: Car
         )}
         <h4 className={`text-sm font-medium leading-snug ${g.done ? 'text-zinc-400' : 'text-zinc-50'}`}>
           {/* The whole card opens it */}
-          <button onClick={edit} className="w-full text-left outline-none hyphens-auto break-words after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-violet-400/70">
+          {/* (not a <button>: Firefox doesn't start a drag from one) */}
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={edit}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              edit()
+            }}
+            className="block w-full cursor-pointer outline-none hyphens-auto break-words after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-violet-400/70">
             {g.text}
-          </button>
+          </span>
         </h4>
         {g.why && <Why text={g.why} />}
         <div className="flex min-w-0 items-center gap-1.5 pt-2.5 text-xs text-zinc-400">

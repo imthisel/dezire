@@ -42,8 +42,8 @@ export function useSortable({ id, index, ids, dragId, setDragId, onMove, axis = 
       setDropAt(null)
       if (dragId === id) return
       const from = ids().indexOf(dragId)
-      // Position in the list once the dragged entry has been taken out of it.
-      const to = index + (half(e) === 'below' ? 1 : 0) - (from < index ? 1 : 0)
+      // Position in the list once the dragged entry has been taken out of it (-1: it comes from another list).
+      const to = index + (half(e) === 'below' ? 1 : 0) - (from >= 0 && from < index ? 1 : 0)
       if (to !== from) onMove(dragId, to)
       setDragId(null)
     },

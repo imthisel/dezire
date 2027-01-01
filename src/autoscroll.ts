@@ -98,7 +98,14 @@ export function useDragAutoScroll() {
       x = e.clientX
       y = e.clientY
       lastMove = performance.now()
-      box = scroller(document.elementFromPoint(x, y))
+      const under = document.elementFromPoint(x, y)
+      // Over a bar to drop things on (marked `data-drop-bar`) at the edge of the screen: the page holds still.
+      if (under?.closest('[data-drop-bar]')) {
+        cancelAnimationFrame(raf)
+        raf = 0
+        return
+      }
+      box = scroller(under)
       if (!raf) raf = requestAnimationFrame(frame)
     }
 
