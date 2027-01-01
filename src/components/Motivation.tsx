@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft, Copy, EyeOff, Heart, LibraryBig, PanelBottom, PenLine, Quote, Shuffle } from 'lucide-react'
+import { ArrowLeft, Copy, EyeOff, Heart, LibraryBig, PenLine, Quote, Shuffle } from 'lucide-react'
 import { useStore } from '../store'
 import { uid } from '../lib/school'
 import { todayKey } from '../lib/expenses'
@@ -7,6 +7,7 @@ import { SOURCES, addQuote, favorites, findQuote, isFav, pickNext, pickOfDay, po
 import { create } from '../lib/createStore'
 import { oneOf, useView } from '../views'
 import { toast } from '../toast'
+import { AddToDock } from './AddToDock'
 import { card } from './Dashboard'
 import { Chip, ChipRow, QuoteBrowser, SearchBox, Segmented, has, searchWords } from './QuoteBrowser'
 import { Cite, QuoteForm, QuoteGrid, copyQuote, favorite } from './QuoteCards'
@@ -55,7 +56,7 @@ export function Motivation() {
             <p className="text-[13px] leading-snug text-zinc-400 sm:text-sm">The right words, when you need them.</p>
           </div>
         </div>
-        <AddToDock />
+        <AddToDock id="quotes" />
         <div role="tablist" aria-label="Motivation" className="flex w-full rounded-xl border border-white/[0.08] bg-white/[0.02] p-1 sm:w-auto">
           <TabButton on={tab === 'shuffle'} onClick={() => setTab('shuffle')} icon={Shuffle} label="Shuffle" />
           <TabButton on={tab === 'all'} onClick={() => setTab('all')} icon={LibraryBig} label="All quotes" />
@@ -82,24 +83,6 @@ function TabButton({ on, onClick, icon: Icon, label, n }: { on: boolean; onClick
     >
       <Icon className="hidden h-3.5 w-3.5 sm:block" /> {label}
       {!!n && <span className="text-xs tabular-nums text-zinc-500">{n}</span>}
-    </button>
-  )
-}
-
-/** On computers: puts this page in the bar at the bottom (and turns the bar on), while it isn't there. */
-function AddToDock() {
-  const there = useStore((s) => s.prefs.dock && s.prefs.tabBar.includes('quotes'))
-  if (there) return null
-  return (
-    <button
-      onClick={() => {
-        const { prefs, setPrefs } = store()
-        setPrefs({ dock: true, tabBar: prefs.tabBar.includes('quotes') ? prefs.tabBar : [...prefs.tabBar, 'quotes'] })
-        toast.success('Motivation is in the bar at the bottom.')
-      }}
-      className="hidden h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-medium text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200 sm:inline-flex"
-    >
-      <PanelBottom className="h-4 w-4" /> Add to bottom bar
     </button>
   )
 }

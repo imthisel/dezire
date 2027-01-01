@@ -5,6 +5,7 @@ import { MAX_AGE, useAreaOf, useGoalAreas, useStore } from '../store'
 import { UNKNOWN_AREA, areaColor, areaIcon } from '../lib/meta'
 import { clampYear } from '../lib/time'
 import type { Goal, GoalArea, GoalAreaDef, LifeGoal } from '../lib/types'
+import { AddToDock } from './AddToDock'
 import { card } from './Dashboard'
 import { Modal } from './Modal'
 import { BirthdayInput, useBirthday } from './Birthday'
@@ -158,6 +159,7 @@ export function LifeGoals() {
               <p className="text-sm text-zinc-400">Everything you want to do, own and become.</p>
             </div>
           </div>
+          <AddToDock id="life" />
           {goals.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
               <Stat n={open.length} label="ahead" />
