@@ -59,8 +59,8 @@ function countsOf(entries: WalletEntry[], account: string, today: string) {
   return sets.filter((s) => !sets.some((t) => t.at > s.at && t.date < s.date))
 }
 
-/** One change to one account: money in or out (`by`), or a count (`to`). `flow`: it crossed the edge of what's followed. */
-type Step = { date: string; at: number; by: number; to?: number; flow: boolean }
+/** One change to one account: money in or out (`by`), or a count (`to`). `flow`: it crossed the edge of what's followed. `late`: see WalletEntry. */
+type Step = { date: string; at: number; by: number; to?: number; flow: boolean; late?: number }
 
 /** The followed accounts, month by month. `picked` empty = all of them. null = none of them is tracked (any more). */
 export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], today: string): WalletMonths | null {
@@ -74,7 +74,7 @@ export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], t
   const push = (account: string | undefined, s: Step) => void (account && s.date <= today && steps.get(account)?.push(s))
   for (const e of w.entries) {
     if (e.kind === 'set') continue
-    const step = { date: e.date, at: e.at }
+    const step = { date: e.date, at: e.at, late: e.late }
     if (e.kind === 'add') push(e.account, { ...step, by: e.amount, flow: true })
     else if (e.kind === 'out') push(e.account, { ...step, by: -e.amount, flow: true })
     else {
@@ -101,13 +101,15 @@ export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], t
     if (opened.slice(0, 7) < start) start = opened.slice(0, 7)
     let balance: number | null = null
     const recounted = new Map<string, number>()
-    for (const s of list) {
+    for (const [i, s] of list.entries()) {
       const key = s.date.slice(0, 7)
       if (s.to !== undefined) {
+        // What was entered after this count for a day before it isn't in the amount counted.
+        const to = list.slice(0, i).reduce((n, x) => (x.to === undefined && (x.late ?? 0) > s.at ? n + x.by : n), s.to)
         // Fixing it the day it was opened is still saying what it started with.
-        if (balance !== null && s.date !== opened) add(recounted, key, s.to - balance)
-        add(change, key, s.to - (balance ?? 0))
-        balance = s.to
+        if (balance !== null && s.date !== opened) add(recounted, key, to - balance)
+        add(change, key, to - (balance ?? 0))
+        balance = to
         continue
       }
       if (s.flow) add(s.by > 0 ? made : spent, key, Math.abs(s.by))

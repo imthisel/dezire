@@ -33,6 +33,11 @@ export interface WalletEntry {
   date: string
   /** When it was entered (ms), always after every earlier entry */
   at: number
+  /**
+   * Dated before the account was last set, but not in that amount: it still changes the balance. The time (ms) that was
+   * said, so setting the account again after it takes it in as usual.
+   */
+  late?: number
 }
 
 export interface Wallet {
@@ -71,7 +76,8 @@ const ACCOUNT_COLORS = ['lime', 'blue', 'cyan', 'violet', 'pink', 'orange', 'tea
 // ---- Working it out ----
 
 /** Did this happen after the account was set? Later days do; the same day only if entered after; future days don't yet. */
-const counts = (date: string, at: number, set: WalletEntry, today: string) => date <= today && (date > set.date || (date === set.date && at > set.at))
+const counts = (date: string, at: number, set: WalletEntry, today: string) => date <= today && isAfter(date, at, set)
+export const isAfter = (date: string, at: number, set: WalletEntry) => date > set.date || (date === set.date && at > set.at)
 
 /** The day an expense comes off the money: its own, or for one copied from another mode, the day it was copied if that's later. */
 export const moneyDay = (e: Expense) => (e.offOn && e.offOn > e.date ? e.offOn : e.date)
@@ -88,6 +94,8 @@ export type Move = {
   date: string
   at: number
   expenseId?: string
+  /** 'set' only: what entries dated before it still add to it (see WalletEntry.late) */
+  carry?: number
   /** Expenses: the day it was spent (`date` is the day it came off the money, see moneyDay) */
   spentOn?: string
 }
@@ -105,18 +113,27 @@ export function walletState(w: Wallet, expenses: Expense[], today = todayKey()) 
   const main = w.accounts[0].id
 
   const moves: Move[] = []
-  for (const a of accounts) {
-    const s = sets.get(a.id)!
-    moves.push({ id: s.id, kind: 'set', account: a.id, amount: s.amount, label: s.note, date: s.date, at: s.at })
+  const carry = new Map<string, number>()
+  /** Whether an entry counts for one account, by its day or because it was said to (then the set amount carries it). */
+  const countsFor = (e: WalletEntry, id: string, by: number) => {
+    const set = sets.get(id)!
+    if (counts(e.date, e.at, set, today)) return true
+    if (e.date > today || !e.late || e.late <= set.at) return false
+    carry.set(id, (carry.get(id) ?? 0) + by)
+    return true
   }
   for (const e of w.entries) {
     if (e.kind === 'set' || !known.has(e.account)) continue
     // A move counts for each side on its own terms (each account has its own last count).
-    const fromOk = counts(e.date, e.at, sets.get(e.account)!, today)
-    const toOk = e.kind === 'move' && !!e.to && known.has(e.to) && counts(e.date, e.at, sets.get(e.to)!, today)
+    const fromOk = countsFor(e, e.account, e.kind === 'add' ? e.amount : -e.amount)
+    const toOk = e.kind === 'move' && !!e.to && known.has(e.to) && countsFor(e, e.to, e.amount)
     if (e.kind === 'move' ? fromOk || toOk : fromOk) {
       moves.push({ id: e.id, kind: e.kind, account: fromOk ? e.account : '', to: toOk ? e.to : undefined, amount: e.amount, label: e.note, date: e.date, at: e.at })
     }
+  }
+  for (const a of accounts) {
+    const s = sets.get(a.id)!
+    moves.push({ id: s.id, kind: 'set', account: a.id, amount: s.amount, label: s.note, date: s.date, at: s.at, ...(carry.has(a.id) ? { carry: carry.get(a.id) } : {}) })
   }
   for (const e of expenses) {
     // Kept from another expense mode: it was paid from that mode's money, not this one's.
@@ -151,7 +168,7 @@ export function apply(bal: Map<string, number>, m: Move) {
   const add = (id: string | undefined, n: number) => {
     if (id) bal.set(id, (bal.get(id) ?? 0) + n)
   }
-  if (m.kind === 'set') bal.set(m.account, m.amount)
+  if (m.kind === 'set') bal.set(m.account, m.amount + (m.carry ?? 0))
   else if (m.kind === 'add') add(m.account, m.amount)
   else if (m.kind === 'move') {
     add(m.account, -m.amount)
@@ -200,8 +217,9 @@ const nextAt = (w: Wallet) => Math.max(Date.now(), ...w.entries.map((e) => e.at 
 
 export function addEntry(
   w: Wallet,
-  d: { kind: WalletKind; account: string; amount: number; note?: string; date?: string; to?: string },
+  d: { kind: WalletKind; account: string; amount: number; note?: string; date?: string; to?: string; late?: boolean },
 ): { wallet: Wallet; entry: WalletEntry } {
+  const at = nextAt(w)
   const entry: WalletEntry = {
     id: uid(),
     kind: d.kind,
@@ -210,7 +228,8 @@ export function addEntry(
     amount: round(Math.max(0, Number(d.amount) || 0)),
     note: (d.note ?? '').trim().slice(0, MAX_WALLET_NOTE),
     date: d.date && isDate(d.date) ? d.date : todayKey(),
-    at: nextAt(w),
+    at,
+    ...(d.late ? { late: at } : {}),
   }
   return { wallet: { ...w, entries: [...w.entries, entry] }, entry }
 }
@@ -259,15 +278,29 @@ export function removeAccount(w: Wallet, id: string): Wallet {
   }
 }
 
-/** Changes an entry (its amount, account, note or day). Its place among entries made the same day stays. */
-export function updateEntry(w: Wallet, id: string, patch: { amount?: number; account?: string; note?: string; date?: string }): Wallet {
+/** Changes an entry. Its place among entries made the same day stays. A balance stays a balance, of the same account. */
+export function updateEntry(
+  w: Wallet,
+  id: string,
+  patch: { kind?: Exclude<WalletKind, 'set'>; amount?: number; account?: string; to?: string; note?: string; date?: string; late?: boolean },
+): Wallet {
+  const exists = (a?: string) => !!a && w.accounts.some((x) => x.id === a)
   return {
     ...w,
     entries: w.entries.map((e) => {
       if (e.id !== id) return e
       const next = { ...e }
-      if (patch.amount !== undefined) next.amount = round(Math.max(0, Number(patch.amount) || 0))
-      if (patch.account && w.accounts.some((a) => a.id === patch.account)) next.account = patch.account
+      const isSet = e.kind === 'set'
+      // Only a balance can be below nothing.
+      if (patch.amount !== undefined) next.amount = round(Math.max(isSet ? -Infinity : 0, Number(patch.amount) || 0))
+      if (!isSet) {
+        if (patch.kind) next.kind = patch.kind
+        if (exists(patch.account)) next.account = patch.account!
+        if (exists(patch.to)) next.to = patch.to
+        if (next.kind !== 'move') delete next.to
+        if (patch.late) next.late = nextAt(w)
+        else if (patch.late === false) delete next.late
+      }
       if (patch.note !== undefined) next.note = patch.note.trim().slice(0, MAX_WALLET_NOTE)
       if (patch.date && isDate(patch.date)) next.date = patch.date
       return next
@@ -339,6 +372,7 @@ export function parseWallet(raw: unknown): Wallet {
       note: typeof x.note === 'string' ? x.note.slice(0, MAX_WALLET_NOTE) : '',
       date: typeof x.date === 'string' && isDate(x.date) ? x.date : todayKey(),
       at: Number(x.at) || Date.now(),
+      ...(kind !== 'set' && Number(x.late) > 0 ? { late: Number(x.late) } : {}),
     })
   }
   return { accounts, entries }

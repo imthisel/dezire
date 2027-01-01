@@ -227,6 +227,10 @@ const ARTICLES: Article[] = [
           right amount: that corrects the balance from then on.
         </p>
         <p>
+          Forgot something? Pick {b('Other day')} under When to put it on a past date. If that's before the balance was last set, you choose whether it still changes
+          the balance. To fix anything later, tap it in {b('All activity')}: the amount, account, date and even what kind it is can all change.
+        </p>
+        <p>
           {b('Money in')}, at the bottom of the card, shows each month's money in by source, like Allowance or Salary. Tap one to edit it, and use {b('Sources')}
           to add, rename or reorder the sources offered when you add money. Each {b('expense mode')} has its own money: switch or start one from the top of the card.
           Tap {b('Modes')} there to hide or show them. Expenses opens on the mode you picked last.

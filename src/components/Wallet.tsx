@@ -8,13 +8,15 @@ import { addDays, dayLabel, todayKey } from '../lib/expenses'
 import { KIND_COLORS } from '../lib/meta'
 import {
   ACCOUNT_ICONS, MAX_ACCOUNT_NAME, MAX_WALLET_NOTE, STARTER_ACCOUNTS, STARTER_OUTS, STARTER_SOURCES, SUGGESTED_ACCOUNTS, addAccount, addEntry, dailySpend,
-  guessAccountIcon, pastNotes, removeAccount, removeEntry, renameNote, restoreEntry, round, setAmounts, uncounted, updateAccount, updateEntry, walletState, withTotals,
-  type AccountIcon, type Move, type WalletAccount, type WalletEntry, type WalletState,
+  guessAccountIcon, isAfter, pastNotes, removeAccount, removeEntry, renameNote, restoreEntry, round, setAmounts, uncounted, updateAccount, updateEntry, walletState, withTotals,
+  type AccountIcon, type Move, type Wallet, type WalletAccount, type WalletEntry, type WalletState,
 } from '../lib/wallet'
 import { card } from './Dashboard'
 import { Modal } from './Modal'
 import { MoneyInput } from './MoneyInput'
 import { ColorRow } from './SchoolSubjects'
+import { Calendar } from './Calendar'
+import { Switch } from './CurrencyMenu'
 import { toast } from '../toast'
 import { BlurToggle, Blurred } from './Blur'
 import { deleteExpense, useLinkSources } from './Spent'
@@ -29,6 +31,22 @@ import { DropLine, Grip } from './DropLine'
 
 type Mode = 'add' | 'out' | 'move' | 'set'
 export const openWallet = (mode: Mode, account?: string, editId?: string) => useStore.getState().openModal({ type: 'wallet', mode, account, editId })
+/** Opens any wallet entry to change it (what kind it is comes from the entry). */
+const editEntry = (id: string) => openWallet('add', undefined, id)
+
+/** Deletes a wallet entry (a balance too), with undo. */
+function deleteEntry(id: string, f: (n: number) => string) {
+  const s = useStore.getState()
+  const entry = s.wallet.entries.find((e) => e.id === id)
+  if (!entry) return
+  if (entry.kind === 'set') {
+    const before = s.wallet
+    s.changeWallet((w) => removeBalance({ wallet: w, expenses: s.expenses }, id))
+    return toast.undo('Removed that balance.', () => useStore.getState().changeWallet(() => before))
+  }
+  s.changeWallet((w) => removeEntry(w, id))
+  toast.undo(`Removed ${f(entry.amount)}.`, () => useStore.getState().changeWallet((w) => restoreEntry(w, entry)))
+}
 
 export const ICONS: Record<AccountIcon, typeof Plus> = { cash: Banknote, bank: Landmark, phone: Smartphone, card: CreditCard, piggy: PiggyBank, wallet: WalletIcon }
 export const colorOf = (a: { color: string }) => KIND_COLORS[a.color] ?? KIND_COLORS.slate
@@ -564,7 +582,7 @@ function MoneyIn({ today }: { today: string }) {
               const a = accounts.get(e.account)
               return (
                 <li key={e.id}>
-                  <button onClick={() => openWallet('add', undefined, e.id)} title="Edit" className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.04]">
+                  <button onClick={() => editEntry(e.id)} title="Edit" className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.04]">
                     <span className="w-14 shrink-0 text-[11px] font-medium leading-tight text-zinc-500">{dayLabel(e.date, today).replace(/^\w+, /, '')}</span>
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate text-sm ${e.note ? 'text-zinc-100' : 'text-zinc-500'}`}>{e.note || NOT_SAID}</span>
@@ -711,19 +729,7 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
     return out
   }, [shown])
 
-  function remove(m: { id: string; kind: Move['kind']; amount: number }) {
-    if (m.kind === 'expense') return deleteExpense(m.id, sources.get(m.id), f)
-    if (m.kind === 'set') {
-      const s = useStore.getState()
-      const before = s.wallet
-      s.changeWallet((w) => removeBalance({ wallet: w, expenses: s.expenses }, m.id, today))
-      return toast.undo('Removed that balance.', () => useStore.getState().changeWallet(() => before))
-    }
-    const entry = useStore.getState().wallet.entries.find((e) => e.id === m.id) as WalletEntry | undefined
-    if (!entry) return
-    useStore.getState().changeWallet((w) => removeEntry(w, entry.id))
-    toast.undo(`Removed ${f(m.amount)}.`, () => useStore.getState().changeWallet((w) => restoreEntry(w, entry)))
-  }
+  const remove = (m: { id: string; kind: Move['kind'] }) => (m.kind === 'expense' ? deleteExpense(m.id, sources.get(m.id), f) : deleteEntry(m.id, f))
 
   return (
     <div className="animate-fade relative border-t border-white/[0.06] pt-3">
@@ -761,6 +767,7 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
             </div>
 
             {days.length === 0 && <p className="px-3 py-6 text-center text-sm text-zinc-500">Nothing here yet.</p>}
+            {days.length > 0 && <p className="px-2 text-[11px] text-zinc-500">Tap anything to edit it.</p>}
             {days.map((g) => (
               <div key={g.day} className="mt-1">
                 <p className="flex items-center justify-between px-2 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
@@ -829,33 +836,23 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
                     )
                     return (
                       <li key={`${m.kind}-${m.id}`} className="group">
-                        {m.kind === 'expense' ? (
-                          <div className="flex items-center gap-3 rounded-xl pr-2 transition hover:bg-white/[0.04]">
-                            <button onClick={() => useStore.getState().openModal({ type: 'expense', editId: m.expenseId })} title="Open this expense" className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2 pl-2 text-left">
-                              {body}
-                            </button>
-                            <button
-                              onClick={() => remove(m)}
-                              aria-label={`Remove ${label}`}
-                              title="Remove"
-                              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-white/[0.03]">
+                        <div className="flex items-center gap-3 rounded-xl pr-2 transition hover:bg-white/[0.04]">
+                          <button
+                            onClick={() => (m.kind === 'expense' ? useStore.getState().openModal({ type: 'expense', editId: m.expenseId }) : editEntry(m.id))}
+                            title="Edit"
+                            className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2 pl-2 text-left"
+                          >
                             {body}
-                            <button
-                              onClick={() => remove(m)}
-                              aria-label={`Remove ${label}`}
-                              title="Remove"
-                              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
+                          </button>
+                          <button
+                            onClick={() => remove(m)}
+                            aria-label={`Remove ${label}`}
+                            title="Remove"
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
                       </li>
                     )
                   })}
@@ -876,13 +873,14 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
                 </button>
                 {older && (
                   <div className="animate-fade">
-                    <p className="px-2 pb-1 text-[11px] text-zinc-500">These don’t change what you have now, but still count as made or spent in Wants.</p>
+                    <p className="px-2 pb-1 text-[11px] text-zinc-500">These don’t change what you have now, but still count as made or spent in Wants. Tap one to edit it or count it in your balance.</p>
                     <ul>
                       {past.map((e) => {
                         const name = byId.get(e.account)?.name ?? 'Account'
                         const label = e.kind === 'set' ? `${name} balance set` : e.kind === 'move' ? `${name} → ${byId.get(e.to ?? '')?.name ?? 'elsewhere'}` : e.note || (e.kind === 'add' ? 'Money in' : 'Taken out')
                         return (
-                          <li key={e.id} className="flex items-center gap-3 rounded-xl px-2 py-1.5 transition hover:bg-white/[0.03]">
+                          <li key={e.id} className="flex items-center gap-3 rounded-xl pr-2 transition hover:bg-white/[0.03]">
+                            <button onClick={() => editEntry(e.id)} title="Edit" className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1.5 pl-2 text-left">
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm text-zinc-300">{label}</span>
                               <span className="block truncate text-[11px] text-zinc-500">
@@ -894,6 +892,7 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
                               {e.kind === 'add' ? '+' : e.kind === 'out' ? '−' : ''}
                               {f(e.amount)}
                             </span>
+                            </button>
                             <button onClick={() => remove(e)} aria-label={`Remove ${label}`} title="Remove" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300">
                               <X className="h-4 w-4" />
                             </button>
@@ -1060,7 +1059,7 @@ function AccountRow({ account: a, balance, first, only }: { account: WalletAccou
   )
 }
 
-// ---- The dialog: add, take out, move (and edit money that came in or went out) ----
+// ---- The dialog: add, take out, move (and edit any of them, or a balance that was set) ----
 
 const QUICK = [100, 500, 1000, 5000]
 const TABS: { id: Exclude<Mode, 'set'>; label: string; icon: typeof Plus }[] = [
@@ -1075,26 +1074,31 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
   const today = todayKey()
   const state = useWallet(today)
   const wallet = useStore((s) => s.wallet)
+  const expenses = useStore((s) => s.expenses)
   const sources = useSources()
   const accounts = state?.accounts ?? []
   const balance = useMemo(() => Object.fromEntries(accounts.map((a) => [a.account.id, a.balance])), [accounts])
-  const editing = useMemo(() => (editId ? wallet.entries.find((e) => e.id === editId && (e.kind === 'add' || e.kind === 'out')) : undefined), [editId, wallet.entries])
+  const editing = useMemo(() => (editId ? wallet.entries.find((e) => e.id === editId) : undefined), [editId, wallet.entries])
   const pick = (id?: string) => (id && accounts.some((a) => a.account.id === id) ? id : accounts[0]?.account.id ?? '')
 
-  const first: Exclude<Mode, 'set'> = editing ? (editing.kind as 'add' | 'out') : startMode === 'set' || (accounts.length < 2 && startMode === 'move') ? 'add' : startMode
-  const [mode, setMode] = useState(first)
+  const first: Mode = editing ? editing.kind : startMode === 'set' || (accounts.length < 2 && startMode === 'move') ? 'add' : startMode
+  const [mode, setMode] = useState<Mode>(first)
   const [account, setAccount] = useState(() => pick(editing?.account ?? startAccount))
-  const [to, setTo] = useState(() => accounts.find((a) => a.account.id !== pick(startAccount))?.account.id ?? '')
+  const [to, setTo] = useState(() => editing?.to ?? accounts.find((a) => a.account.id !== pick(editing?.account ?? startAccount))?.account.id ?? '')
   const [amount, setAmount] = useState<number | null>(editing?.amount ?? null)
   const [note, setNote] = useState(editing?.note ?? '')
   const [date, setDate] = useState(editing?.date ?? today)
   const [keep, setKeep] = useState(true)
+  const [calOpen, setCalOpen] = useState(false)
+  /** Whether it changes the balance now. Money dated before the balance was set does, unless you say that amount already had it. */
+  const counted = !editing || !!state?.moves.some((m) => m.id === editing.id)
+  const [include, setInclude] = useState(counted)
   const [key, setKey] = useState(0)
   const box = useRef<HTMLDivElement>(null)
 
   if (!state) return null
   const name = (id: string) => accounts.find((a) => a.account.id === id)?.account.name ?? ''
-  const ok = (amount ?? 0) > 0 && (mode !== 'move' || (to && to !== account))
+  const ok = mode === 'set' ? amount !== null : (amount ?? 0) > 0 && (mode !== 'move' || (!!to && to !== account))
   const typed = note.trim()
   // Adding money from a source that isn't in your list yet: offer to keep it.
   const isNew = mode === 'add' && !!typed && !sources.some((x) => sameText(x, typed))
@@ -1108,9 +1112,20 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
 
   function switchTo(m: Exclude<Mode, 'set'>) {
     setMode(m)
-    setNote('')
+    if (!editing) setNote('')
     if (m === 'move' && to === account) setTo(accounts.find((a) => a.account.id !== account)?.account.id ?? '')
     requestAnimationFrame(() => box.current?.querySelector('input')?.focus())
+  }
+
+  // Dated before an account it's for was last set: it only changes that balance if you say so.
+  const early = mode === 'set' ? [] : accounts.filter((a) => (a.account.id === account || (mode === 'move' && a.account.id === to)) && !isAfter(date, editing?.at ?? Infinity, a.set))
+
+  /** The wallet with what's typed here in it. */
+  function change(w: Wallet): { wallet: Wallet; entry?: WalletEntry } {
+    const d = { amount: amount ?? 0, account, date, note: mode === 'move' && editing?.kind !== 'move' ? '' : note, ...(mode === 'move' ? { to } : {}) }
+    if (!editing) return addEntry(w, { ...d, kind: mode, late: early.length > 0 && include })
+    const late = !early.length ? undefined : include ? true : counted ? false : undefined
+    return { wallet: updateEntry(w, editing.id, { ...d, ...(mode === 'set' ? {} : { kind: mode }), late }) }
   }
 
   function save() {
@@ -1122,18 +1137,13 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
     if (isNew && keep) keepSource(typed)
     if (editing) {
       const before = s.wallet
-      s.changeWallet((w) => updateEntry(w, editing.id, { amount: amount!, account, note, date }))
+      s.changeWallet((w) => change(w).wallet)
       close()
       return toast.undo('Saved.', () => useStore.getState().changeWallet(() => before))
     }
-    let entry: WalletEntry | null = null
-    s.changeWallet((w) => {
-      const r = addEntry(w, { kind: mode, account, to: mode === 'move' ? to : undefined, amount: amount!, note, date: mode === 'move' ? today : date })
-      entry = r.entry
-      return r.wallet
-    })
+    const { wallet: next, entry: added } = change(s.wallet)
+    s.changeWallet(() => next)
     close()
-    const added = entry as WalletEntry | null
     const n = typed ? ` from ${typed}` : ''
     const msg =
       mode === 'add'
@@ -1146,32 +1156,22 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
 
   function remove() {
     if (!editing) return
-    const e = editing
-    useStore.getState().changeWallet((w) => removeEntry(w, e.id))
     close()
-    toast.undo(`Deleted ${f(e.amount)}.`, () => useStore.getState().changeWallet((w) => restoreEntry(w, e)))
+    deleteEntry(editing.id, f)
   }
 
   const titles = editing
-    ? { add: 'Money in', out: 'Money taken out', move: '' }
-    : { add: 'Add money', out: 'Take money out', move: 'Move money' }
-  const subtitles = { add: 'When it came in, and from what.', out: 'Money that left, not spending.', move: 'Between your accounts.' }
+    ? { add: 'Edit money in', out: 'Edit money taken out', move: 'Edit move', set: `Edit ${name(account)} balance` }
+    : { add: 'Add money', out: 'Take money out', move: 'Move money', set: '' }
+  const subtitles = { add: 'When it came in, and from what.', out: 'Money that left, not spending.', move: 'Between your accounts.', set: 'What you had in it that day.' }
   const accent = mode === 'add' ? 'from-emerald-500 to-teal-500 shadow-emerald-500/20' : mode === 'out' ? 'from-sky-500 to-indigo-500 shadow-sky-500/20' : 'from-indigo-500 to-violet-500 shadow-indigo-500/20'
 
-  // What the balance becomes (only for a new entry; an edited one may be from before the balance was last set).
+  // What each balance becomes, worked out the same way as the real thing. Editing: only the ones that change.
   const nowBal = balance[account] ?? 0
-  const preview = editing
-    ? []
-    : mode === 'add'
-      ? [{ id: account, from: nowBal, to: round(nowBal + (amount ?? 0)) }]
-      : mode === 'out'
-        ? [{ id: account, from: nowBal, to: round(nowBal - (amount ?? 0)) }]
-        : [
-            { id: account, from: nowBal, to: round(nowBal - (amount ?? 0)) },
-            { id: to, from: balance[to] ?? 0, to: round((balance[to] ?? 0) + (amount ?? 0)) },
-          ]
-  const setDay = accounts.find((a) => a.account.id === account)?.set.date ?? ''
-  const before = mode !== 'move' && date < setDay
+  const after = ok ? walletState(change(wallet).wallet, expenses, today) : state
+  const preview = accounts
+    .map((a) => ({ id: a.account.id, from: a.balance, to: after?.accounts.find((x) => x.account.id === a.account.id)?.balance ?? a.balance }))
+    .filter((p) => p.from !== p.to || (!editing && (p.id === account || (mode === 'move' && p.id === to))))
   const dayChips = [
     ['Today', today],
     ['Yesterday', addDays(today, -1)],
@@ -1202,7 +1202,7 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
       }
     >
       <div className="space-y-5" onKeyDown={(e) => e.key === 'Enter' && !(e.target as HTMLElement).closest('button') && save()}>
-        {!editing && (
+        {mode !== 'set' && (
           <div role="tablist" aria-label="What to do" className={`grid rounded-xl border border-white/10 bg-white/[0.03] p-1 ${accounts.length > 1 ? 'grid-cols-3' : 'grid-cols-2'}`}>
             {TABS.filter((t) => t.id !== 'move' || accounts.length > 1).map((t) => (
               <button
@@ -1239,7 +1239,7 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
           </div>
         </div>
 
-        {mode !== 'move' && (
+        {(mode === 'add' || mode === 'out') && (
           <Field label={mode === 'add' ? 'From' : 'For'} optional>
             <div className="flex flex-wrap gap-1.5">
               {chips.map((n) => {
@@ -1276,38 +1276,58 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
           </Field>
         )}
 
-        <Field label={mode === 'move' ? 'From' : mode === 'add' ? 'Into' : 'From'}>
-          <AccountPicker accounts={accounts.map((a) => a.account)} balance={balance} value={account} onChange={setAccount} />
-        </Field>
+        {mode !== 'set' && (
+          <Field label={mode === 'add' ? 'Into' : 'From'}>
+            <AccountPicker accounts={accounts.map((a) => a.account)} balance={balance} value={account} onChange={setAccount} />
+          </Field>
+        )}
         {mode === 'move' && (
           <Field label="To">
             <AccountPicker accounts={accounts.map((a) => a.account).filter((a) => a.id !== account)} balance={balance} value={to} onChange={setTo} />
           </Field>
         )}
 
-        {mode !== 'move' && (
-          <Field label="When">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {dayChips.map(([label, d]) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDate(d)}
-                  aria-pressed={date === d}
-                  className={`h-9 rounded-full border px-3 text-sm font-medium transition active:scale-95 ${date === d ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'}`}
-                >
-                  {label}
-                </button>
-              ))}
-              <label className={`relative inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${otherDay ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'}`}>
-                <CalendarDays className="h-3.5 w-3.5" />
-                {otherDay ? dayLabel(date, today).replace(/^\w+, /, '') : 'Other day'}
-                <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Pick a day" className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:dark]" />
-              </label>
+        <Field label="When">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {dayChips.map(([label, d]) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDate(d)}
+                aria-pressed={date === d}
+                className={`h-9 rounded-full border px-3 text-sm font-medium transition active:scale-95 ${date === d ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'}`}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setCalOpen((o) => !o)}
+              aria-expanded={calOpen}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition active:scale-95 ${otherDay ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'}`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              {otherDay ? dayLabel(date, today).replace(/^\w+, /, '') : 'Other day'}
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${calOpen ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+          {calOpen && (
+            <div className="animate-fade mt-2.5">
+              <Calendar value={date} onChange={setDate} max={today} />
             </div>
-            {before && <p className="mt-1.5 text-[11px] text-zinc-500">Before {name(account)}’s balance was last set: it’s kept in the history, but doesn’t change the balance.</p>}
-          </Field>
-        )}
+          )}
+          {early.length > 0 && (
+            <div className="animate-fade mt-2.5 flex items-center gap-3 rounded-xl border border-white/[0.07] bg-black/25 px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-zinc-100">Change the balance</p>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  {early.map((a) => `${a.account.name} was last set ${dayLabel(a.set.date, today).replace(/^(Today|Yesterday)/, (x) => x.toLowerCase())}`).join(', ')}. Turn this off if that amount already had this in it.
+                </p>
+              </div>
+              <Switch on={include} onChange={setInclude} label="Change the balance" />
+            </div>
+          )}
+        </Field>
 
         {preview.length > 0 && (
           <div className="space-y-1.5 rounded-2xl border border-white/[0.07] bg-black/25 px-4 py-3">
