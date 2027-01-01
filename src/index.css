@@ -688,6 +688,16 @@ html[data-noglow] [class~="blur-[120px]"] { display: none; }
 }
 .setting-found { animation: setting-found 1.8s ease-out; }
 
+/* Expenses: one arrived at from its Wants item lights up for a moment (long enough to scroll to it) */
+@keyframes expense-found {
+  0%, 65% {
+    background: color-mix(in oklab, var(--color-indigo-400) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-indigo-400) 55%, transparent);
+  }
+  100% { background: transparent; box-shadow: inset 0 0 0 1px transparent; }
+}
+.expense-found { animation: expense-found 3s ease-out; }
+
 /* About page previews: the budget bar filling, and goal rings drawing once their card is in view */
 @keyframes bar-grow {
   from { transform: scaleX(0); }

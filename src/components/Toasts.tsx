@@ -10,6 +10,17 @@ const STYLE = {
 
 export function Toasts() {
   const { toasts, dismiss } = useToasts()
+  const button = (id: number, action: { label: string; run: () => void }, cls: string) => (
+    <button
+      onClick={() => {
+        action.run()
+        dismiss(id)
+      }}
+      className={`shrink-0 rounded-lg text-xs font-semibold transition ${cls}`}
+    >
+      {action.label}
+    </button>
+  )
   return (
     <div className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[60] flex flex-col items-end gap-2 sm:left-auto sm:right-6 sm:top-6 sm:w-[400px]">
       {toasts.map((t) => {
@@ -21,18 +32,16 @@ export function Toasts() {
             className={`${t.leaving ? 'animate-toast-out pointer-events-none' : 'animate-slide pointer-events-auto'} flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-sm shadow-xl shadow-black/40 backdrop-blur ${s.cls}`}
           >
             <s.icon className={`mt-0.5 h-5 w-5 shrink-0 ${s.iconCls}`} />
-            <p className="flex-1 leading-snug">{t.message}</p>
-            {t.action && (
-              <button
-                onClick={() => {
-                  t.action!.run()
-                  dismiss(t.id)
-                }}
-                className="-my-1 shrink-0 rounded-lg bg-white/10 px-2.5 py-1 text-xs font-semibold transition hover:bg-white/20"
-              >
-                {t.action.label}
-              </button>
-            )}
+            <div className="min-w-0 flex-1">
+              <p className="leading-snug">{t.message}</p>
+              {t.action && t.more && (
+                <div className="mt-2.5 flex gap-2">
+                  {button(t.id, t.action, 'bg-white/90 px-3 py-1.5 text-indigo-950 hover:bg-white')}
+                  {button(t.id, t.more, 'bg-white/10 px-3 py-1.5 hover:bg-white/20')}
+                </div>
+              )}
+            </div>
+            {t.action && !t.more && button(t.id, t.action, '-my-1 bg-white/10 px-2.5 py-1 hover:bg-white/20')}
             <button onClick={() => dismiss(t.id)} className="opacity-60 transition hover:opacity-100" aria-label="Dismiss">
               <X className="h-4 w-4" />
             </button>

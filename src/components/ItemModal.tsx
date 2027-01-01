@@ -15,7 +15,7 @@ import { KindsModal } from './KindsModal'
 import { MoneyInput } from './MoneyInput'
 import { toast } from '../toast'
 import { useSpentExpense } from './Spent'
-import { markWantsSpent } from './PayFrom'
+import { markWantsSpent } from './WantSpent'
 import { RunningCostsField, draftOf, runningOf, type RunningDraft } from './RunningCosts'
 import { cleanRunning, lastFuelPrice, rememberFuelPrice } from '../lib/running'
 
@@ -130,7 +130,7 @@ export function ItemModal({ monthKey, editId }: { monthKey: string; editId?: str
     const pid = editId ?? (r.ok ? r.id : undefined)
     if (pid && (category === 'property' || editing?.category === 'property')) s.setVehiclesAt(pid, category === 'property' ? [...kept] : [])
     const flip = pid && r.ok && isSpent !== (editId ? wasSpent : false)
-    // Marking it spent asks which account paid (when that matters) and says what's left, after this closes.
+    // Marking it spent asks for the details of its expense, after this closes.
     if (flip && !isSpent) s.setItemsSpent([pid], false)
     const how = flip && !isSpent ? ', no longer marked spent' : ''
     const sold = sale && saleOf && sale.id !== editing?.sells?.id ? `, selling “${saleOf.item.name}” for ${f(sale.price)}` : ''

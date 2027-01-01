@@ -13,6 +13,7 @@ import { useLinkSources } from './Spent'
 import { walletState } from '../lib/wallet'
 import { AccountPicker } from './Wallet'
 import { isBool, useView } from '../views'
+import type { ExpenseCategory } from '../lib/types'
 
 /** The account expenses are paid from by default: the last one picked on this device. */
 export const PAID_KEY = 'dizayr-paid-with'
@@ -47,7 +48,6 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
     return want && ids.includes(want) ? want : (ids[0] ?? '')
   })
   const [notesOpen, setNotesOpen] = useState(!!editing?.notes)
-  const [calOpen, setCalOpen] = useState(false)
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [added, setAdded] = useState(0)
   const amountBox = useRef<HTMLDivElement>(null)
@@ -104,16 +104,7 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
     if (gone) toast.undo(`Deleted ${f(gone.amount)}${gone.name ? ` · ${gone.name}` : ''}.${kept}`, () => useStore.getState().restoreExpense(gone))
   }
 
-  // Spending per day, as dots on the calendar.
-  const expenses = useStore((s) => s.expenses)
-  const marks = useMemo(() => {
-    const t = new Map<string, number>()
-    for (const e of expenses) t.set(e.date, (t.get(e.date) ?? 0) + e.amount)
-    return new Map([...t].map(([k, v]) => [k, `${f(v)} spent`]))
-  }, [expenses, f])
-
-  const d = fromKey(date)
-  const shortDate = `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`
+  const marks = useSpendMarks()
 
   return (
     <>
@@ -174,38 +165,7 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
               </div>
             </Section>
 
-            {/* When (phones: a row that unfolds the calendar) */}
-            <div className="sm:hidden">
-              <Section label="When" required>
-                <div className="flex flex-wrap gap-1.5">
-                  <Chip on={date === today} onClick={() => setDate(today)}>
-                    Today
-                  </Chip>
-                  <Chip on={date === addDays(today, -1)} onClick={() => setDate(addDays(today, -1))}>
-                    Yesterday
-                  </Chip>
-                  <button
-                    type="button"
-                    onClick={() => setCalOpen((o) => !o)}
-                    aria-expanded={calOpen}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
-                      date !== today && date !== addDays(today, -1)
-                        ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100'
-                        : 'border-white/10 text-zinc-300 hover:border-white/20'
-                    }`}
-                  >
-                    <CalendarDays className="h-3.5 w-3.5" />
-                    {date !== today && date !== addDays(today, -1) ? shortDate : 'Pick a day'}
-                    <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${calOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                </div>
-                <div className={`grid transition-all duration-300 ease-out ${calOpen ? 'mt-2.5 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`} inert={!calOpen}>
-                  <div className="min-h-0 overflow-hidden">
-                    <Calendar value={date} onChange={setDate} marks={marks} />
-                  </div>
-                </div>
-              </Section>
-            </div>
+            <WhenRow date={date} setDate={setDate} marks={marks} />
 
             <NameField name={name} setName={setName} category={category} setCategory={setCategory} amount={amount} setAmount={setAmount} setPlace={setPlace} place={place} />
 
@@ -219,48 +179,113 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
 
             <PlaceField place={place} setPlace={setPlace} onEdit={() => setSettings('places')} />
 
-            {notesOpen ? (
-              <Section label="Notes" onClear={() => (setNotes(''), setNotesOpen(false))}>
-                <textarea
-                  value={notes}
-                  autoFocus={!editing?.notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  rows={2}
-                  maxLength={2000}
-                  placeholder="Anything to remember about it"
-                  className="block min-h-[3.5rem] w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-base text-zinc-100 outline-none transition [field-sizing:content] placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:text-sm"
-                />
-              </Section>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setNotesOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-1 py-1 text-sm text-zinc-500 transition hover:text-zinc-200"
-              >
-                <NotebookPen className="h-4 w-4" /> Add a note
-              </button>
-            )}
+            <NotesField notes={notes} setNotes={setNotes} open={notesOpen} setOpen={setNotesOpen} autoFocus={!editing?.notes} />
           </div>
 
-          {/* When (wider screens: the calendar is always showing) */}
-          <div className="hidden sm:block">
-            <Section label="When" required>
-              <div className="mb-2 flex gap-1.5">
-                <Chip on={date === today} onClick={() => setDate(today)}>
-                  Today
-                </Chip>
-                <Chip on={date === addDays(today, -1)} onClick={() => setDate(addDays(today, -1))}>
-                  Yesterday
-                </Chip>
-              </div>
-              <Calendar value={date} onChange={setDate} marks={marks} />
-              <p className="mt-2 text-center text-xs text-zinc-500">{longDate(date)}</p>
-            </Section>
-          </div>
+          <WhenSide date={date} setDate={setDate} marks={marks} />
         </div>
       </Modal>
       {settings && <ExpenseSettings tab={settings} onClose={() => setSettings(null)} />}
     </>
+  )
+}
+
+/** Spending per day, as dots on the calendar. */
+export function useSpendMarks() {
+  const f = useFmt()
+  const expenses = useStore((s) => s.expenses)
+  return useMemo(() => {
+    const t = new Map<string, number>()
+    for (const e of expenses) t.set(e.date, (t.get(e.date) ?? 0) + e.amount)
+    return new Map([...t].map(([k, v]) => [k, `${f(v)} spent`]))
+  }, [expenses, f])
+}
+
+/** `extra`: a day of its own to pick in one tap, besides today and yesterday. */
+type WhenProps = { date: string; setDate: (day: string) => void; marks: Map<string, string>; extra?: { label: string; date: string } }
+
+const quickDays = (extra: WhenProps['extra']) => {
+  const today = todayKey()
+  return [{ label: 'Today', date: today }, { label: 'Yesterday', date: addDays(today, -1) }, ...(extra ? [extra] : [])]
+}
+
+function QuickDays({ date, setDate, extra }: Omit<WhenProps, 'marks'>) {
+  return quickDays(extra).map((q) => (
+    <Chip key={q.label} on={date === q.date} onClick={() => setDate(q.date)}>
+      {q.label}
+    </Chip>
+  ))
+}
+
+/** When, on phones: a row that unfolds the calendar. */
+export function WhenRow({ date, setDate, marks, extra }: WhenProps) {
+  const [open, setOpen] = useState(false)
+  const other = !quickDays(extra).some((q) => q.date === date)
+  const d = fromKey(date)
+  return (
+    <div className="sm:hidden">
+      <Section label="When" required>
+        <div className="flex flex-wrap gap-1.5">
+          <QuickDays date={date} setDate={setDate} extra={extra} />
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
+              other ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-zinc-300 hover:border-white/20'
+            }`}
+          >
+            <CalendarDays className="h-3.5 w-3.5" />
+            {other ? `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : 'Pick a day'}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+        <div className={`grid transition-all duration-300 ease-out ${open ? 'mt-2.5 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`} inert={!open}>
+          <div className="min-h-0 overflow-hidden">
+            <Calendar value={date} onChange={setDate} marks={marks} />
+          </div>
+        </div>
+      </Section>
+    </div>
+  )
+}
+
+/** When, on wider screens: the calendar is always showing, beside the rest. */
+export function WhenSide({ date, setDate, marks, extra }: WhenProps) {
+  return (
+    <div className="hidden sm:block">
+      <Section label="When" required>
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          <QuickDays date={date} setDate={setDate} extra={extra} />
+        </div>
+        <Calendar value={date} onChange={setDate} marks={marks} />
+        <p className="mt-2 text-center text-xs text-zinc-500">{longDate(date)}</p>
+      </Section>
+    </div>
+  )
+}
+
+/** Notes: a button until it's opened. */
+export function NotesField({ notes, setNotes, open, setOpen, autoFocus }: { notes: string; setNotes: (v: string) => void; open: boolean; setOpen: (v: boolean) => void; autoFocus?: boolean }) {
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg px-1 py-1 text-sm text-zinc-500 transition hover:text-zinc-200">
+        <NotebookPen className="h-4 w-4" /> Add a note
+      </button>
+    )
+  return (
+    <Section label="Notes" onClear={() => (setNotes(''), setOpen(false))}>
+      <textarea
+        value={notes}
+        autoFocus={autoFocus}
+        aria-label="Notes"
+        onChange={(e) => setNotes(e.target.value)}
+        rows={2}
+        maxLength={2000}
+        placeholder="Anything to remember about it"
+        className="block min-h-[3.5rem] w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-base text-zinc-100 outline-none transition [field-sizing:content] placeholder:text-zinc-600 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20 sm:text-sm"
+      />
+    </Section>
   )
 }
 
@@ -402,8 +427,10 @@ export function NameField(props: {
   )
 }
 
-function CategoryField({ category, setCategory, name, setName, onEdit }: { category: string; setCategory: (v: string) => void; name: string; setName: (v: string) => void; onEdit: () => void }) {
-  const cats = useExpenseCats()
+/** `offer`: a category that isn't one of yours yet, shown first. Picking it only says so: whoever asks for it makes it. */
+export function CategoryField({ category, setCategory, name, setName, onEdit, offer }: { category: string; setCategory: (v: string) => void; name: string; setName: (v: string) => void; onEdit: () => void; offer?: ExpenseCategory }) {
+  const own = useExpenseCats()
+  const cats = offer ? [offer, ...own] : own
   return (
     <Section label="Category">
       <div className="flex flex-wrap gap-1.5">

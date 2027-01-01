@@ -21,6 +21,7 @@ import { openCopy } from './CopyExpenses'
 import { FitText } from './FitText'
 import { SpendDonut, barColor, type Slice } from './SpendDonut'
 import { oneOf, readView, setView } from '../views'
+import { SHOW_EXPENSES_EVENT, takeShown } from '../showExpenses'
 
 const KINDS: { id: PeriodKind; label: string }[] = [
   { id: 'week', label: 'Week' },
@@ -43,13 +44,33 @@ export function Expenses() {
   const expenses = useStore((s) => s.expenses)
   const f = useFmt()
   const today = todayKey()
-  const [period, setPeriod] = useState<Period>(() => periodOf(readKind(), today))
+  // Asked to show certain expenses (see showExpenses): their week, month or year, with them lit up for a moment.
+  const [asked] = useState(takeShown)
+  const [found, setFound] = useState<string[]>(asked?.ids ?? [])
+  const [period, setPeriod] = useState<Period>(() => periodOf(readKind(), asked?.date ?? today))
   const [picked, setFilters] = useState<Filters>(NO_FILTERS)
   // With places hidden, the list can't stay narrowed to one.
   const placesHidden = useChartHidden(PLACES_ID)
   const filters = placesHidden && picked.place !== null ? { ...picked, place: null } : picked
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const bookName = useStore((s) => (s.books.length > 1 ? (s.books.find((b) => b.id === s.bookId)?.name ?? '') : ''))
+
+  useEffect(() => {
+    const on = () => {
+      const show = takeShown()
+      if (!show) return
+      setPeriod((p) => periodOf(p.kind, show.date))
+      setFilters(NO_FILTERS)
+      setFound(show.ids)
+    }
+    window.addEventListener(SHOW_EXPENSES_EVENT, on)
+    return () => window.removeEventListener(SHOW_EXPENSES_EVENT, on)
+  }, [])
+  useEffect(() => {
+    if (!found.length) return
+    const t = setTimeout(() => setFound([]), 3200)
+    return () => clearTimeout(t)
+  }, [found])
 
   function setKind(kind: PeriodKind) {
     setView(PERIOD_KEY, kind)
@@ -152,7 +173,7 @@ export function Expenses() {
             <Breakdown period={period} list={inView} before={before} filters={filters} setFilters={setFilters} />
           </section>
 
-          <List period={period} list={inView} filters={filters} setFilters={setFilters} f={f} />
+          <List period={period} list={inView} filters={filters} setFilters={setFilters} f={f} found={found} />
         </>
       )}
 
@@ -528,7 +549,7 @@ function Breakdown({ period, list, before, filters, setFilters }: { period: Peri
 
 // ---- The list ----
 
-function List({ period, list, filters, setFilters, f }: { period: Period; list: Expense[]; filters: Filters; setFilters: (fn: (x: Filters) => Filters) => void; f: ReturnType<typeof useFmt> }) {
+function List({ period, list, filters, setFilters, f, found }: { period: Period; list: Expense[]; filters: Filters; setFilters: (fn: (x: Filters) => Filters) => void; f: ReturnType<typeof useFmt>; found: string[] }) {
   const catOf = useCatOf()
   const today = todayKey()
   const q = filters.q.trim().toLowerCase()
@@ -638,7 +659,7 @@ function List({ period, list, filters, setFilters, f }: { period: Period; list: 
                 </div>
                 <ul className="space-y-1">
                   {items.map((e) => (
-                    <Row key={e.id} e={e} from={sources.get(e.id)} onRemove={() => remove(e)} />
+                    <Row key={e.id} e={e} from={sources.get(e.id)} onRemove={() => remove(e)} found={found.includes(e.id)} />
                   ))}
                 </ul>
               </div>
@@ -674,7 +695,7 @@ function PlacesToggle({ onToggle }: { onToggle: () => void }) {
   )
 }
 
-function Row({ e, from, onRemove }: { e: Expense; from?: LinkSource; onRemove: () => void }) {
+function Row({ e, from, onRemove, found }: { e: Expense; from?: LinkSource; onRemove: () => void; found: boolean }) {
   const f = useFmt()
   const c = useCatOf()(e.category)
   const col = catColor(c)
@@ -684,7 +705,7 @@ function Row({ e, from, onRemove }: { e: Expense; from?: LinkSource; onRemove: (
   const meta = [e.category && e.name ? c.label : '', place].filter(Boolean)
 
   return (
-    <li className="group relative">
+    <li id={`expense-${e.id}`} className={`group relative rounded-xl ${found ? 'expense-found' : ''}`}>
       <button
         onClick={() => useStore.getState().openModal({ type: 'expense', editId: e.id })}
         className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.04] active:bg-white/[0.06]"

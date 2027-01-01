@@ -148,16 +148,21 @@ const ARTICLES: Article[] = [
     id: 'wants-spent',
     topic: 'wants',
     title: 'Mark something as bought',
-    words: 'spent bought tick check expenses account paid from deduct',
+    words: 'spent bought tick check expenses account paid from deduct place note show',
     body: (
       <>
         <p>
-          Tick the circle next to an item when you've bought it. It goes into {b('Expenses')} and stays in its month with a {b('Spent')} mark, so your plan still
-          adds up.
+          Tick the circle next to an item when you've bought it. A form like {b('Add expense')} opens with its name, price and the Wants category filled in: add where
+          you bought it, a note and the day, then press {b('Mark spent')}. It goes into {b('Expenses')} and stays in its month with a {b('Spent')} mark, so your plan
+          still adds up.
         </p>
         <p>
-          If you track your money in more than one account, Dizayr asks which one paid and shows what will be left. For items in past months, choose whether you
-          paid today or back then.
+          Press {b('Show in expenses')} on the message that follows to go straight to it, even when it's dated months ago. If the price or name you type is different,
+          the item changes too.
+        </p>
+        <p>
+          If you track your money in more than one account, Dizayr asks which one paid and shows what will be left. An item from a past month starts on that month's
+          last day: pick {b('Today')} or any other day if you paid then.
         </p>
         <p>On a phone, if this Wants mode is compared with a wallet, that wallet pays and you aren't asked which one.</p>
       </>

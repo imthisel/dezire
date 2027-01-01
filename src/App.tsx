@@ -20,6 +20,7 @@ import { TaskModal } from './components/TaskModal'
 import { SchoolTaskModal } from './components/SchoolTaskModal'
 import { WalletModal } from './components/Wallet'
 import { PayModal } from './components/PayFrom'
+import { WantSpentModal } from './components/WantSpent'
 import { PlanWalletModal } from './components/PlanWallet'
 import { CopyExpensesModal } from './components/CopyExpenses'
 import { ItemModal } from './components/ItemModal'
@@ -222,7 +223,8 @@ function Modals() {
       {modal.type === 'task' && <TaskModal key={modal.editId ?? `new-${modal.date ?? ''}-${modal.start ?? ''}`} {...modal} />}
       {modal.type === 'forward' && <ForwardModal key={modal.editId ?? `new-${modal.title ?? ''}`} editId={modal.editId} title={modal.title} />}
       {modal.type === 'school' && <SchoolTaskModal key={modal.editId ?? `new-${modal.column ?? ''}-${modal.due ?? ''}`} {...modal} />}
-      {modal.type === 'pay' && <PayModal key={modal.ids.join()} kind={modal.kind} ids={modal.ids} what={modal.what} />}
+      {modal.type === 'pay' && <PayModal key={modal.ids.join()} ids={modal.ids} what={modal.what} />}
+      {modal.type === 'spent' && <WantSpentModal key={modal.ids.join()} ids={modal.ids} what={modal.what} />}
       {modal.type === 'wallet' && <WalletModal key={`${modal.mode}-${modal.account ?? ''}-${modal.editId ?? ''}`} mode={modal.mode} account={modal.account} editId={modal.editId} />}
       {modal.type === 'planWallet' && <PlanWalletModal />}
       {modal.type === 'copyExpenses' && <CopyExpensesModal from={modal.from} month={modal.month} />}

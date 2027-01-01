@@ -3,7 +3,7 @@ import { setupMonths, useStore, type AssetCat, type View } from './store'
 import { YEARS, currentIndex, fromIndex, indexOf, indexOfKey } from './lib/time'
 import { useSchoolView } from './lib/schoolView'
 
-/** Places the sidebar and the phone tab bar can jump to. Also `wallet` (Your money, on the Expenses page), `month-<key>`, `assets-<category>`, and on the Income plan page `plan-add` and `source-<id>`. */
+/** Places the sidebar and the phone tab bar can jump to. Also `wallet` (Your money, on the Expenses page), `month-<key>`, `expense-<id>` (see showExpenses), `assets-<category>`, and on the Income plan page `plan-add` and `source-<id>`. */
 export type Section = 'overview' | 'years' | 'goals' | 'life' | 'favorites' | 'assets' | 'plan' | 'expenses' | 'calendar' | 'forward' | 'quotes' | 'school' | 'school-calendar' | 'grades' | 'journal' | 'help' | 'settings'
 
 export const PLANNER_SECTIONS = ['overview', 'years', 'goals'] as const
@@ -12,7 +12,7 @@ export const PLANNER_SECTIONS = ['overview', 'years', 'goals'] as const
 const OFFSET = 72
 
 const viewOf = (id: string): View =>
-  id === 'expenses' || id === 'wallet'
+  id === 'expenses' || id === 'wallet' || id.startsWith('expense-')
     ? 'expenses'
     : id === 'calendar'
     ? 'calendar'
@@ -43,6 +43,8 @@ function scrollTo(id: string, instant: boolean) {
   if (atTop(id)) return window.scrollTo({ top: 0, behavior })
   const el = document.getElementById(id)
   if (!el) return
+  // One expense in a list: in the middle, with what's around it.
+  if (id.startsWith('expense-')) return el.scrollIntoView({ block: 'center', behavior })
   // The journal's section buttons stay at the top on phones: a section goes right under them.
   const bar = id.startsWith('journal-') && id !== 'journal-calendar' ? document.querySelector<HTMLElement>('[data-journal-tabs]') : null
   const offset = bar ? parseFloat(getComputedStyle(bar).top) + bar.offsetHeight + 12 : id === 'years' ? 0 : viewOf(id) === 'plan' ? 16 : OFFSET

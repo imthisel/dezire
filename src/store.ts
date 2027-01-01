@@ -49,8 +49,10 @@ export type ModalState =
   | { type: 'forward'; editId?: string; title?: string }
   /** Money on hand: add money, take some out, or say how much you have now. */
   | { type: 'wallet'; mode: 'add' | 'out' | 'move' | 'set'; account?: string; editId?: string }
-  /** Marking things spent: which money account paid (see PayFrom). `what`: how to name them, like “Rolex”. */
-  | { type: 'pay'; kind: 'wants' | 'needs'; ids: string[]; what?: string }
+  /** Sending Needs items to Expenses: which money account paid (see PayFrom). `what`: how to name them, like “Rice”. */
+  | { type: 'pay'; ids: string[]; what?: string }
+  /** Marking Wants items spent: the details of the expense they become (see WantSpent). `what`: how to name them, like “Rolex”. */
+  | { type: 'spent'; ids: string[]; what?: string }
   /** Which wallet the Wants mode in use is compared with */
   | { type: 'planWallet' }
   /** Copying expenses into another expense mode. `from`: the mode to copy from. `month` ("2027-03"): already picked. */
@@ -70,8 +72,11 @@ export type MonthField = 'goal' | 'budget' | 'earned' | 'netWorthGoal'
 export type DropAt = { id: string; after: boolean }
 export type KindPatch = Partial<Omit<ItemKind, 'id'>>
 export type AreaPatch = Partial<Omit<GoalAreaDef, 'id'>>
-/** Marking Wants items spent: the money account it came out of, and the day (default: today, or the month's last day for past months). */
-export type SpendInput = { account?: string; date?: string; book?: string }
+/**
+ * Marking Wants items spent: what their expenses say. `date`: today by default, or the month's last day for past months.
+ * `category`: the Wants one by default. `name` and `amount` are for one item on its own, which then takes them too.
+ */
+export type SpendInput = { account?: string; date?: string; book?: string; category?: string; place?: string; notes?: string; name?: string; amount?: number }
 /** What's typed when adding / editing an expense: only the date and amount are needed. */
 export type ExpenseInput = { date: string; amount: number; name?: string; category?: string; place?: string; notes?: string; account?: string }
 export type ExpenseCatPatch = Partial<Omit<ExpenseCategory, 'id'>>
@@ -494,7 +499,7 @@ export interface State {
    * Marks Wants items (in the mode in use) as already spent on, or not. Marking adds a linked expense to Expenses;
    * unmarking removes it. The items stay in their months either way. Returns how many changed and how to undo it.
    */
-  setItemsSpent: (ids: string[], on: boolean, pay?: SpendInput) => { count: number; undo: () => void }
+  setItemsSpent: (ids: string[], on: boolean, pay?: SpendInput) => { count: number; /** The expenses made */ expenses: string[]; undo: () => void }
 
   addGoal: (year: number, area: GoalArea, text: string, lifeId?: string, notes?: string) => void
   /** `notes: ''` removes the note. */
@@ -1359,41 +1364,59 @@ export const useStore = create<State>()(
         const inExpenses = allExpenseIds(s)
         const want = new Set(ids)
         const changing = Object.entries(s.months).flatMap(([key, m]) => m.items.filter((i) => want.has(i.id) && isSent(i, inExpenses) !== on).map((item) => ({ key, item })))
-        const changed = changing.map((c) => c.item.id)
-        if (changing.length) {
-          const links = new Map(changing.map((c) => [c.item.id, shortId()]))
-          const gone = new Set(changing.map((c) => c.item.expenseId))
-          const category = wantsCategory(s.expenseCats)
-          const today = todayKey()
-          const made: Expense[] = changing.map(({ key, item }) => ({
-            id: links.get(item.id)!,
+        if (!changing.length) return { count: 0, expenses: [], undo: () => {} }
+
+        const links = new Map(changing.map((c) => [c.item.id, shortId()]))
+        const gone = new Set(changing.map((c) => c.item.expenseId))
+        const taken = on ? [] : findExpenses(s, gone)
+        const today = todayKey()
+        const one = changing.length === 1
+        const category = pay?.category ?? wantsCategory(s.expenseCats)
+        const made: Expense[] = changing.map(({ key, item }) => ({
+          id: links.get(item.id)!,
+          ...cleanExpense({
             date: pay?.date ?? spentDay(key, today),
-            amount: Math.max(0, netCost(item)),
-            ...(pay?.account ? { account: pay.account } : {}),
-            name: item.name.trim().slice(0, MAX_ITEM_NAME),
+            amount: (one ? pay?.amount : undefined) ?? Math.max(0, netCost(item)),
+            name: (one ? pay?.name : undefined) ?? item.name,
             category,
-            place: '',
-            notes: '',
-            createdAt: Date.now(),
-          }))
+            place: pay?.place,
+            notes: pay?.notes,
+            account: pay?.account,
+          }),
+          createdAt: Date.now(),
+        }))
+        /** An item changed by the name and price really paid, when they were typed. Its expense and it stay the same. */
+        const asPaid = (i: Item): Item => ({
+          ...i,
+          ...(one && pay?.name?.trim() ? { name: made[0].name } : {}),
+          ...(one && pay?.amount !== undefined ? { price: priceFor(i, made[0].amount) } : {}),
+        })
+        set((now) => ({
+          months: mapItemsIn(now.months, (i) => {
+            if (!links.has(i.id)) return i
+            const { expenseId: _old, ...rest } = i
+            return on ? { ...asPaid(rest), expenseId: links.get(i.id) } : rest
+          }),
+          ...(on ? addToBook(now, pay?.book, made) : dropExpenses(now, gone)),
+        }))
+
+        // Puts each item back as it was (its name, price and expense), unless it was changed again or is gone since.
+        const undo = () =>
           set((now) => {
-            const months = { ...now.months }
-            for (const key of new Set(changing.map((c) => c.key))) {
-              const m = months[key]
-              if (!m) continue
-              months[key] = {
-                ...m,
-                items: m.items.map((i) => {
-                  if (!links.has(i.id)) return i
-                  const { expenseId: _old, ...rest } = i
-                  return on ? { ...rest, expenseId: links.get(i.id) } : rest
-                }),
-              }
-            }
-            return { months, ...(on ? addToBook(now, pay?.book, made) : dropExpenses(now, gone)) }
+            const was = new Map(changing.map((c) => [c.item.id, c.item]))
+            const back = new Set<string | undefined>()
+            const months = mapItemsIn(now.months, (i) => {
+              const old = was.get(i.id)
+              if (!old || i.expenseId !== (on ? links.get(i.id) : undefined)) return i
+              back.add(on ? i.expenseId : old.expenseId)
+              const { expenseId: _now, ...rest } = i
+              if (!on) return { ...rest, expenseId: old.expenseId }
+              const paid = asPaid(old)
+              return { ...rest, ...(rest.name === paid.name ? { name: old.name } : {}), ...(rest.price === paid.price ? { price: old.price } : {}) }
+            })
+            return { months, ...(on ? dropExpenses(now, back) : putBackExpenses(now, taken.filter((t) => back.has(t.expense.id)))) }
           })
-        }
-        return { count: changed.length, undo: () => void get().setItemsSpent(changed, !on) }
+        return { count: changing.length, expenses: on ? made.map((e) => e.id) : [], undo }
       },
 
       addGoal: (year, area, text, lifeId, notes) =>
@@ -1560,7 +1583,7 @@ export const useStore = create<State>()(
           const clean = cleanExpense(data)
           // An item sent here from Needs stays the same as its expense.
           // A Wants item marked spent follows its name and amount (its price becomes what was really paid).
-          const want = (i: Item) => (i.expenseId === id ? { ...i, name: clean.name || i.name, price: clean.amount } : i)
+          const want = (i: Item) => (i.expenseId === id ? { ...i, name: clean.name || i.name, price: priceFor(i, clean.amount) } : i)
           return {
             expenses: s.expenses.map((e) => (e.id === id ? { ...e, ...clean } : e)),
             modes: mapNeedItems(s.modes, (i) => (i.expenseId === id ? { ...i, ...clean } : i)),
@@ -1985,6 +2008,19 @@ const currentItems = (s: Pick<State, 'modes' | 'modeId'>) => s.modes.find((m) =>
 
 /** An item without its link to Expenses (a copy of something marked spent starts unmarked) or an old vehicle sold for it (one can be sold only once). */
 const unlinked = ({ expenseId: _link, sells: _sale, ...i }: Item): Item => i
+
+/** The price of an item that cost `paid`: what an old vehicle sold for it brought in comes on top (see netCost). */
+const priceFor = (i: Pick<Item, 'sells'>, paid: number) => paid + (i.sells?.price ?? 0)
+
+/** Changes items in months. Months where `change` gives every item back as it was stay the same. */
+function mapItemsIn(months: Record<string, MonthData>, change: (i: Item) => Item) {
+  return Object.fromEntries(
+    Object.entries(months).map(([k, m]) => {
+      const items = m.items.map(change)
+      return [k, items.some((x, n) => x !== m.items[n]) ? { ...m, items } : m]
+    }),
+  )
+}
 
 /** Changes Wants items everywhere: the months in use and every other Wants mode's months. Empty when nothing changed. */
 function mapWantItems(s: Pick<State, 'months' | 'modeData'>, change: (i: Item) => Item): Partial<Pick<State, 'months' | 'modeData'>> {

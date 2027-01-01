@@ -3,7 +3,7 @@ import { allExpenseIds, findExpense, useStore } from '../store'
 import { modeKind } from '../lib/needs'
 import { netCost } from '../lib/calc'
 import type { ModeKind, VehicleSale } from '../lib/types'
-import { markWantsSpent } from './PayFrom'
+import { markWantsSpent } from './WantSpent'
 import { toast } from '../toast'
 
 export type LinkSource = { kind: ModeKind; mode: string }
@@ -62,6 +62,6 @@ export function useSpentOf(items: { expenseId?: string; price: number; sells?: V
 
 /**
  * Marks or unmarks items as spent, and says what happened with a way to undo it. `what`: how to name them, like “Rolex”.
- * Marking asks which account paid and on what day, then takes it off your money.
+ * Marking asks for the details of its expense first (see WantSpent).
  */
 export const flipSpent = (ids: string[], on: boolean, what?: string) => markWantsSpent(ids, on, what)
