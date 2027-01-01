@@ -499,6 +499,8 @@ function MoneyIn({ today }: { today: string }) {
   const [source, setSource] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const accounts = useMemo(() => new Map(wallet.accounts.map((a) => [a.id, a])), [wallet.accounts])
+  const state = useWallet(today)
+  const counting = useMemo(() => new Set(state?.moves.map((m) => m.id)), [state])
 
   const ins = useMemo(() => wallet.entries.filter((e) => e.kind === 'add' && accounts.has(e.account)), [wallet.entries, accounts])
   const first = ins.reduce((m, e) => (monthKey(e.date) < m ? monthKey(e.date) : m), monthKey(today))
@@ -589,10 +591,11 @@ function MoneyIn({ today }: { today: string }) {
                       {a && (
                         <span className="flex items-center gap-1 text-[11px] text-zinc-500">
                           <span className={`h-1.5 w-1.5 rounded-full ${colorOf(a).bar}`} /> {a.name}
+                          {!counting.has(e.id) && <span title="From before your last count: not in your balance or in Wants. Tap to change that." className="ml-1 rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] text-zinc-400">Not counted</span>}
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums text-emerald-300">+{f(e.amount)}</span>
+                    <span className={`shrink-0 text-sm font-semibold tabular-nums ${counting.has(e.id) ? 'text-emerald-300' : 'text-zinc-500'}`}>+{f(e.amount)}</span>
                   </button>
                 </li>
               )
@@ -709,7 +712,7 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
   const [older, setOlder] = useState(false)
   const wallet = useStore((s) => s.wallet)
   const rows = useMemo(() => withTotals(state).filter((r) => !isBlankStart(wallet, r.move)), [state, wallet])
-  // Before the last count: they no longer change the balance, but still count in the months a Wants mode looks at.
+  // Before the last count: they don't change the balance, and a Wants mode doesn't look at them either.
   const past = useMemo(() => uncounted(wallet, state), [wallet, state]).filter(
     (e) => fits(e, filter) && (!account || e.account === account || e.to === account),
   )
@@ -881,7 +884,7 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
                 </button>
                 {older && (
                   <div className="animate-fade">
-                    <p className="px-2 pb-1 text-[11px] text-zinc-500">These don’t change what you have now, but still count as made or spent in Wants. Tap one to edit it or count it in your balance.</p>
+                    <p className="px-2 pb-1 text-[11px] text-zinc-500">These don’t count in your balance or in Wants. Tap one to edit it or make it count.</p>
                     <ul>
                       {before.map((e) => {
                         const name = byId.get(e.account)?.name ?? 'Account'
@@ -1100,7 +1103,10 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
   const [calOpen, setCalOpen] = useState(false)
   /** Whether it changes the balance now. Money dated before the balance was set does, unless you say that amount already had it. */
   const counted = !editing || !!state?.moves.some((m) => m.id === editing.id)
-  const [include, setInclude] = useState(counted)
+  // One that doesn't count starts to once it's changed: what's typed now is what's current. (Unless you say otherwise.)
+  const changed = !!editing && (amount !== editing.amount || date !== editing.date || account !== editing.account || mode !== editing.kind || (mode === 'move' && to !== editing.to))
+  const [said, setInclude] = useState<boolean | null>(null)
+  const include = said ?? (counted || changed)
   const [key, setKey] = useState(0)
   const box = useRef<HTMLDivElement>(null)
 

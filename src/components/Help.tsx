@@ -134,7 +134,7 @@ const ARTICLES: Article[] = [
         </p>
         <ul>
           <li>{b('Made')}: money added, or moved in from an account you didn't pick.</li>
-          <li>Counting an account again and finding more adds the difference to made. What it held when you first set it up doesn't count as made.</li>
+          <li>Only current activity is used: what's in {b('All activity')}, not what's under {b('Before your last count')}. So setting a balance again leaves out what came before it, unless {b('Change the balance')} is on for it. The amount you set doesn't count as made.</li>
           <li>Money you add on a past date counts in that month, even from before you started tracking. Every month from then on follows.</li>
           <li>{b('Spent')} this month shows only that month's Wants items. Its sign adds the wallet's other expenses that month and compares the two together with the budget. An item marked spent counts once. No budget, no sign.</li>
           <li>{b('Total spent')}: everything that left the accounts you picked, food and bills included, against what's in your plan.</li>

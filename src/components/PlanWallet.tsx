@@ -21,7 +21,7 @@ import { ICONS, colorOf } from './Wallet'
 
 const openPicker = () => useStore.getState().openModal({ type: 'planWallet' })
 
-export type Followed = WalletMonths & { name: string; /** Every expense in its expense mode */ list: Expense[] }
+export type Followed = WalletMonths & { name: string }
 
 // Every month card asks for the same thing, so it's worked out once per change.
 let cacheKey: unknown[] = []
@@ -47,7 +47,7 @@ export function useFollowed(): Followed | null {
   const names = data.accounts.map((a) => a.name)
   const picked = data.all && names.length > 1 ? 'All money' : names.length > 2 ? `${names.length} accounts` : names.join(' + ')
   const book = books.length > 1 ? books.find((b) => b.id === link.book)?.name : undefined
-  return { ...data, list: expenses, name: book ? `${book} · ${picked}` : picked }
+  return { ...data, name: book ? `${book} · ${picked}` : picked }
 }
 
 const NO_ITEMS: { expenseId?: string }[] = []
@@ -279,7 +279,7 @@ export function PlanWalletModal() {
           )
         })}
         <p className="text-xs leading-relaxed text-zinc-500">
-          Pick one account or several. Money you add counts as made. Moving it between accounts you picked doesn’t.
+          Pick one account or several. Money you add counts as made. Moving it between accounts you picked doesn’t. Only current activity is used, not what’s from before your last count.
         </p>
       </div>
     </Modal>

@@ -1,5 +1,5 @@
 import type { Expense, WalletLink } from './types'
-import { moneyDay, round, type Wallet, type WalletAccount, type WalletEntry } from './wallet'
+import { comesOff, round, walletState, type Wallet, type WalletAccount } from './wallet'
 import type { MonthCalc } from './calc'
 
 /*
@@ -9,12 +9,15 @@ import type { MonthCalc } from './calc'
  * agree with each other: `balance` is what the accounts hold, `out` is everything that left them, and `earned` is the two
  * together (what was there when tracking began + everything that came in since).
  *
+ * Only what the balance is made of now counts (the same list as All activity, see walletState): for each account, the
+ * amount it was last set to and what changed it since, or was said to change it. Anything from before that (older
+ * entries, balances since replaced) is left out, so an old entry never adds up with the one that took its place.
+ *
  * In one month:
- * - made  = money added + moved in from accounts it doesn't follow + a recount that found more
- * - spent = expenses + money taken out + moved to accounts it doesn't follow + a recount that found less
- * What an account held when it was first set isn't "made" that month: it was already yours. Money put in on a day before
- * that still counts in its own month: the account is then taken to have held, until its first count, what that count says
- * less what was already in it.
+ * - made  = money added + moved in from accounts it doesn't follow
+ * - spent = expenses + money taken out + moved to accounts it doesn't follow
+ * The amount an account was set to isn't "made": it was already yours. With money put in on a day before that, it's taken
+ * to have been there from then on.
  */
 
 export interface WalletMonth {
@@ -35,15 +38,14 @@ export interface WalletMonths {
   accounts: WalletAccount[]
   /** Every account tracked is followed */
   all: boolean
-  /** The first month with a count, or with money in or out that was entered ("2027-03"), and this month. Nothing is known outside them. */
+  /** The first month with anything that counts ("2027-03"), and this month. Nothing is known outside them. */
   start: string
   now: string
   months: Map<string, WalletMonth>
-  /**
-   * Every expense logged in each month, whichever account paid: the same total as the Expenses page. This is what a
-   * month's budget is held against, so it also covers months before the money was tracked.
-   */
+  /** The expenses in each month, whichever account paid, less the ones that don't come off the money. A month's budget is held against these. */
   expenses: Map<string, number>
+  /** Those expenses */
+  list: Expense[]
   balance: number
 }
 
@@ -52,91 +54,55 @@ const nextMonth = (key: string) => {
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
 }
 
-/**
- * The times an account was counted, oldest day first. One that was replaced by a later count dated before it no longer
- * says anything, so the last one left is always the one its balance is worked out from (see walletState).
- */
-function countsOf(entries: WalletEntry[], account: string, today: string) {
-  const sets = entries.filter((e) => e.kind === 'set' && e.account === account).map((e) => (e.date > today ? { ...e, date: today } : e))
-  return sets.filter((s) => !sets.some((t) => t.at > s.at && t.date < s.date))
-}
-
-/** One change to one account: money in or out (`by`), or a count (`to`). `flow`: it crossed the edge of what's followed. `late`: see WalletEntry. */
-type Step = { date: string; at: number; by: number; to?: number; flow: boolean; late?: number; /** Money in, out or moved, not an expense */ entered?: boolean }
-
 /** The followed accounts, month by month. `picked` empty = all of them. null = none of them is tracked (any more). */
 export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], today: string): WalletMonths | null {
-  const tracked = w.accounts.filter((a) => w.entries.some((e) => e.kind === 'set' && e.account === a.id))
+  const state = walletState(w, expenses, today)
+  if (!state) return null
+  const tracked = state.accounts.map((a) => a.account)
   const accounts = picked.length ? tracked.filter((a) => picked.includes(a.id)) : tracked
   if (!accounts.length) return null
   const followed = new Set(accounts.map((a) => a.id))
-  const main = w.accounts[0].id
-
-  const steps = new Map<string, Step[]>(accounts.map((a) => [a.id, countsOf(w.entries, a.id, today).map((s) => ({ date: s.date, at: s.at, by: 0, to: s.amount, flow: false }))]))
-  const push = (account: string | undefined, s: Step) => void (account && s.date <= today && steps.get(account)?.push(s))
-  for (const e of w.entries) {
-    if (e.kind === 'set') continue
-    const step = { date: e.date, at: e.at, late: e.late, entered: true }
-    if (e.kind === 'add') push(e.account, { ...step, by: e.amount, flow: true })
-    else if (e.kind === 'out') push(e.account, { ...step, by: -e.amount, flow: true })
-    else {
-      push(e.account, { ...step, by: -e.amount, flow: !followed.has(e.to ?? '') })
-      push(e.to, { ...step, by: e.amount, flow: !followed.has(e.account) })
-    }
-  }
-  const logged = new Map<string, number>()
-  for (const e of expenses) logged.set(e.date.slice(0, 7), round((logged.get(e.date.slice(0, 7)) ?? 0) + e.amount))
-  // Kept from another expense mode: never paid from this one's money.
-  for (const e of expenses) if (!e.kept) push(e.account || main, { date: moneyDay(e), at: e.createdAt, by: -e.amount, flow: true, late: e.late })
 
   const made = new Map<string, number>()
   const spent = new Map<string, number>()
-  const add = (map: Map<string, number>, key: string, n: number) => map.set(key, (map.get(key) ?? 0) + n)
-  /** How much each account's balance changed in each month (from nothing, before it was first counted) */
+  /** How much the accounts' balances changed in each month */
   const change = new Map<string, number>()
-  let start = today.slice(0, 7)
+  const add = (map: Map<string, number>, key: string, n: number) => map.set(key, (map.get(key) ?? 0) + n)
+  const monthOf = (date: string) => (date > today ? today : date).slice(0, 7)
+  /** The first month each account has anything in: what it was set to is there from then. */
+  const opened = new Map<string, string>()
+  const entries = new Map(w.entries.map((e) => [e.id, e]))
 
-  for (const all of steps.values()) {
-    // The same order balances are worked out in: by day, then as entered. A count goes last on a tie.
-    all.sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at || (a.to === undefined ? -1 : 1))
-    const opened = all.find((s) => s.to !== undefined)!.date
-    // Fixing it the day it was opened is still saying what it started with: only that day's last count says so.
-    const count = all.filter((s) => s.to !== undefined && s.date === opened).at(-1)!
-    const list = all.filter((s) => s.to === undefined || s.date !== opened || s === count)
-    const at = list.indexOf(count)
-    if (opened.slice(0, 7) < start) start = opened.slice(0, 7)
-    // What it held before anything entered for it: the first count, less what that amount already had in it.
-    const inCount = list.slice(0, at).reduce((n, s) => ((s.late ?? 0) > count.at ? n : n + s.by), 0)
-    let balance = Math.max(Math.min(0, count.to!), count.to! - inCount)
-    add(change, list[0].date.slice(0, 7), balance)
-    const recounted = new Map<string, number>()
-    for (const [i, s] of list.entries()) {
-      const key = s.date.slice(0, 7)
-      if (s.to !== undefined) {
-        // What was entered after this count for a day before it isn't in the amount counted.
-        const to = list.slice(0, i).reduce((n, x) => (x.to === undefined && (x.late ?? 0) > s.at ? n + x.by : n), s.to)
-        // (The first count only differs when more came in before it than it found: the rest went out unlogged.)
-        add(recounted, key, to - balance)
-        add(change, key, to - balance)
-        balance = to
-        continue
-      }
-      if (s.flow) add(s.by > 0 ? made : spent, key, Math.abs(s.by))
-      add(change, key, s.by)
-      balance += s.by
+  // Oldest first.
+  for (const m of state.moves) {
+    const key = monthOf(m.date)
+    /** `flow`: it crossed the edge of what's followed. */
+    const step = (account: string | undefined, by: number, flow: boolean) => {
+      if (!account || !followed.has(account)) return
+      if (!opened.has(account)) opened.set(account, key)
+      add(change, key, by)
+      if (flow && by) add(by > 0 ? made : spent, key, Math.abs(by))
     }
-    // Recounts in one month cancel out, so a mistyped balance fixed right after leaves nothing behind.
-    for (const [key, n] of recounted) if (Math.abs(n) >= 0.005) add(n > 0 ? made : spent, key, Math.abs(n))
+    if (m.kind === 'set') step(m.account, 0, false)
+    else if (m.kind === 'add') step(m.account, m.amount, true)
+    else if (m.kind === 'move') {
+      // One side may be from before that account was last set: the entry still says where it went.
+      const e = entries.get(m.id)
+      step(m.account, -m.amount, !followed.has(e?.to ?? ''))
+      step(m.to, m.amount, !followed.has(e?.account ?? ''))
+    } else step(m.account, -m.amount, true)
   }
+  for (const { account, set } of state.accounts) if (opened.has(account.id)) add(change, opened.get(account.id)!, set.amount)
+  const start = [...opened.values()].reduce((a, b) => (b < a ? b : a), today.slice(0, 7))
+
+  const list = expenses.filter((e) => comesOff(w, e))
+  const logged = new Map<string, number>()
+  for (const e of list) logged.set(e.date.slice(0, 7), round((logged.get(e.date.slice(0, 7)) ?? 0) + e.amount))
 
   const now = today.slice(0, 7)
   const months = new Map<string, WalletMonth>()
-  // Expenses from before the money was tracked don't stretch it back (what came in then isn't known), unless they come off it.
-  for (const list of steps.values()) for (const s of list) if ((s.entered || s.late) && s.date.slice(0, 7) < start) start = s.date.slice(0, 7)
   let balance = 0
   let out = 0
-  for (const [key, n] of spent) if (key < start) out += n
-  for (const [key, n] of change) if (key < start) balance += n
   for (let key = start; key <= now; key = nextMonth(key)) {
     balance += change.get(key) ?? 0
     out += spent.get(key) ?? 0
@@ -148,7 +114,7 @@ export function walletMonths(w: Wallet, expenses: Expense[], picked: string[], t
       balance: round(balance),
     })
   }
-  return { accounts, all: accounts.length === tracked.length, start, now, months, expenses: logged, balance: round(balance) }
+  return { accounts, all: accounts.length === tracked.length, start, now, months, expenses: logged, list, balance: round(balance) }
 }
 
 /** Cleans up a mode's wallet choice from a backup file, the cloud or this browser. undefined = none. */
