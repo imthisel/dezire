@@ -14,8 +14,8 @@ import { CategoryField, NameField, NotesField, PlaceField, Section, WhenRow, Whe
 import { ExpenseSettings, type SettingsTab } from './ExpenseSettings'
 import { Modal } from './Modal'
 import { MoneyInput } from './MoneyInput'
-import { AfterPaying, BookPicker, PaidLines, elsewhere, leftText, plural, remember, takesOff, tracked } from './PayFrom'
-import { AccountPicker } from './Wallet'
+import { AfterPaying, BookPicker, PaidLines, elsewhere, isEarly, leftText, plural, remember, takesOff, tracked } from './PayFrom'
+import { AccountPicker, LateSwitch } from './Wallet'
 
 /*
  * Marking a Wants item spent: the same form as adding an expense, with what the item already says filled in. It becomes
@@ -115,7 +115,8 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
   const account = chosen?.account.id ?? ''
 
   const total = one ? (amount ?? 0) : round(lines.reduce((n, l) => n + l.amount, 0))
-  const counted = chosen && takesOff(chosen, date, today) ? total : 0
+  const [early, setEarly] = useState(true)
+  const counted = chosen && takesOff(chosen, date, early, today) ? total : 0
   const ok = !one || total > 0
   const changes = one ? [name.trim() && name.trim() !== start.name ? 'name' : '', ok && amount !== start.amount ? 'price' : ''].filter(Boolean) : []
 
@@ -140,6 +141,7 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
         notes: notesOpen ? notes.trim() : '',
         category: category === NEW_WANTS.id ? makeWants() : category,
         ...(account ? { account } : {}),
+        takeOff: early,
         // Only what was typed differently: the item keeps the rest exactly as it is.
         ...(changes.includes('name') ? { name } : {}),
         ...(changes.includes('price') ? { amount: amount! } : {}),
@@ -210,6 +212,8 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
             <PlaceField place={place} setPlace={setPlace} onEdit={() => setSettings('places')} />
 
             <NotesField notes={notes} setNotes={setNotes} open={notesOpen} setOpen={setNotesOpen} />
+
+            {chosen && isEarly(chosen, date) && <LateSwitch sets={[{ name: chosen.account.name, date: chosen.set.date }]} on={early} onChange={setEarly} />}
 
             {chosen && total > 0 && <AfterPaying account={chosen} counted={counted} total={total} />}
           </div>

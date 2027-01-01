@@ -135,6 +135,7 @@ const ARTICLES: Article[] = [
         <ul>
           <li>{b('Made')}: money added, or moved in from an account you didn't pick.</li>
           <li>Counting an account again and finding more adds the difference to made. What it held when you first set it up doesn't count as made.</li>
+          <li>Money you add on a past date counts in that month, even from before you started tracking. Every month from then on follows.</li>
           <li>{b('Spent')} this month shows only that month's Wants items. Its sign adds the wallet's other expenses that month and compares the two together with the budget. An item marked spent counts once. No budget, no sign.</li>
           <li>{b('Total spent')}: everything that left the accounts you picked, food and bills included, against what's in your plan.</li>
           <li>{b('Total earned')} can look low if you started tracking after your plan began: what you earned and spent before that isn't known.</li>
@@ -162,7 +163,7 @@ const ARTICLES: Article[] = [
         </p>
         <p>
           If you track your money in more than one account, Dizayr asks which one paid and shows what will be left. An item from a past month starts on that month's
-          last day: pick {b('Today')} or any other day if you paid then.
+          last day: pick {b('Today')} or any other day if you paid then. It comes off your money either way, unless you turn off {b('Change the balance')}.
         </p>
         <p>On a phone, if this Wants mode is compared with a wallet, that wallet pays and you aren't asked which one.</p>
       </>
@@ -287,11 +288,14 @@ const ARTICLES: Article[] = [
       <>
         <p>An expense only comes off your money when:</p>
         <ul>
-          <li>its date is {b('on or after')} the last time that account's balance was set,</li>
+          <li>its date is {b('on or after')} the last time that account's balance was set, or {b('Change the balance')} is on in it,</li>
           <li>its date isn't in the future, and</li>
           <li>it was paid from an account you still track. Check {b('Paid with')} when you open the expense.</li>
         </ul>
-        <p>Everything that changed your balance is in {b('All activity')} at the bottom of Your money.</p>
+        <p>
+          Everything that changed your balance is in {b('All activity')} at the bottom of Your money. What didn't is under {b('Before your last count')} there: tap it and turn on
+          {' '}{b('Change the balance')} to take it off.
+        </p>
       </>
     ),
   },

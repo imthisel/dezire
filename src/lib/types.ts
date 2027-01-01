@@ -260,6 +260,8 @@ export interface Expense {
   copyOf?: string
   /** Copied: the day it was, "YYYY-MM-DD". It comes off this mode's money then, even if it's dated before the last count (see moneyDay). */
   offOn?: string
+  /** Dated before its account was last set, but not in that amount: it still comes off. When that was said (ms), see WalletEntry.late. */
+  late?: number
   createdAt: number
 }
 

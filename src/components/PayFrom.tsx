@@ -6,7 +6,7 @@ import { fmt } from '../lib/money'
 import { round, walletState, type AccountState } from '../lib/wallet'
 import type { NeedItem } from '../lib/types'
 import { Modal } from './Modal'
-import { ICONS, colorOf } from './Wallet'
+import { ICONS, LateSwitch, colorOf } from './Wallet'
 import { Chip, PAID_KEY, lastPaid } from './ExpenseModal'
 import { toast } from '../toast'
 
@@ -29,8 +29,10 @@ export const tracked = (book?: string) => {
   return walletState(b.wallet, b.expenses)?.accounts ?? []
 }
 
-/** Whether an expense on `date` changes this account's balance: on or after its last count, and not in the future. */
-export const takesOff = (a: AccountState, date: string, today = todayKey()) => date >= a.set.date && date <= today
+/** Dated before this account was last set: whether it still comes off is asked (see LateSwitch). */
+export const isEarly = (a: AccountState, date: string) => date < a.set.date
+/** Whether an expense on `date` changes this account's balance: not in the future, and `early` ones only when they should. */
+export const takesOff = (a: AccountState, date: string, early: boolean, today = todayKey()) => date <= today && (early || !isEarly(a, date))
 
 export const plural = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
 
@@ -66,9 +68,9 @@ export function sendNeeds(ids: string[], on: boolean, what?: string) {
   doNeeds(ids, on, undefined, what)
 }
 
-function doNeeds(ids: string[], on: boolean, account?: string, what?: string, book?: string) {
+function doNeeds(ids: string[], on: boolean, account?: string, what?: string, book?: string, takeOff?: boolean) {
   const before = account ? (tracked(book).find((a) => a.account.id === account)?.balance ?? null) : null
-  const { count, undo } = useStore.getState().setNeedsSent(ids, on, account, book)
+  const { count, undo } = useStore.getState().setNeedsSent(ids, on, account, book, takeOff)
   if (!count) return
   const name = what ?? plural(count)
   const left = account ? leftText(account, before, book) : ''
@@ -123,7 +125,8 @@ export function PayModal({ ids, what }: { ids: string[]; what?: string }) {
   }, [accounts])
 
   const chosen = accounts.find((a) => a.account.id === account)
-  const counted = chosen ? round(asked.filter((l) => takesOff(chosen, l.date, today)).reduce((n, l) => n + l.amount, 0)) : 0
+  const [early, setEarly] = useState(true)
+  const counted = chosen ? round(asked.filter((l) => takesOff(chosen, l.date, early, today)).reduce((n, l) => n + l.amount, 0)) : 0
 
   // Nothing left to pay for (e.g. marked from another device meanwhile): nothing to ask.
   const empty = !lines.length
@@ -135,7 +138,7 @@ export function PayModal({ ids, what }: { ids: string[]; what?: string }) {
     close()
     const paidFrom = accounts.some((a) => a.account.id === account) ? account : ''
     if (paidFrom) remember(paidFrom)
-    doNeeds(lines.map((l) => l.id), true, paidFrom || undefined, what, book)
+    doNeeds(lines.map((l) => l.id), true, paidFrom || undefined, what, book, early)
   }
 
   return (
@@ -174,7 +177,7 @@ export function PayModal({ ids, what }: { ids: string[]; what?: string }) {
                 const on = a.account.id === account
                 const c = colorOf(a.account)
                 const Icon = ICONS[a.account.icon]
-                const off = round(asked.filter((l) => takesOff(a, l.date, today)).reduce((n, l) => n + l.amount, 0))
+                const off = round(asked.filter((l) => takesOff(a, l.date, early, today)).reduce((n, l) => n + l.amount, 0))
                 const left = round(a.balance - off)
                 return (
                   <button
@@ -206,6 +209,8 @@ export function PayModal({ ids, what }: { ids: string[]; what?: string }) {
             </div>
           </div>
         )}
+
+        {chosen && asked.some((l) => isEarly(chosen, l.date)) && <LateSwitch sets={[{ name: chosen.account.name, date: chosen.set.date }]} on={early} onChange={setEarly} />}
 
         {chosen && asked.length > 0 && <AfterPaying account={chosen} counted={counted} total={total} />}
 
@@ -283,7 +288,7 @@ export function AfterPaying({ account: a, counted, total }: { account: AccountSt
       </div>
       {counted < total && (
         <p className="mt-1.5 text-[11px] text-zinc-500">
-          {counted === 0 ? 'Your money doesn’t change: this is' : `Only ${f(counted)} comes off: the rest is`} dated before you last counted {a.account.name} (
+          {counted === 0 ? 'Your money doesn’t change: this is' : `Only ${f(counted)} comes off: the rest is`} dated before you last set {a.account.name} (
           {dayLabel(a.set.date, today).replace(/^\w+, /, '')}) or after today.
         </p>
       )}

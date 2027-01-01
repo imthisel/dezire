@@ -8,7 +8,7 @@ import { addDays, dayLabel, todayKey } from '../lib/expenses'
 import { KIND_COLORS } from '../lib/meta'
 import {
   ACCOUNT_ICONS, MAX_ACCOUNT_NAME, MAX_WALLET_NOTE, STARTER_ACCOUNTS, STARTER_OUTS, STARTER_SOURCES, SUGGESTED_ACCOUNTS, addAccount, addEntry, dailySpend,
-  guessAccountIcon, isAfter, pastNotes, removeAccount, removeEntry, renameNote, restoreEntry, round, setAmounts, uncounted, updateAccount, updateEntry, walletState, withTotals,
+  guessAccountIcon, isAfter, notOff, pastNotes, removeAccount, removeEntry, renameNote, restoreEntry, round, setAmounts, uncounted, updateAccount, updateEntry, walletState, withTotals,
   type AccountIcon, type Move, type Wallet, type WalletAccount, type WalletEntry, type WalletState,
 } from '../lib/wallet'
 import { card } from './Dashboard'
@@ -713,7 +713,15 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
   const past = useMemo(() => uncounted(wallet, state), [wallet, state]).filter(
     (e) => fits(e, filter) && (!account || e.account === account || e.to === account),
   )
+  const expenses = useStore((s) => s.expenses)
+  const pastSpent = useMemo(() => notOff(wallet, expenses), [wallet, expenses]).filter(
+    (e) => (filter === 'all' || filter === 'spent') && (!account || (e.account || state.main) === account),
+  )
   const byId = useMemo(() => new Map(state.accounts.map((a) => [a.account.id, a.account])), [state.accounts])
+  const before = [
+    ...pastSpent.map((e) => ({ id: e.id, kind: 'expense' as const, account: e.account || state.main, to: undefined, amount: e.amount, note: e.name || 'Expense', date: e.date, at: e.createdAt })),
+    ...past,
+  ].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at)
   const picked = rows.filter(({ move: m }) => fits(m, filter) && (!account || touches(m, account)))
   const shown = all ? picked : picked.slice(0, 8)
   // Grouped by day, each with what came in and went out that day.
@@ -865,31 +873,31 @@ function Activity({ state, today }: { state: WalletState; today: string }) {
               </button>
             )}
 
-            {past.length > 0 && (
+            {before.length > 0 && (
               <div className="mt-2 border-t border-white/[0.06] pt-2">
                 <button onClick={() => setOlder((o) => !o)} aria-expanded={older} className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-xs font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white">
-                  <span className="flex-1">Before your last count ({past.length})</span>
+                  <span className="flex-1">Before your last count ({before.length})</span>
                   <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${older ? 'rotate-180' : ''}`} />
                 </button>
                 {older && (
                   <div className="animate-fade">
                     <p className="px-2 pb-1 text-[11px] text-zinc-500">These don’t change what you have now, but still count as made or spent in Wants. Tap one to edit it or count it in your balance.</p>
                     <ul>
-                      {past.map((e) => {
+                      {before.map((e) => {
                         const name = byId.get(e.account)?.name ?? 'Account'
                         const label = e.kind === 'set' ? `${name} balance set` : e.kind === 'move' ? `${name} → ${byId.get(e.to ?? '')?.name ?? 'elsewhere'}` : e.note || (e.kind === 'add' ? 'Money in' : 'Taken out')
                         return (
                           <li key={e.id} className="flex items-center gap-3 rounded-xl pr-2 transition hover:bg-white/[0.03]">
-                            <button onClick={() => editEntry(e.id)} title="Edit" className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1.5 pl-2 text-left">
+                            <button onClick={() => (e.kind === 'expense' ? useStore.getState().openModal({ type: 'expense', editId: e.id }) : editEntry(e.id))} title="Edit" className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1.5 pl-2 text-left">
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm text-zinc-300">{label}</span>
                               <span className="block truncate text-[11px] text-zinc-500">
                                 {dayLabel(e.date, today)}
-                                {(e.kind === 'add' || e.kind === 'out') && ` · ${name}`}
+                                {e.kind !== 'set' && e.kind !== 'move' && ` · ${name}`}
                               </span>
                             </span>
                             <span className="shrink-0 text-sm font-semibold tabular-nums text-zinc-400">
-                              {e.kind === 'add' ? '+' : e.kind === 'out' ? '−' : ''}
+                              {e.kind === 'add' ? '+' : e.kind === 'out' || e.kind === 'expense' ? '−' : ''}
                               {f(e.amount)}
                             </span>
                             </button>
@@ -1317,14 +1325,8 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
             </div>
           )}
           {early.length > 0 && (
-            <div className="animate-fade mt-2.5 flex items-center gap-3 rounded-xl border border-white/[0.07] bg-black/25 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-zinc-100">Change the balance</p>
-                <p className="mt-0.5 text-xs text-zinc-500">
-                  {early.map((a) => `${a.account.name} was last set ${dayLabel(a.set.date, today).replace(/^(Today|Yesterday)/, (x) => x.toLowerCase())}`).join(', ')}. Turn this off if that amount already had this in it.
-                </p>
-              </div>
-              <Switch on={include} onChange={setInclude} label="Change the balance" />
+            <div className="mt-2.5">
+              <LateSwitch sets={early.map((a) => ({ name: a.account.name, date: a.set.date }))} on={include} onChange={setInclude} />
             </div>
           )}
         </Field>
@@ -1345,6 +1347,21 @@ export function WalletModal({ mode: startMode, account: startAccount, editId }: 
         )}
       </div>
     </Modal>
+  )
+}
+
+/** For something dated before a balance was last set: whether it still changes that balance. */
+export function LateSwitch({ sets, on, onChange }: { sets: { name: string; date: string }[]; on: boolean; onChange: (on: boolean) => void }) {
+  const today = todayKey()
+  const day = (d: string) => dayLabel(d, today).replace(/^(Today|Yesterday)/, (x) => x.toLowerCase())
+  return (
+    <div className="animate-fade flex items-center gap-3 rounded-xl border border-white/[0.07] bg-black/25 px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-zinc-100">Change the balance</p>
+        <p className="mt-0.5 text-xs text-zinc-500">{sets.map((s) => `${s.name} was last set ${day(s.date)}`).join(', ')}. Turn this off if that amount already had this in it.</p>
+      </div>
+      <Switch on={on} onChange={onChange} label="Change the balance" />
+    </div>
   )
 }
 

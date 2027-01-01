@@ -10,8 +10,8 @@ import { MoneyInput } from './MoneyInput'
 import { ExpenseSettings, type SettingsTab } from './ExpenseSettings'
 import { toast } from '../toast'
 import { useLinkSources } from './Spent'
-import { walletState } from '../lib/wallet'
-import { AccountPicker } from './Wallet'
+import { comesOff, setAfter, walletState } from '../lib/wallet'
+import { AccountPicker, LateSwitch } from './Wallet'
 import { isBool, useView } from '../views'
 import type { ExpenseCategory } from '../lib/types'
 
@@ -47,6 +47,10 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
     const want = editing ? editing.account || ids[0] : lastPaid()
     return want && ids.includes(want) ? want : (ids[0] ?? '')
   })
+  // Dated before that account was last set: it comes off anyway, unless you say that amount already had it.
+  const wallet = useStore((s) => s.wallet)
+  const [takeOff, setTakeOff] = useState(() => !editing || comesOff(wallet, editing))
+  const early = setAfter(wallet, { date, account, offOn: editing?.offOn, kept: editing?.kept, createdAt: editing?.createdAt })
   const [notesOpen, setNotesOpen] = useState(!!editing?.notes)
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [added, setAdded] = useState(0)
@@ -62,7 +66,7 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
       amountBox.current?.querySelector('input')?.focus()
       return toast.error('Type how much was spent.')
     }
-    const data = { date, amount: amount!, name, category, place, notes: notesOpen ? notes : '', ...(accounts.length ? { account } : {}) }
+    const data = { date, amount: amount!, name, category, place, notes: notesOpen ? notes : '', ...(accounts.length ? { account } : {}), ...(early ? { takeOff } : {}) }
     if (accounts.length) {
       try {
         localStorage.setItem(PAID_KEY, account)
@@ -174,6 +178,8 @@ export function ExpenseModal({ editId, date: startDate }: { editId?: string; dat
                 <AccountPicker accounts={accounts} value={account} onChange={setAccount} />
               </Section>
             )}
+
+            {early && <LateSwitch sets={[{ name: accounts.find((a) => a.id === account)?.name ?? 'Your money', date: early.date }]} on={takeOff} onChange={setTakeOff} />}
 
             <CategoryField category={category} setCategory={setCategory} setName={setName} name={name} onEdit={() => setSettings('categories')} />
 

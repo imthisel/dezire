@@ -10,7 +10,8 @@ import { round, walletState, type Wallet, type WalletEntry } from './wallet'
 type Money = { wallet: Wallet; expenses: Expense[] }
 
 /** After everything entered so far, so a balance set now already has all of it in. */
-const after = ({ wallet, expenses }: Money) => Math.max(Date.now(), ...wallet.entries.map((e) => e.at + 1), ...expenses.map((e) => e.createdAt + 1))
+const after = ({ wallet, expenses }: Money) =>
+  [...wallet.entries, ...expenses.map((e) => ({ at: e.createdAt, late: e.late }))].reduce((n, e) => Math.max(n, e.at + 1, (e.late ?? 0) + 1), Date.now())
 
 /**
  * Everything before `day` deleted, with every balance staying exactly what it is: an account last counted before then

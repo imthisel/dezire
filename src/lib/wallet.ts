@@ -80,7 +80,38 @@ const counts = (date: string, at: number, set: WalletEntry, today: string) => da
 export const isAfter = (date: string, at: number, set: WalletEntry) => date > set.date || (date === set.date && at > set.at)
 
 /** The day an expense comes off the money: its own, or for one copied from another mode, the day it was copied if that's later. */
-export const moneyDay = (e: Expense) => (e.offOn && e.offOn > e.date ? e.offOn : e.date)
+export const moneyDay = (e: Pick<Expense, 'date' | 'offOn'>) => (e.offOn && e.offOn > e.date ? e.offOn : e.date)
+
+/** The balance an account goes by: the one entered last. */
+const lastSet = (w: Wallet, account: string) => w.entries.reduce<WalletEntry | undefined>((s, e) => (e.kind === 'set' && e.account === account && (!s || e.at > s.at) ? e : s), undefined)
+
+/** The balance this expense is dated before, if it is: then it only comes off the money when it says so (`late`). */
+export function setAfter(w: Wallet, e: Pick<Expense, 'date' | 'account' | 'offOn' | 'kept'> & { createdAt?: number }): WalletEntry | undefined {
+  const set = e.kept || !w.accounts.length ? undefined : lastSet(w, e.account || w.accounts[0].id)
+  return set && !isAfter(moneyDay(e), e.createdAt ?? Infinity, set) ? set : undefined
+}
+
+/** Whether an expense comes off the money (once its day is here). */
+export const comesOff = (w: Wallet, e: Expense) => {
+  const set = setAfter(w, e)
+  return !set || (e.late ?? 0) > set.at
+}
+
+/**
+ * An expense about to be saved, so that it comes off the money even when it's dated before the balance was last set.
+ * `takeOff` false: it was already in that amount. Not said: a new one does, a changed one (`was`) stays as it was.
+ */
+export function settle(w: Wallet, e: Expense, takeOff?: boolean, was?: Expense): Expense {
+  const before = !was || comesOff(w, was)
+  if (takeOff ?? before) {
+    const set = setAfter(w, e)
+    return set && !comesOff(w, e) ? { ...e, late: Math.max(Date.now(), set.at + 1) } : e
+  }
+  // Nothing to take back from one that wasn't coming off: an earlier balance may still go by it.
+  if (e.late === undefined || (was && !before)) return e
+  const { late: _in, ...rest } = e
+  return rest
+}
 
 /** One line of activity: a wallet entry or an expense. */
 export type Move = {
@@ -115,7 +146,7 @@ export function walletState(w: Wallet, expenses: Expense[], today = todayKey()) 
   const moves: Move[] = []
   const carry = new Map<string, number>()
   /** Whether an entry counts for one account, by its day or because it was said to (then the set amount carries it). */
-  const countsFor = (e: WalletEntry, id: string, by: number) => {
+  const countsFor = (e: { date: string; at: number; late?: number }, id: string, by: number) => {
     const set = sets.get(id)!
     if (counts(e.date, e.at, set, today)) return true
     if (e.date > today || !e.late || e.late <= set.at) return false
@@ -131,17 +162,17 @@ export function walletState(w: Wallet, expenses: Expense[], today = todayKey()) 
       moves.push({ id: e.id, kind: e.kind, account: fromOk ? e.account : '', to: toOk ? e.to : undefined, amount: e.amount, label: e.note, date: e.date, at: e.at })
     }
   }
-  for (const a of accounts) {
-    const s = sets.get(a.id)!
-    moves.push({ id: s.id, kind: 'set', account: a.id, amount: s.amount, label: s.note, date: s.date, at: s.at, ...(carry.has(a.id) ? { carry: carry.get(a.id) } : {}) })
-  }
   for (const e of expenses) {
     // Kept from another expense mode: it was paid from that mode's money, not this one's.
     if (e.kept) continue
     const a = e.account || main
     const date = moneyDay(e)
-    if (!known.has(a) || !counts(date, e.createdAt, sets.get(a)!, today)) continue
+    if (!known.has(a) || !countsFor({ date, at: e.createdAt, late: e.late }, a, -e.amount)) continue
     moves.push({ id: e.id, kind: 'expense', account: a, amount: e.amount, label: e.name, date, at: e.createdAt, expenseId: e.id, spentOn: e.date })
+  }
+  for (const a of accounts) {
+    const s = sets.get(a.id)!
+    moves.push({ id: s.id, kind: 'set', account: a.id, amount: s.amount, label: s.note, date: s.date, at: s.at, ...(carry.has(a.id) ? { carry: carry.get(a.id) } : {}) })
   }
   moves.sort((x, y) => x.date.localeCompare(y.date) || x.at - y.at)
 
@@ -211,9 +242,13 @@ export function uncounted(w: Wallet, state: WalletState) {
   return w.entries.filter((e) => !counted.has(e.id)).sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at)
 }
 
+/** Expenses logged after their account was last set, but dated before it, that don't come off it. Newest first. */
+export const notOff = (w: Wallet, expenses: Expense[]) =>
+  expenses.filter((e) => !comesOff(w, e) && e.createdAt > setAfter(w, e)!.at).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+
 // ---- Changes ----
 
-const nextAt = (w: Wallet) => Math.max(Date.now(), ...w.entries.map((e) => e.at + 1))
+const nextAt = (w: Wallet) => w.entries.reduce((n, e) => Math.max(n, e.at + 1, (e.late ?? 0) + 1), Date.now())
 
 export function addEntry(
   w: Wallet,
