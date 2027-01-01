@@ -56,7 +56,7 @@ const ARTICLES: Article[] = [
     id: 'what',
     topic: 'start',
     title: 'What you can do with Dizayr',
-    words: 'overview features wants needs expenses money income plan earning life goals vision school calendar motivation quotes words favorites',
+    words: 'overview features wants needs expenses money income plan earning life goals vision school calendar motivation quotes words favorites books bible verses',
     body: (
       <>
         <p>Dizayr keeps your plans and your real money in one place:</p>

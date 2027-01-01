@@ -1,9 +1,13 @@
+import { BIBLE, BIBLE_TOPICS } from './quoteBible'
+import { BOOKS, BOOK_TOPICS } from './quoteBooks'
+
 /*
- * The ready-made words on Time → Motivation. Most are written for Dizayr and have no name under them. The ones with a name
+ * The ready-made words on Time → Motivation: everyday words (here), lines from books (quoteBooks) and Bible verses
+ * (quoteBible). Most of the everyday ones are written for Dizayr and have no name under them. The ones with a name
  * (after the " ~ ") are only there when where they come from is known: no "someone famous once said" guesses.
  *
  * A quote's id is worked out from its text (see `idOf`), and favorites point to it: the order here can change freely and new
- * ones can go anywhere, but rewording one makes it a new quote (anyone who had it as a favorite loses it).
+ * ones can go anywhere, but rewording one makes it a new quote (anyone who had it as a favorite, or changed it, loses that).
  */
 
 export type ThemeId = 'start' | 'discipline' | 'courage' | 'belief' | 'hard' | 'growth' | 'calm' | 'dream'
@@ -76,7 +80,6 @@ const WORDS: Record<ThemeId, string[]> = {
     'In the fields of observation, chance favors only the prepared mind. ~ Louis Pasteur',
     'Little by little, the bird builds its nest. ~ French proverb',
     'If it is not right, do not do it; if it is not true, do not say it. ~ Marcus Aurelius, Meditations',
-    'Let us not be weary in well doing: for in due season we shall reap, if we faint not. ~ Galatians 6:9',
     'Mastering others is strength; mastering yourself is true power. ~ Lao Tzu, Tao Te Ching',
     'It is not that we have a short time to live, but that we waste a lot of it. ~ Seneca, On the Shortness of Life',
     'Kung may tiyaga, may nilaga. (With patience, there’s something in the pot.) ~ Filipino proverb',
@@ -106,7 +109,6 @@ const WORDS: Record<ThemeId, string[]> = {
     'Fortune favors the bold. ~ Virgil, Aeneid',
     'Life is either a daring adventure or nothing. ~ Helen Keller',
     'It is not the critic who counts. The credit belongs to the man who is actually in the arena. ~ Theodore Roosevelt',
-    'Be strong and of a good courage; be not afraid. ~ Joshua 1:9',
     'I am not afraid of storms, for I am learning how to sail my ship. ~ Louisa May Alcott, Little Women',
     'We choose to go to the moon in this decade and do the other things, not because they are easy, but because they are hard. ~ John F. Kennedy',
   ],
@@ -136,7 +138,6 @@ const WORDS: Record<ThemeId, string[]> = {
     'I am no bird; and no net ensnares me: I am a free human being with an independent will. ~ Charlotte Brontë, Jane Eyre',
     'We know what we are, but know not what we may be. ~ William Shakespeare, Hamlet',
     'This above all: to thine own self be true. ~ William Shakespeare, Hamlet',
-    'I can do all things through Christ which strengtheneth me. ~ Philippians 4:13',
     'Your time is limited, so don’t waste it living someone else’s life. ~ Steve Jobs',
   ],
   hard: [
@@ -162,13 +163,11 @@ const WORDS: Record<ThemeId, string[]> = {
     'The best way out is always through. ~ Robert Frost, A Servant to Servants',
     'Fall seven times, stand up eight. ~ Japanese proverb',
     'In the midst of winter, I found there was, within me, an invincible summer. ~ Albert Camus, Return to Tipasa',
-    'Weeping may endure for a night, but joy cometh in the morning. ~ Psalm 30:5',
     'Although the world is full of suffering, it is full also of the overcoming of it. ~ Helen Keller, Optimism',
     'He who has a why to live for can bear almost any how. ~ Friedrich Nietzsche, Twilight of the Idols',
     'Be patient and tough; one day this pain will be useful to you. ~ Ovid, Amores',
     'But still, like dust, I’ll rise. ~ Maya Angelou, Still I Rise',
     'We must accept finite disappointment, but never lose infinite hope. ~ Martin Luther King Jr.',
-    'They that wait upon the Lord shall renew their strength; they shall mount up with wings as eagles. ~ Isaiah 40:31',
   ],
   growth: [
     'Be a beginner at something this year.',
@@ -267,17 +266,31 @@ export function hash(text: string) {
 /** "w-" keeps them apart from the ids of your own. */
 const idOf = (text: string) => `w-${hash(text).toString(36)}`
 
+export type Kind = 'words' | 'books' | 'bible'
 export interface ReadyQuote {
   id: string
+  kind: Kind
   text: string
-  /** Who said it ('' = written for Dizayr) */
+  /** Who said it, who wrote the book, or where it is in the Bible ('' = written for Dizayr) */
   by: string
+  /** Books: the title */
+  book?: string
+  /** What it's about where it comes from, in a sentence or two */
+  context?: string
+  /** Its group within its kind (the same as `theme` for the everyday words) */
+  topic: string
   theme: ThemeId
 }
 
-export const READY: ReadyQuote[] = THEMES.flatMap(({ id: theme }) =>
-  WORDS[theme].map((line) => {
-    const [text, by = ''] = line.split(' ~ ')
-    return { id: idOf(text), text, by, theme }
-  }),
-)
+const verseId = (ref: string) => `b-${ref.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+
+export const READY: ReadyQuote[] = [
+  ...THEMES.flatMap(({ id: theme }) =>
+    WORDS[theme].map((line): ReadyQuote => {
+      const [text, by = ''] = line.split(' ~ ')
+      return { id: idOf(text), kind: 'words', text, by, topic: theme, theme }
+    }),
+  ),
+  ...BOOK_TOPICS.flatMap(({ id: topic, theme }) => BOOKS[topic].map(([text, book, by, context]): ReadyQuote => ({ id: idOf(text), kind: 'books', text, by, book, context, topic, theme }))),
+  ...BIBLE_TOPICS.flatMap(({ id: topic, theme }) => BIBLE[topic].map(([text, by, context, was]): ReadyQuote => ({ id: was ? idOf(was) : verseId(by), kind: 'bible', text, by, context, topic, theme }))),
+]
