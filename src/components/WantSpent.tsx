@@ -20,7 +20,7 @@ import { AccountPicker, LateSwitch } from './Wallet'
 /*
  * Marking a Wants item spent: the same form as adding an expense, with what the item already says filled in. It becomes
  * an expense linked to the item, and comes off your money. Several items at once share the day, place, category and note.
- * On phones, it's paid from the wallet its mode is compared with (see PlanWallet), without asking.
+ * On phones, it starts on the wallet its mode is compared with (see PlanWallet). Which account paid is always asked.
  */
 
 /** Marks Wants items spent (after asking for the details), or takes them back out. `what`: how to name them, like “Rolex”. */
@@ -101,14 +101,9 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
   const [book, setBook] = useState(linked?.book ?? bookId)
   const { wallet, expenses } = bookOf({ bookId, expenses: activeExpenses, wallet: activeWallet, bookData }, book)
   const accounts = useMemo(() => walletState(wallet, expenses, today)?.accounts ?? [], [wallet, expenses, today])
-  // The plan's own wallet (no accounts listed = all of them), while it's still tracked. Then there's nothing to choose.
-  const inLink = (a: AccountState) => !!linked && (!linked.accounts.length || linked.accounts.includes(a.account.id))
-  const auto = !!linked && book === linked.book && accounts.some(inLink)
-  // With several accounts in that wallet: the one last paid from, or the first.
-  const pickAccount = () => {
-    const ids = (auto ? accounts.filter(inLink) : accounts).map((a) => a.account.id)
-    return ids.includes(lastPaid()) ? lastPaid() : (ids[0] ?? '')
-  }
+  // Starts on the one last paid from, else one the plan follows, else the first.
+  const inLink = (a: AccountState) => book === linked?.book && linked.accounts.includes(a.account.id)
+  const pickAccount = () => (accounts.find((a) => a.account.id === lastPaid()) ?? accounts.find(inLink) ?? accounts[0])?.account.id ?? ''
   const [typedAccount, setAccount] = useState(pickAccount)
   // Another expense mode has its own accounts: then it's one of them.
   const chosen = accounts.find((a) => a.account.id === typedAccount) ?? accounts.find((a) => a.account.id === pickAccount())
@@ -131,7 +126,7 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
       return toast.error('Type how much was spent.')
     }
     close()
-    if (account && !auto) remember(account)
+    if (account) remember(account)
     spend(
       lines.map((l) => l.id),
       {
@@ -186,6 +181,14 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
               <PaidLines lines={lines} />
             )}
 
+            <BookPicker book={book} setBook={setBook} />
+
+            {accounts.length > 1 && (
+              <Section label="Paid with" required>
+                <AccountPicker accounts={accounts.map((a) => a.account)} balance={Object.fromEntries(accounts.map((a) => [a.account.id, a.balance]))} value={account} onChange={setAccount} />
+              </Section>
+            )}
+
             <WhenRow date={date} setDate={setDate} marks={marks} extra={extra} />
 
             {one && (
@@ -197,14 +200,6 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
                   </p>
                 )}
               </div>
-            )}
-
-            {!auto && <BookPicker book={book} setBook={setBook} />}
-
-            {!auto && accounts.length > 1 && (
-              <Section label="Paid with" required>
-                <AccountPicker accounts={accounts.map((a) => a.account)} balance={Object.fromEntries(accounts.map((a) => [a.account.id, a.balance]))} value={account} onChange={setAccount} />
-              </Section>
             )}
 
             <CategoryField category={category} setCategory={setCategory} name={name} setName={setName} onEdit={() => setSettings('categories')} offer={wantsCat ? undefined : NEW_WANTS} />
