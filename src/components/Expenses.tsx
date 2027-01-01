@@ -702,11 +702,6 @@ function Row({ e, from, onRemove }: { e: Expense; from?: LinkSource; onRemove: (
                 Kept
               </span>
             )}
-            {e.copyOf && !e.kept && (
-              <span title="Copied from another expense mode. It came off this mode's money the day it was copied." className="shrink-0 rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-semibold text-zinc-400 ring-1 ring-inset ring-white/10">
-                Copied
-              </span>
-            )}
           </span>
           {meta.length > 0 && (
             <span className="flex items-center gap-1 truncate text-xs text-zinc-500">
