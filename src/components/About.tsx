@@ -773,7 +773,7 @@ function Footer() {
           <span className="flex items-center gap-2.5">
             <Logo size="h-8 w-8" /> <span className="text-base font-semibold text-zinc-100">Dizayr</span>
           </span>
-          <p className="mt-4 max-w-xs leading-relaxed">Price what you want, plan it month by month, and track every step until you get there.</p>
+          <p className="mt-4 max-w-xs leading-relaxed">Dizayr is a dream life and goal planner. Price what you want, plan it month by month, and track every step until you get there.</p>
           <p className="mt-5 flex items-center gap-2 text-xs text-zinc-500">
             <ShieldCheck className="h-3.5 w-3.5 text-brand-300" /> Secure Google sign-in · Encrypted · Never sold
           </p>
