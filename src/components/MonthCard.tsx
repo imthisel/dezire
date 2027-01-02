@@ -6,6 +6,7 @@ import { useFmt, usePlan, useStore, useAlt } from '../store'
 import { MONTHS, currentIndex } from '../lib/time'
 import { overLimitIds } from '../lib/calc'
 import { MoneyInput } from './MoneyInput'
+import { FitText } from './FitText'
 import { ItemRow } from './ItemRow'
 import { useSpentOf } from './Spent'
 import { MonthWalletLine, PlanSign, useFollowed, useOtherExpenses } from './PlanWallet'
@@ -18,13 +19,13 @@ import { openOnZoom, zoomName } from '../zoom'
 const EMPTY: never[] = []
 
 /** Touch screens: starts picking items, and once that's on, picks a whole month. A mouse has Ctrl, Shift and the box instead. */
-function MonthPicker({ ids }: { ids: string[] }) {
+function MonthPicker({ ids, className = '-mb-1.5 mt-2' }: { ids: string[]; className?: string }) {
   const picking = usePicking()
   const picked = useSelection()
   const all = ids.every((id) => picked.has(id))
   const cls = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition'
   return (
-    <div className={`-mb-1.5 mt-2 justify-end ${picking ? 'flex' : 'hidden pointer-coarse:flex'}`}>
+    <div className={`${className} justify-end ${picking ? 'flex' : 'hidden pointer-coarse:flex'}`}>
       {picking ? (
         <button onClick={() => selection.toggleAll(ids)} aria-pressed={all} className={`animate-fade ${cls} ${all ? 'text-indigo-200' : 'text-zinc-300'} active:bg-white/10`}>
           <CheckCheck className="h-3.5 w-3.5" /> {all ? 'Deselect month' : 'Select month'}
@@ -148,7 +149,7 @@ export function MonthCard({ index }: { index: number }) {
           onClick: () => setExpanded((e) => !e),
           onKeyDown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setExpanded((x) => !x)),
         })}
-        className={`flex items-start justify-between gap-3 ${open ? 'mb-3' : ''} ${phone ? 'cursor-pointer' : ''}`}
+        className={`flex justify-between gap-3 ${open ? 'mb-3' : ''} ${phone ? 'cursor-pointer items-center' : 'items-start'}`}
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -166,7 +167,7 @@ export function MonthCard({ index }: { index: number }) {
                 <Cake className="h-3 w-3" /> {turnsLabel(age)}
               </span>
             )}
-            {isCurrent && (
+            {isCurrent && !phone && (
               <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
                 This month
               </span>
@@ -174,15 +175,14 @@ export function MonthCard({ index }: { index: number }) {
           </div>
           <p className="text-xs text-zinc-500">
             {phone && !open ? (
-              <span className="text-zinc-400">
-                Goal {f(c.goal, true)} · Budget {f(c.budget, true)}
-              </span>
+              <span className="text-zinc-400">{c.goal || c.budget ? `Goal ${f(c.goal, true)} · Budget ${f(c.budget, true)}` : 'No goal or budget yet'}</span>
             ) : (
               c.year
             )}
+            {isCurrent && phone && <span className="whitespace-nowrap font-medium text-emerald-300"> · This month</span>}
           </p>
         </div>
-        <div className="flex shrink-0 items-start gap-2 text-right">
+        <div className="flex shrink-0 items-center gap-2.5 text-right sm:items-start sm:gap-2">
           {open && (
             <button
               onClick={(e) => {
@@ -193,7 +193,7 @@ export function MonthCard({ index }: { index: number }) {
               aria-expanded={notesOpen}
               aria-label={notesOpen ? 'Hide notes' : hasNotes ? 'Show notes' : 'Add a note for this month'}
               title={notesOpen ? 'Hide notes' : hasNotes ? 'Show notes' : 'Add a note for this month'}
-              className={`relative mt-0.5 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition ${
+              className={`relative inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 sm:mt-0.5 sm:h-8 sm:px-2 text-xs font-medium transition ${
                 notesOpen
                   ? 'border-amber-200/30 bg-amber-200/10 text-amber-100'
                   : hasNotes
@@ -212,7 +212,7 @@ export function MonthCard({ index }: { index: number }) {
           {!collapsed && <p className="alt text-[11px] tabular-nums text-zinc-500">≈ {u(c.netWorth)}</p>}
           </div>
           {phone && (
-            <ChevronDown className={`mt-1 h-5 w-5 text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`-mr-1 h-5 w-5 text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
           )}
         </div>
       </header>
@@ -253,19 +253,19 @@ export function MonthCard({ index }: { index: number }) {
           nwGoal !== null ? 'border-indigo-400/25 bg-indigo-500/[0.07]' : 'border-white/[0.06] bg-black/10'
         }`}
       >
-        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${nwGoal !== null ? 'bg-indigo-500/20 text-indigo-200' : 'bg-white/5 text-zinc-500'}`}>
+        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg max-[349px]:hidden ${nwGoal !== null ? 'bg-indigo-500/20 text-indigo-200' : 'bg-white/5 text-zinc-500'}`}>
           <Target className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[10px] font-medium uppercase tracking-wider text-zinc-400">Net worth goal</p>
           <p className={`truncate text-[11px] ${nwGoal === null ? 'text-zinc-600' : nwShort > 0.005 ? 'text-amber-300' : 'text-emerald-300'}`}>
             {nwGoal === null
-              ? 'Optional · by the end of the month'
+              ? (phone ? 'Optional' : 'Optional · by the end of the month')
               : nwShort > 0.005
                 ? `${f(nwShort, true)} short of it`
                 : c.goal === 0 && c.netWorth > nwGoal
-                  ? `Already there · ${f(c.netWorth - nwGoal, true)} above`
-                  : `Needs ${f(c.goal, true)} made this month`}
+                  ? phone ? `${f(c.netWorth - nwGoal, true)} above it` : `Already there · ${f(c.netWorth - nwGoal, true)} above`
+                  : phone ? `Make ${f(c.goal, true)}` : `Needs ${f(c.goal, true)} made this month`}
           </p>
         </div>
         <MoneyInput
@@ -273,15 +273,16 @@ export function MonthCard({ index }: { index: number }) {
           nullable
           placeholder="Not set"
           onChange={(v) => setMonthField(c.key, 'netWorthGoal', v)}
-          className="w-32 shrink-0 sm:w-36"
+          fit={phone}
+          className="w-28 shrink-0 sm:w-36"
           ariaLabel={`${MONTHS[c.month]} net worth goal by the end of the month`}
         />
       </div>
       )}
 
-      {/* Month label: goal / budget / spent. Phones: goal and budget side by side, spent below, so big amounts fit. */}
+      {/* Month label: goal / budget / spent. Always one row: on phones, big amounts shrink to fit. */}
       {open && (
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
         <Field label="Goal to make" sign={w && real && <PlanSign kind="earned" pair={{ wallet: real.made, plan: c.goal }} open={isCurrent} wallet={w.name} small />}>
           {c.goalFromNetWorth ? (
             <ReadOnly
@@ -291,13 +292,13 @@ export function MonthCard({ index }: { index: number }) {
               text={f(c.goal)}
             />
           ) : (
-            <MoneyInput value={c.goal} onChange={(v) => setMonthField(c.key, 'goal', v)} ariaLabel={`${MONTHS[c.month]} goal`} />
+            <MoneyInput fit={phone} value={c.goal} onChange={(v) => setMonthField(c.key, 'goal', v)} ariaLabel={`${MONTHS[c.month]} goal`} />
           )}
         </Field>
         <Field label="Budget">
-          <MoneyInput value={c.budget} onChange={(v) => setMonthField(c.key, 'budget', v)} ariaLabel={`${MONTHS[c.month]} budget`} />
+          <MoneyInput fit={phone} value={c.budget} onChange={(v) => setMonthField(c.key, 'budget', v)} ariaLabel={`${MONTHS[c.month]} budget`} />
         </Field>
-        <Field label="Spent" hint="this month" className="col-span-2 sm:col-span-1" sign={budgetSign && <PlanSign kind="budget" pair={{ wallet: used, plan: c.budget }} wallet={w.name} small />}>
+        <Field label="Spent" hint="this month" sign={budgetSign && <PlanSign kind="budget" pair={{ wallet: used, plan: c.budget }} wallet={w.name} small />}>
           <ReadOnly
             title="Total of this month's items"
             ariaLabel={`${MONTHS[c.month]} spent this month`}
@@ -308,9 +309,37 @@ export function MonthCard({ index }: { index: number }) {
       </div>
       )}
 
-      {/* Budget usage */}
-      {!(collapsed && blank) && (
-      <div className={collapsed ? 'mt-2' : 'mt-3'}>
+      {/* Budget usage. Phones: the bar first, then what's in it on the left and what's left of it on the right. */}
+      {phone && !(collapsed && blank) && (
+        <div className={collapsed ? 'mt-2.5' : 'mt-3.5'}>
+          <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+            <div className={`h-full rounded-full transition-all duration-500 ${barCls}`} style={{ width: `${Math.min(100, pct * 100)}%` }} />
+          </div>
+          <div className="mt-2 flex items-start justify-between gap-3 text-xs tabular-nums">
+            <span className="min-w-0 text-zinc-400">
+              {items.length > 0 || c.spent > 0 ? (
+                <>
+                  <span className="whitespace-nowrap"><span className="font-medium text-zinc-200">{f(c.spent, true)}</span> in {items.length} item{items.length === 1 ? '' : 's'}</span>
+                  {collapsed && spentOf.count > 0 && <span className="whitespace-nowrap text-emerald-300/90"> · {spentOf.count === items.length ? 'all' : spentOf.count} spent</span>}
+                </>
+              ) : (
+                'No items yet'
+              )}
+              {other > 0 && <span className="whitespace-nowrap"> + {f(other, true)} other</span>}
+              {collapsed && over.size > 0 && (
+                <span className="whitespace-nowrap text-red-300">
+                  {' '}· <AlertTriangle aria-hidden className="-mt-0.5 inline h-3 w-3" /> {over.size} over the limit
+                </span>
+              )}
+            </span>
+            <span className={`shrink-0 font-medium ${c.budget <= 0 ? 'text-zinc-500' : left < 0 ? 'text-red-300' : 'text-zinc-200'}`}>
+              {c.budget <= 0 ? 'No budget yet' : left < 0 ? `${f(-left, true)} over` : `${f(left, true)} left`}
+            </span>
+          </div>
+        </div>
+      )}
+      {!phone && (
+      <div className="mt-3">
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs">
           <span className="text-zinc-400">
             Spent <span className="font-medium tabular-nums text-zinc-200">{f(c.spent)}</span>
@@ -332,15 +361,6 @@ export function MonthCard({ index }: { index: number }) {
       </div>
       )}
 
-      {!open && items.length > 0 && (
-        <p className={`mt-2 flex items-center gap-1.5 text-xs ${over.size ? 'text-red-300' : 'text-zinc-400'}`}>
-          {over.size > 0 && <AlertTriangle className="h-3.5 w-3.5" />}
-          {items.length} item{items.length > 1 ? 's' : ''}
-          {spentOf.count > 0 && <span className="text-emerald-300/90"> · {spentOf.count === items.length ? 'all' : spentOf.count} spent</span>}
-          {over.size > 0 && ` · ${over.size} over the limit`}
-        </p>
-      )}
-
       {open && (
         <>
       {/* Running totals (everything from the first month of the plan up to this month) */}
@@ -351,10 +371,25 @@ export function MonthCard({ index }: { index: number }) {
       </div>
       {w && real && <MonthWalletLine w={w} m={real} month={c.key} current={isCurrent} />}
 
-      {items.length > 0 && <MonthPicker ids={items.map((i) => i.id)} />}
+      {/* Phones: one line over the items says how many, what's spent, and picks them */}
+      {phone && items.length > 0 && (
+        <div className="mt-3 flex min-h-9 items-center gap-2 border-t border-white/[0.06] pt-2">
+          <h4 className="shrink-0 text-sm font-semibold text-zinc-100">
+            Items <span className="ml-0.5 font-medium tabular-nums text-zinc-500">{items.length}</span>
+          </h4>
+          {spentOf.count > 0 && (
+            <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-200">
+              <Receipt className="h-3 w-3 shrink-0 text-emerald-300" />
+              <span className="truncate">{spentOf.count === items.length ? 'All' : spentOf.count} spent · {f(spentOf.sum, true)}</span>
+            </span>
+          )}
+          <MonthPicker ids={items.map((i) => i.id)} className="-mr-2 ml-auto shrink-0" />
+        </div>
+      )}
+      {!phone && items.length > 0 && <MonthPicker ids={items.map((i) => i.id)} />}
 
       {/* What's already been bought: still planned here, and counted in Expenses */}
-      {spentOf.count > 0 && (
+      {!phone && spentOf.count > 0 && (
         <p className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-2.5 py-1.5 text-xs text-emerald-100/90">
           <Receipt className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
           <span className="min-w-0 flex-1 truncate">
@@ -366,7 +401,7 @@ export function MonthCard({ index }: { index: number }) {
       )}
 
       {/* Items */}
-      <ul className="mt-3 flex flex-1 flex-col gap-1.5">
+      <ul className="mt-2 flex sm:mt-3 flex-1 flex-col gap-1.5">
         {items.map((it, i) => (
           <ItemRow
             key={it.id}
@@ -388,7 +423,7 @@ export function MonthCard({ index }: { index: number }) {
       <div className="mt-3 flex gap-2">
         <button
           onClick={() => openModal({ type: 'item', key: c.key })}
-          className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] text-sm font-medium text-zinc-200 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-white"
+          className="inline-flex h-11 flex-1 items-center justify-center sm:h-9 gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] text-sm font-medium text-zinc-200 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-white"
         >
           <Plus className="h-4 w-4" /> Add item
         </button>
@@ -396,7 +431,7 @@ export function MonthCard({ index }: { index: number }) {
           <button
             onClick={paste}
             title={`Paste “${clipboard.item.name}”`}
-            className="animate-fade inline-flex h-9 items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3 text-sm font-medium text-indigo-100 transition hover:bg-indigo-500/25"
+            className="animate-fade inline-flex h-11 items-center gap-1.5 rounded-xl border border-indigo-400/40 sm:h-9 bg-indigo-500/15 px-3 text-sm font-medium text-indigo-100 transition hover:bg-indigo-500/25"
           >
             <ClipboardPaste className="h-4 w-4" /> Paste
           </button>
@@ -418,13 +453,14 @@ export function MonthCard({ index }: { index: number }) {
 
 /** A box that looks like an input but is worked out for you. Long amounts get smaller text so they show in full. */
 function ReadOnly({ text, cls, title, ariaLabel }: { text: string; cls: string; title?: string; ariaLabel: string }) {
+  const phone = useIsPhone()
   return (
     <div
       title={title ?? text}
       aria-label={ariaLabel}
-      className={`flex h-9 min-w-0 items-center whitespace-nowrap rounded-lg border px-2 font-medium tabular-nums tracking-tight ${fitText(text)} ${cls}`}
+      className={`flex h-10 min-w-0 items-center whitespace-nowrap sm:h-9 rounded-lg border px-2 font-medium tabular-nums tracking-tight ${fitText(text)} ${cls}`}
     >
-      {text}
+      {phone ? <FitText as="span" min={9} className="w-full text-[15px]">{text}</FitText> : text}
     </div>
   )
 }
@@ -433,9 +469,9 @@ function ReadOnly({ text, cls, title, ariaLabel }: { text: string; cls: string; 
 function Field({ label, hint, className = '', sign, children }: { label: string; hint?: ReactNode; className?: string; sign?: ReactNode; children: ReactNode }) {
   return (
     <label className={`min-w-0 ${className}`}>
-      <span className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+      <span className="mb-1 flex items-center justify-between whitespace-nowrap text-[10px] font-medium uppercase tracking-wide text-zinc-500 sm:tracking-wider">
         {label}
-        {hint && <span className="normal-case tracking-normal text-zinc-600">{hint}</span>}
+        {hint && <span className="hidden normal-case tracking-normal text-zinc-600 sm:inline">{hint}</span>}
       </span>
       {children}
       {sign && <span className="mt-1 block empty:hidden">{sign}</span>}
@@ -445,8 +481,8 @@ function Field({ label, hint, className = '', sign, children }: { label: string;
 
 function Total({ k, v, usd, cls, sign }: { k: string; v: string; usd: string; cls: string; sign?: ReactNode }) {
   return (
-    <div className="min-w-0 px-2.5 py-2">
-      <p className="truncate text-[10px] font-medium uppercase tracking-wider text-zinc-500">{k}</p>
+    <div className="min-w-0 px-1.5 py-2 min-[350px]:px-2 sm:px-2.5">
+      <p className="truncate text-[9px] font-medium uppercase tracking-normal text-zinc-500 min-[350px]:text-[10px] min-[380px]:tracking-wider">{k}</p>
       <p className={`truncate text-sm font-semibold tabular-nums ${cls}`}>{v}</p>
       <p className="alt truncate text-[10px] tabular-nums text-zinc-500">≈ {usd}</p>
       {sign && <div className="-ml-0.5 mt-1 empty:hidden">{sign}</div>}

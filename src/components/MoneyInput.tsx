@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MASK, fitText, parseMoney, plain } from '../lib/money'
 import { useStore } from '../store'
+import { FitText } from './FitText'
 
 interface Props {
   value: number | null
@@ -14,12 +15,17 @@ interface Props {
   size?: 'sm' | 'md'
   /** A currency sign other than the app's (the About page, in its own currency) */
   symbol?: string
+  /**
+   * For narrow boxes on phones: until it's tapped, the whole amount shows, shrunk to fit. (The box itself has to stay at
+   * 16px, or iPhones zoom in; so the amount is drawn over it.)
+   */
+  fit?: boolean
 }
 
 const toText = (v: number | null, nullable?: boolean) => (v === null || (v === 0 && !nullable) ? '' : plain(v))
 
 /** Money box that accepts "100k", "1.5m", "250,000" and updates totals as you type. */
-export function MoneyInput({ value, onChange, placeholder = '0', nullable, className = '', ariaLabel, autoFocus, size = 'sm', symbol: symbolOverride }: Props) {
+export function MoneyInput({ value, onChange, placeholder = '0', nullable, className = '', ariaLabel, autoFocus, size = 'sm', symbol: symbolOverride, fit }: Props) {
   const appSymbol = useStore((s) => s.currency.main.symbol)
   const symbol = symbolOverride ?? appSymbol
   const masked = useStore((s) => s.device.masked)
@@ -49,10 +55,19 @@ export function MoneyInput({ value, onChange, placeholder = '0', nullable, class
   // Longer signs (S$, د.إ) need more room than the single-character default.
   const wide = symbol.length > 1 ? { paddingLeft: `calc(${size === 'md' ? '0.75rem' : '0.625rem'} + ${symbol.length * 0.62}em + 0.375rem)` } : undefined
 
+  const drawn = !!fit && !focused
+
   return (
     <div className={`relative min-w-0 ${className}`}>
+      {drawn && (
+        <span aria-hidden className="pointer-events-none absolute inset-0 z-[1] flex items-center px-2">
+          <FitText as="span" min={9} className={`w-full text-[15px] font-medium tabular-nums tracking-tight ${text ? 'text-zinc-100' : 'text-zinc-600'}`}>
+            {text ? (masked ? MASK : `${symbol}${text}`) : placeholder === '0' ? `${symbol}0` : placeholder}
+          </FitText>
+        </span>
+      )}
       <span
-        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-zinc-500 ${size === 'md' ? 'left-3 text-base' : 'left-2.5 text-xs'}`}
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-zinc-500 ${drawn ? 'opacity-0' : ''} ${size === 'md' ? 'left-3 text-base' : 'left-2.5 text-xs'}`}
       >
         {symbol}
       </span>
@@ -76,7 +91,7 @@ export function MoneyInput({ value, onChange, placeholder = '0', nullable, class
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         onChange={(e) => handle(e.target.value)}
         style={wide}
-        className={`w-full min-w-0 rounded-lg border bg-black/30 pr-2 font-medium tabular-nums text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:bg-black/50 ${pad} ${
+        className={`w-full min-w-0 rounded-lg border bg-black/30 pr-2 font-medium tabular-nums outline-none transition focus:bg-black/50 ${drawn ? 'text-transparent placeholder:text-transparent' : 'text-zinc-100 placeholder:text-zinc-600'} ${pad} ${fit ? 'max-sm:h-10' : ''} ${
           bad
             ? 'border-red-500/60 focus:ring-2 focus:ring-red-500/30'
             : 'border-white/10 hover:border-white/20 focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20'

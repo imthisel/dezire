@@ -6,6 +6,7 @@ import { MonthCard } from './MonthCard'
 import { GoalsSection } from './GoalsSection'
 import { MoneyInput } from './MoneyInput'
 import { card } from './Dashboard'
+import { FitText } from './FitText'
 import { toast } from '../toast'
 import { autoScrolling } from '../autoscroll'
 import { BirthdayNote } from './Birthday'
@@ -97,7 +98,7 @@ function OpenAllToggle() {
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-zinc-100">Open all months</span>
         <span className="block truncate text-xs text-zinc-500">
-          {on ? 'Every month and its items are showing' : 'Only this month is open · tap a month to open it'}
+          {on ? 'Every month and its items are showing' : 'Or tap a month to open it'}
         </span>
       </span>
       <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${on ? 'bg-indigo-500' : 'bg-white/15'}`}>
@@ -256,13 +257,14 @@ function YearSummary() {
         </button>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Mini k="Goal (year)" v={f(goalT)} usd={u(goalT, true)} />
-        <Mini k="Earned (year)" v={f(earned)} usd={u(earned, true)} cls="text-emerald-300" />
-        <Mini k="Budget (year)" v={f(budgetT)} usd={u(budgetT, true)} />
-        <Mini k="Spent (year)" v={f(spent)} usd={u(spent, true)} cls="text-red-300" />
-        <Mini k="Saved (year)" v={f(earned - spent)} usd={u(earned - spent, true)} cls={earned - spent < 0 ? 'text-red-300' : 'text-white'} />
-        <Mini k={`Net worth · Dec ${year}`} v={f(end.netWorth)} usd={u(end.netWorth, true)} cls="text-indigo-200" />
+      {/* Phones: what comes in on the first row, what goes out and where it ends up on the second */}
+      <div className="mt-4 grid grid-cols-3 gap-x-3 gap-y-4 sm:gap-x-6 sm:gap-y-3 lg:grid-cols-6">
+        <Mini k="Goal" more=" (year)" order="max-sm:order-1" v={f(goalT)} usd={u(goalT, true)} />
+        <Mini k="Earned" more=" (year)" order="max-sm:order-2" v={f(earned)} usd={u(earned, true)} cls="text-emerald-300" />
+        <Mini k="Budget" more=" (year)" order="max-sm:order-4" v={f(budgetT)} usd={u(budgetT, true)} />
+        <Mini k="Spent" more=" (year)" order="max-sm:order-5" v={f(spent)} usd={u(spent, true)} cls="text-red-300" />
+        <Mini k="Saved" more=" (year)" order="max-sm:order-3" v={f(earned - spent)} usd={u(earned - spent, true)} cls={earned - spent < 0 ? 'text-red-300' : 'text-white'} />
+        <Mini k="Net worth" more={` · Dec ${year}`} order="max-sm:order-6" v={f(end.netWorth)} usd={u(end.netWorth, true)} cls="text-indigo-200" />
       </div>
 
       {open && (
@@ -296,11 +298,15 @@ function YearSummary() {
   )
 }
 
-function Mini({ k, v, usd, cls = 'text-white' }: { k: string; v: string; usd: string; cls?: string }) {
+/** `more`: the rest of its label, where there's room for it. */
+function Mini({ k, more, v, usd, cls = 'text-white', order = '' }: { k: string; more?: string; v: string; usd: string; cls?: string; order?: string }) {
   return (
-    <div className="min-w-0">
-      <p className="truncate text-[11px] font-medium uppercase tracking-wider text-zinc-500">{k}</p>
-      <p className={`truncate text-lg font-semibold tabular-nums ${cls}`}>{v}</p>
+    <div className={`min-w-0 ${order}`}>
+      <p className="truncate text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+        {k}
+        {more && <span className="hidden sm:inline">{more}</span>}
+      </p>
+      <FitText min={10} className={`text-[17px] font-semibold leading-7 tabular-nums sm:text-lg ${cls}`}>{v}</FitText>
       <p className="alt truncate text-xs tabular-nums text-zinc-500">≈ {usd}</p>
     </div>
   )

@@ -82,8 +82,8 @@ export function PlanSign({ kind, pair, open, note, wallet, small, className = ''
   const title = `${wallet}: ${f(pair.wallet)} ${WHAT[kind]}. ${kind === 'budget' ? 'Budget' : 'Plan'}: ${f(pair.plan)}${note ? ` (${note})` : ''}.`
   return (
     <span title={title} className={`flex min-w-0 items-center gap-1.5 ${className}`}>
-      <span className={`inline-flex min-w-0 items-center gap-0.5 rounded-md font-semibold tabular-nums ${small ? 'px-1 py-px text-[10px]' : 'px-1.5 py-0.5 text-[11px]'} ${tone}`}>
-        <Icon className="h-3 w-3 shrink-0" strokeWidth={2.75} aria-hidden />
+      <span className={`inline-flex min-w-0 items-center gap-0.5 rounded-md font-semibold tabular-nums ${small ? 'px-1 py-px text-[10px] max-sm:tracking-tight' : 'px-1.5 py-0.5 text-[11px]'} ${tone}`}>
+        <Icon className={`shrink-0 ${small ? 'h-3 w-3 max-sm:h-2.5 max-sm:w-2.5' : 'h-3 w-3'}`} strokeWidth={2.75} aria-hidden />
         <span className="truncate">{text}</span>
       </span>
       {note && !small && <span className="truncate text-[11px] text-zinc-500">{note}</span>}
@@ -165,11 +165,11 @@ export function MonthWalletLine({ w, m, month, current }: { w: Followed; m: Wall
       type="button"
       onClick={openPicker}
       title="Change the wallet this mode is compared with"
-      className="mt-1.5 flex w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-[11px] text-zinc-500 transition hover:bg-white/[0.04] hover:text-zinc-300"
+      className="mt-1.5 flex w-full min-w-0 items-center gap-x-1.5 rounded-lg max-sm:flex-wrap px-1.5 py-1 text-left text-[11px] text-zinc-500 transition hover:bg-white/[0.04] hover:text-zinc-300"
     >
       <WalletIcon className="h-3 w-3 shrink-0" />
       <span className="min-w-0 truncate">{w.name}</span>
-      <span className="ml-auto shrink-0 tabular-nums">
+      <span className="ml-auto shrink-0 tabular-nums max-[349px]:basis-full max-[349px]:pl-[18px]">
         {current ? 'has' : 'ended at'} {f(m.balance, true)} · made {f(m.made, true)} · expenses {f(w.expenses.get(month) ?? 0, true)}
       </span>
     </button>

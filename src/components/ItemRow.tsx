@@ -87,6 +87,8 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
   }
 
   const actions = [
+    // Phones: in here rather than on every row, so names and prices get the room. Favorites keep their gold star and edge.
+    { icon: Star, label: fav ? 'Remove from Favorites' : 'Add to Favorites', run: toggleFav, phone: true, gold: fav },
     ...(prevId
       ? [{ icon: ArrowUp, label: 'Move up', run: () => s().transferItem(monthKey, item.id, monthKey, 'move', { id: prevId, after: false }) }]
       : []),
@@ -170,7 +172,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
       onMouseDown={(e) => e.shiftKey && e.preventDefault()}
       onClick={onClick}
       title={over ? 'Not enough money left (or over the budget) this month — move it to another month' : undefined}
-      className={`group relative flex cursor-grab flex-wrap items-center gap-2.5 rounded-xl border py-2 pl-2.5 pr-2 transition sm:pl-1.5 ${open ? '' : 'sm:flex-nowrap'} active:cursor-grabbing ${
+      className={`group relative flex cursor-grab flex-wrap items-center gap-2 rounded-xl sm:gap-2.5 border py-2 pl-2.5 pr-2 transition sm:pl-1.5 ${open ? '' : 'sm:flex-nowrap'} active:cursor-grabbing ${
         selected ? `border-indigo-400/70 ring-2 ring-indigo-400/60 ${t.bg}` : over ? 'border-red-500/60 bg-red-500/15 ring-1 ring-red-500/40' : `${t.border} ${t.bg}`
       } ${
         // Favorites get a gold glow and edge on top of the trend colour, so the trend still shows.
@@ -246,7 +248,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
             <LinkMark count={item.links!.length} hint=" · click to see" />
           )}
         </p>
-        <p className={`flex items-center gap-1 truncate text-[11px] ${t.text}`}>
+        <p className={`flex items-center gap-1 truncate text-[11px] max-sm:mt-0.5 ${t.text}`}>
           {spentAs && (
             <button
               type="button"
@@ -279,8 +281,9 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
             </span>
           )}
           <t.icon className="h-3 w-3 shrink-0" />
-          {t.label}
-          {item.trend !== 'stable' && item.rate > 0 && <span className="opacity-80">· {item.rate}%/yr</span>}
+          {/* Phones: beside a Spent or Sold mark there's only room for the icon and the rate */}
+          <span className={spentAs || soldCar || soldFor ? 'max-sm:hidden' : ''}>{t.label}</span>
+          {item.trend !== 'stable' && item.rate > 0 && <span className={`opacity-80 ${spentAs || soldCar || soldFor ? 'max-[379px]:hidden' : 'max-[339px]:hidden'}`}><span className={spentAs || soldCar || soldFor ? 'max-sm:hidden' : ''}>· </span>{item.rate}%/yr</span>}
           <span className="hidden truncate text-zinc-500 sm:inline">· {kind.label}</span>
         </p>
       </div>
@@ -291,7 +294,7 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
         title={fav ? 'Remove from Favorites' : 'Add to Favorites'}
         aria-label={fav ? 'Remove from Favorites' : 'Add to Favorites'}
         aria-pressed={fav}
-        className={`-mx-1 h-8 w-8 shrink-0 place-items-center rounded-lg transition active:scale-90 ${picking ? 'hidden' : 'grid'} ${
+        className={`-mx-1 h-8 w-8 shrink-0 place-items-center rounded-lg transition active:scale-90 ${picking ? 'hidden' : 'hidden sm:grid'} ${
           fav ? 'text-amber-300 hover:bg-amber-300/10' : 'text-zinc-600 hover:bg-white/10 hover:text-amber-300'
         }`}
       >
@@ -313,11 +316,11 @@ export function ItemRow({ item, monthKey, over = false, prevId, nextId }: Props)
             aria-label={a.label}
             onClick={act(a.run)}
             aria-pressed={'on' in a ? a.on : undefined}
-            className={`grid h-9 w-9 place-items-center rounded-lg transition hover:bg-white/10 sm:h-7 sm:w-7 sm:rounded-md ${
-              'on' in a && a.on ? 'bg-violet-500/15 text-violet-200' : 'text-zinc-400'
+            className={`h-10 min-w-0 flex-1 place-items-center rounded-lg transition hover:bg-white/10 sm:h-7 sm:w-7 sm:flex-none sm:rounded-md ${'phone' in a ? 'grid sm:hidden' : 'grid'} ${
+              'on' in a && a.on ? 'bg-violet-500/15 text-violet-200' : 'gold' in a && a.gold ? 'text-amber-300' : 'text-zinc-400'
             } ${a.danger ? 'hover:text-red-300' : 'hover:text-white'}`}
           >
-            <a.icon className="h-3.5 w-3.5" />
+            <a.icon className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${'gold' in a && a.gold ? 'fill-amber-300' : ''}`} />
           </button>
         ))}
       </div>
