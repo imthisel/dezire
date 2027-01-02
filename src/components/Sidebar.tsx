@@ -153,15 +153,16 @@ export function Sidebar() {
 
             {!hiddenNav.includes('setups') && <SetupLinks on={inWants && active === 'assets' && inSetups} />}
 
-            {!hiddenNav.includes('assets') && <SubGroup label="What you own" onHide={hideAssets}>
-            <Link
+            {!hiddenNav.includes('assets') && <FoldLink
+              id="assets"
+              what="kinds of assets"
               icon={Gem}
               label="Assets"
-              on={inWants && active === 'assets' && !inSetups && assetCat === 'all'}
+              on={(open) => inWants && active === 'assets' && !inSetups && (!open || assetCat === 'all')}
               onClick={() => wants('assets')}
               badge={assetCounts.reduce((a, b) => a + b, 0) || undefined}
-            />
-            <ul className="ml-[1.4rem] mt-1 space-y-0.5 border-l border-white/[0.07] pl-2">
+            >
+            <ul className="ml-[1.4rem] space-y-0.5 border-l border-white/[0.07] pl-2">
               {kinds.map((k, i) => {
                 const Icon = kindIcon(k)
                 const on = inWants && active === 'assets' && !inSetups && assetCat === k.id
@@ -195,7 +196,7 @@ export function Sidebar() {
                 </button>
               </li>
             </ul>
-            </SubGroup>}
+            </FoldLink>}
           </KindSection>
         ),
     needs: (
@@ -637,36 +638,36 @@ function KindSection({ kind, on, mode, defaultOpen = false, children }: { kind: 
   )
 }
 
-/** Takes "What you own" out of the menu, the same as its eye in "Customize menu" (and in Settings). */
-function hideAssets() {
-  const { prefs, setPrefs } = useStore.getState()
-  if (prefs.hiddenNav.includes('assets')) return
-  setPrefs({ hiddenNav: [...prefs.hiddenNav, 'assets'] })
-  toast.undo('“What you own” is hidden. Bring it back in Customize menu.', () => {
-    const s = useStore.getState()
-    s.setPrefs({ hiddenNav: s.prefs.hiddenNav.filter((id) => id !== 'assets') })
-  })
-}
+/** Rows of the menu left unfolded (remembered with the account). Folded to start with, so the menu stays short. */
+const UNFOLDED_KEY = 'sidebar-unfolded'
 
-/** `onHide`: an eye beside the title takes the group out of the menu (shown when pointed at; always on touch screens). */
-function SubGroup({ label, onHide, children }: { label: string; onHide?: () => void; children: ReactNode }) {
+/** A page with more under it: one row that opens the page, and an arrow that shows the rest (`what`) right below. */
+function FoldLink({ id, what, on, children, ...link }: { id: string; what: string; on: (open: boolean) => boolean; children: ReactNode } & Omit<LinkProps, 'on' | 'className'>) {
+  const [unfolded, setUnfolded] = useView<Record<string, boolean>>(UNFOLDED_KEY, {}, isFlags)
+  const open = !!unfolded[id]
+  const panel = useId()
+  const text = `${open ? 'Hide' : 'Show'} ${what}`
   return (
-    <div className="group/sub pt-3">
-      <div className="mb-1 flex items-center justify-between gap-2 pl-3 pr-1.5">
-        <p className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-600">{label}</p>
-        {onHide && (
-          <button
-            type="button"
-            onClick={onHide}
-            aria-label={`Hide “${label}” from the menu`}
-            title={`Hide “${label}” from the menu (your data stays)`}
-            className="-my-1.5 grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 opacity-0 transition hover:bg-white/10 hover:text-white focus-visible:opacity-100 group-hover/sub:opacity-100 [@media(hover:none)]:opacity-100"
-          >
-            <EyeOff className="h-3.5 w-3.5" />
-          </button>
-        )}
+    <div>
+      <div className="relative">
+        <Link {...link} on={on(open)} className="pr-11" />
+        <button
+          type="button"
+          onClick={() => setUnfolded({ ...unfolded, [id]: !open })}
+          aria-expanded={open}
+          aria-controls={panel}
+          aria-label={text}
+          title={text}
+          className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-r-xl text-zinc-500 transition hover:bg-white/5 hover:text-white"
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+        </button>
       </div>
-      <div className="space-y-0.5">{children}</div>
+      <div id={panel} inert={!open} className={`grid transition-all duration-300 ease-out ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="pb-1.5 pt-1">{children}</div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -701,9 +702,18 @@ function SetupLinks({ on }: { on: boolean }) {
   const open = (key?: string) => enterKind('wants') && openSetup(key)
 
   return (
-    <SubGroup label="Setups">
-      <Link icon={Car} label="Next setup" on={on && period.from === next.year && openMonth === next.month} onClick={() => open()} note={`${MONTHS_SHORT[next.month]} ${next.year}`} iconCls="text-teal-300" />
-      <ul className="ml-[1.4rem] mt-1 space-y-1 border-l border-white/[0.07] pl-2">
+    <FoldLink
+      id="setups"
+      what="setups by year"
+      icon={Car}
+      label="Setups"
+      on={(unfolded) => on && (!unfolded || (period.from === next.year && openMonth === next.month))}
+      onClick={() => open()}
+      note={`${MONTHS_SHORT[next.month]} ${next.year}`}
+      noteTitle="The next setup"
+      iconCls="text-teal-300"
+    >
+      <ul className="ml-[1.4rem] space-y-1 border-l border-white/[0.07] pl-2">
         {years.map((y) => (
           <li key={y} className="flex items-center gap-1.5 pl-2">
             <span className={`w-9 shrink-0 text-[13px] tabular-nums ${on && y === period.from ? 'font-semibold text-white' : 'text-zinc-500'}`}>{y}</span>
@@ -741,7 +751,7 @@ function SetupLinks({ on }: { on: boolean }) {
           </li>
         )}
       </ul>
-    </SubGroup>
+    </FoldLink>
   )
 }
 
@@ -792,7 +802,9 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Link({ icon: Icon, label, on, onClick, badge, iconCls, fill, note, noteTitle }: { icon: typeof Flag; label: string; on: boolean; onClick: () => void; badge?: number; iconCls?: string; fill?: boolean; note?: string; noteTitle?: string }) {
+type LinkProps = { icon: typeof Flag; label: string; on: boolean; onClick: () => void; badge?: number; iconCls?: string; fill?: boolean; note?: string; noteTitle?: string; className?: string }
+
+function Link({ icon: Icon, label, on, onClick, badge, iconCls, fill, note, noteTitle, className = '' }: LinkProps) {
   const blockText = useContext(BlockText)
   return (
     <button
@@ -800,7 +812,7 @@ function Link({ icon: Icon, label, on, onClick, badge, iconCls, fill, note, note
       aria-current={on ? 'page' : undefined}
       className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
         on ? 'bg-white/[0.07] text-white' : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200'
-      }`}
+      } ${className}`}
     >
       <Icon className={`h-4 w-4 ${on ? (iconCls ?? blockText ?? 'text-indigo-300') : ''} ${on && (iconCls || fill) && !note ? 'fill-current' : ''}`} />
       <span className="flex-1 text-left">{label}</span>
@@ -858,7 +870,7 @@ const WANTS_PARTS: { id: NavId; label: string; icon: typeof Flag; tint: string }
   { id: 'life', label: 'Life goals', icon: Mountain, tint: 'bg-violet-400/15 text-violet-200' },
   { id: 'favorites', label: 'Favorites', icon: Star, tint: 'bg-amber-400/15 text-amber-200' },
   { id: 'setups', label: 'Setups', icon: Car, tint: 'bg-teal-400/15 text-teal-200' },
-  { id: 'assets', label: 'What you own (Assets)', icon: Gem, tint: 'bg-cyan-400/15 text-cyan-200' },
+  { id: 'assets', label: 'Assets', icon: Gem, tint: 'bg-cyan-400/15 text-cyan-200' },
 ]
 
 /**
