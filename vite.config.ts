@@ -71,6 +71,19 @@ export default defineConfig(({ command }) => ({
     __APP_VERSION__: JSON.stringify(command === 'build' ? version : 'dev'),
     __APP_BUILT__: JSON.stringify(builtAt),
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Libraries apart from the app: they rarely change, so an update only downloads the app's own file again.
+        codeSplitting: {
+          groups: [
+            { name: 'firebase', test: /node_modules[\\/](@firebase|firebase|idb)[\\/]/ },
+            { name: 'vendor', test: /node_modules[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   // Always the same address: each address (localhost:5173, localhost:5174…) keeps its own sign-in,
   // so a different port would mean signing in again. If 5173 is taken, it says so instead of moving.
   server: { port: 5173, strictPort: true },

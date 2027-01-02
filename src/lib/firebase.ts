@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app'
-import { browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth'
+import { type Auth, browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth'
 import { disableNetwork, enableNetwork, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, runTransaction, type DocumentReference, type DocumentSnapshot } from 'firebase/firestore'
 
 const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname)
@@ -31,21 +31,21 @@ const signedInHere = (() => {
   }
 })()
 /**
- * Opening never waits on a weak or dead connection. Firebase checks a kept sign-in with the server before saying who's
- * signed in, and gives that up to 30 seconds: here, 4 (with no answer the sign-in is kept, as it is when offline). Only
- * while it starts.
+ * Opening never waits on the connection. Firebase checks a kept sign-in with the server before saying who's signed in:
+ * here it's told there's no answer, so the sign-in is kept as it is when offline, and the check is done right after
+ * (see startCloud). The data itself is always guarded by the server.
  */
-const START_WAIT = 4000
 const realFetch = globalThis.fetch
-if (app && signedInHere) {
+// (Not where Google comes back to, /auth: signing in there needs these answers.)
+if (app && signedInHere && location.pathname !== '/auth') {
   globalThis.fetch = (input, init) => {
-    const call = realFetch.call(globalThis, input, init)
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (!/\/(identitytoolkit|securetoken)\.googleapis\.com\//.test(url)) return call
-    return Promise.race([call, new Promise<never>((_, no) => setTimeout(() => no(new TypeError('No answer')), START_WAIT))])
+    // Once it's known who is signed in, everything goes through (the data needs a valid sign-in straight away).
+    if (auth?.currentUser || !/\/(identitytoolkit|securetoken)\.googleapis\.com\//.test(url)) return realFetch.call(globalThis, input, init)
+    return Promise.reject(new TypeError('Checked after opening'))
   }
 }
-export const auth = app
+export const auth: Auth | null = app
   ? initializeAuth(app, {
       persistence: [indexedDBLocalPersistence, browserLocalPersistence],
       // Its helper page is loaded at the start on phones and Safari, which also holds up opening: only when not signed in

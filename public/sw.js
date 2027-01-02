@@ -15,7 +15,7 @@ const RUNTIME = 'dizayr-runtime-v2'
 const PAGE = '/'
 // Found by address alone: a "Vary" header would otherwise hide a saved script from the page asking for it.
 const SAVED = { ignoreVary: true }
-const NETWORK_WAIT = 2500
+const NETWORK_WAIT = 1000
 
 self.addEventListener('install', (event) => {
   event.waitUntil(saveShell().catch(() => {}))

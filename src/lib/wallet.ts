@@ -82,8 +82,18 @@ export const isAfter = (date: string, at: number, set: WalletEntry) => date > se
 /** The day an expense comes off the money: its own, or for one copied from another mode, the day it was copied if that's later. */
 export const moneyDay = (e: Pick<Expense, 'date' | 'offOn'>) => (e.offOn && e.offOn > e.date ? e.offOn : e.date)
 
+/** Worked out once per version of the entries: it's asked for every expense there is. */
+const lastSets = new WeakMap<WalletEntry[], Map<string, WalletEntry>>()
 /** The balance an account goes by: the one entered last. */
-const lastSet = (w: Wallet, account: string) => w.entries.reduce<WalletEntry | undefined>((s, e) => (e.kind === 'set' && e.account === account && (!s || e.at > s.at) ? e : s), undefined)
+function lastSet(w: Wallet, account: string) {
+  let sets = lastSets.get(w.entries)
+  if (!sets) {
+    sets = new Map()
+    for (const e of w.entries) if (e.kind === 'set' && !(sets.get(e.account)!?.at >= e.at)) sets.set(e.account, e)
+    lastSets.set(w.entries, sets)
+  }
+  return sets.get(account)
+}
 
 /** The balance this expense is dated before, if it is: then it only comes off the money when it says so (`late`). */
 export function setAfter(w: Wallet, e: Pick<Expense, 'date' | 'account' | 'offOn' | 'kept'> & { createdAt?: number }): WalletEntry | undefined {

@@ -84,6 +84,8 @@ export function startCloud() {
     stopAccess()
     if (!user) return useCloud.setState({ user: null, ready: true, loadError: null })
     keepStorage()
+    // The sign-in was taken as kept, to open right away: checked now (an account since disabled or deleted is signed out).
+    setTimeout(() => void (auth!.currentUser === user && user.reload().catch(() => {})), 3000)
     useCloud.setState({ user, ready: false, loadError: null, expensesApart: false })
     // The account's data is only loaded and saved while it may be used: during the free trial, or on a plan.
     watchAccess(user, (allowed) => {
@@ -106,7 +108,7 @@ function keepStorage() {
   void navigator.storage?.persisted?.().then((kept) => kept || navigator.storage.persist?.()).catch(() => {})
 }
 
-/** How long to wait for the server at start-up before opening with the copy saved on this device. */
+/** With no copy of the data on this device: how long to wait for the server at start-up before looking again. */
 const SERVER_WAIT = 2500
 
 /**
@@ -264,8 +266,8 @@ async function connect(user: User) {
   }
 
   /**
-   * The account's data at start: from the server when it answers quickly, otherwise the copy kept on this device.
-   * Live updates from the server follow either way.
+   * The account's data at start: the copy kept on this device, right away. Without one, from the server. Anything newer
+   * in the cloud comes in just after through the live updates, merged with whatever was changed meanwhile.
    */
   const load = async (): Promise<Saved & { fromCache: boolean }> => {
     const copy = await readCopy(uid)
@@ -288,6 +290,8 @@ async function connect(user: User) {
       return { ...(d ? await whole(d) : { data: undefined, rev: null }), fromCache: false }
     }
     if (!navigator.onLine) return cached().catch(fromServer)
+    const here = await cached().catch(() => null)
+    if (here && here.data !== undefined) return here
     const server = fromServer()
     const slow = new Promise<null>((resolve) => setTimeout(() => resolve(null), SERVER_WAIT))
     try {

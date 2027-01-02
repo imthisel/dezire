@@ -165,6 +165,7 @@ const ARTICLES: Article[] = [
           If you track your money in more than one account, Dizayr asks which one paid and shows what will be left. An item from a past month starts on that month's
           last day: pick {b('Today')} or any other day if you paid then. It comes off your money either way, unless you turn off {b('Change the balance')}.
         </p>
+        <p>The expense mode and {b('Change the balance')} questions are at the bottom of the form. Press {b('Hide')} to fold them into one line, and {b('Show')} to bring them back. This is remembered on that device.</p>
         <p>Picked the wrong account? Tap the {b('Spent')} mark on the item, open the expense and change {b('Paid with')}.</p>
       </>
     ),

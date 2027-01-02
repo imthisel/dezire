@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Link2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronDown, EyeOff, Link2 } from 'lucide-react'
 import { allExpenseIds, bookOf, useFmt, useItemIndex, useStore, type SpendInput } from '../store'
 import { MAX_ITEM_NAME, dayLabel, longDate, todayKey } from '../lib/expenses'
 import { netCost } from '../lib/calc'
@@ -47,6 +47,70 @@ function makeWants() {
   const id = s.addExpenseCat(NEW_WANTS.label)
   s.updateExpenseCat(id, { icon: NEW_WANTS.icon })
   return id
+}
+
+const HIDE_KEY = 'dz-spent-hide'
+
+function startsHidden() {
+  try {
+    return localStorage.getItem(HIDE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** The questions most people answer the same way each time. Hidden, one line still says what will happen. Remembered on this device. */
+function Hideable({ summary, children }: { summary: string; children: ReactNode }) {
+  const [hidden, setHidden] = useState(startsHidden)
+  const toggle = useRef<HTMLButtonElement>(null)
+
+  function change(next: boolean) {
+    setHidden(next)
+    try {
+      localStorage.setItem(HIDE_KEY, next ? '1' : '0')
+    } catch {
+      // Not remembered: fine.
+    }
+    // The button pressed is replaced by the other one: keep the keyboard on it, and what just opened in view.
+    requestAnimationFrame(() => {
+      toggle.current?.focus({ preventScroll: true })
+      if (!next) toggle.current?.parentElement?.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }
+
+  if (hidden)
+    return (
+      <button
+        ref={toggle}
+        type="button"
+        aria-expanded={false}
+        onClick={() => change(false)}
+        className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-white/[0.07] px-3 py-2 text-left text-xs text-zinc-500 transition hover:border-white/15 hover:text-zinc-300"
+      >
+        <span className="min-w-0 flex-1 break-words">{summary}</span>
+        <span className="inline-flex shrink-0 items-center gap-1 font-medium text-zinc-300">
+          Show <ChevronDown className="h-3.5 w-3.5" />
+        </span>
+      </button>
+    )
+  return (
+    <div className="animate-fade border-t border-white/[0.07] pt-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-zinc-400">More options</span>
+        <button
+          ref={toggle}
+          type="button"
+          aria-expanded
+          aria-label="Hide these options"
+          onClick={() => change(true)}
+          className="-mr-2 inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs text-zinc-400 transition hover:bg-white/5 hover:text-zinc-200 sm:h-8"
+        >
+          <EyeOff className="h-3.5 w-3.5" /> Hide
+        </button>
+      </div>
+      <div className="space-y-4">{children}</div>
+    </div>
+  )
 }
 
 export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) {
@@ -112,6 +176,9 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
   const total = one ? (amount ?? 0) : round(lines.reduce((n, l) => n + l.amount, 0))
   const [early, setEarly] = useState(true)
   const counted = chosen && takesOff(chosen, date, early, today) ? total : 0
+  // The questions at the bottom, which can be hidden (see Hideable).
+  const asksBook = books.length > 1
+  const asksBalance = !!chosen && isEarly(chosen, date)
   const ok = !one || total > 0
   const changes = one ? [name.trim() && name.trim() !== start.name ? 'name' : '', ok && amount !== start.amount ? 'price' : ''].filter(Boolean) : []
 
@@ -181,8 +248,6 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
               <PaidLines lines={lines} />
             )}
 
-            <BookPicker book={book} setBook={setBook} />
-
             {accounts.length > 1 && (
               <Section label="Paid with" required>
                 <AccountPicker accounts={accounts.map((a) => a.account)} balance={Object.fromEntries(accounts.map((a) => [a.account.id, a.balance]))} value={account} onChange={setAccount} />
@@ -208,9 +273,16 @@ export function WantSpentModal({ ids, what }: { ids: string[]; what?: string }) 
 
             <NotesField notes={notes} setNotes={setNotes} open={notesOpen} setOpen={setNotesOpen} />
 
-            {chosen && isEarly(chosen, date) && <LateSwitch sets={[{ name: chosen.account.name, date: chosen.set.date }]} on={early} onChange={setEarly} />}
-
             {chosen && total > 0 && <AfterPaying account={chosen} counted={counted} total={total} />}
+
+            {(asksBook || asksBalance) && (
+              <Hideable
+                summary={[asksBook && `Goes to ${books.find((b) => b.id === book)?.name ?? 'Expenses'}`, asksBalance && (early ? 'Changes the balance' : 'Balance stays the same')].filter(Boolean).join(' · ')}
+              >
+                <BookPicker book={book} setBook={setBook} />
+                {asksBalance && <LateSwitch sets={[{ name: chosen.account.name, date: chosen.set.date }]} on={early} onChange={setEarly} />}
+              </Hideable>
+            )}
           </div>
 
           <WhenSide date={date} setDate={setDate} marks={marks} extra={extra} />
